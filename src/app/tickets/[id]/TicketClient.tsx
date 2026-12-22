@@ -12,12 +12,12 @@ import FinalStep from "./FinalStep";
 import InnerStep from "./InnerStep";
 import type { StepProps, View } from "./shared";
 
-const VIEWS: { key: View; label: string }[] = [
-  { key: "benchmark", label: "对标" },
-  { key: "cover", label: "封面" },
-  { key: "inner", label: "次图" },
-  { key: "copy", label: "标题正文" },
-  { key: "final", label: "审核发布" },
+const VIEWS: { key: View; label: string; title: string }[] = [
+  { key: "benchmark", label: "对标", title: "找对标" },
+  { key: "cover", label: "封面", title: "做封面" },
+  { key: "inner", label: "次图", title: "做次图" },
+  { key: "copy", label: "标题正文", title: "写标题和正文" },
+  { key: "final", label: "审核发布", title: "审核和发布" },
 ];
 
 const viewOf = (s: Step): View => (s === "review" || s === "publish" || s === "done" || s === "dropped" ? "final" : s);
@@ -80,29 +80,33 @@ export default function TicketClient({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
-      <Header t={t} act={act} locked={locked} />
-
-      <ol className="grid grid-cols-5 gap-1 md:gap-2">
-        {VIEWS.map((v, i) => {
-          const done = doneOf(t, v.key);
-          const back = t.status === "making" && t.back_step === v.key;
-          return (
-            <li key={v.key}>
-              <button
-                aria-current={view === v.key ? "step" : undefined}
-                onClick={() => go(v.key)}
-                className={`w-full rounded-lg border bg-white px-2 py-2 text-left text-sm md:px-3 ${view === v.key ? "border-brand text-brand" : "border-line hover:border-muted"}`}
-              >
-                <div className="font-medium">
-                  <span className="hidden md:inline">{i + 1} </span>
-                  {v.label}
-                </div>
-                <div className={`text-xs ${back ? "text-brand" : done ? "text-green-700" : "text-muted"}`}>{back ? "要修改" : done ? "已完成" : viewOf(t.step) === v.key ? "进行中" : v.key === "copy" && t.title && t.body ? "写好了，待提交" : "未开始"}</div>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <h1 className="h1">{VIEWS.find((v) => v.key === view)!.title}</h1>
+      <section className="card space-y-4 pb-0">
+        <Header t={t} act={act} locked={locked} />
+        <ol className="grid grid-cols-5 gap-1">
+          {VIEWS.map((v, i) => {
+            const done = doneOf(t, v.key);
+            const back = t.status === "making" && t.back_step === v.key;
+            const now = viewOf(t.step) === v.key;
+            const on = view === v.key;
+            return (
+              <li key={v.key}>
+                <button
+                  aria-current={on ? "step" : undefined}
+                  onClick={() => go(v.key)}
+                  className={`w-full border-b-[3px] px-1 pb-2.5 pt-2 text-left text-sm md:px-3.5 ${back || on ? "border-brand" : done ? "border-[#1e6b45]" : "border-line"} ${on ? "" : "hover:bg-paper"}`}
+                >
+                  <div className={`text-[15px] ${on ? "font-bold" : "font-medium"}`}>
+                    <span className="hidden md:inline">{i + 1} </span>
+                    {v.label}
+                  </div>
+                  <div className={`text-xs ${back || (now && !done) ? "text-brand" : done ? "text-[#1e6b45]" : "text-muted"}`}>{back ? "要修改" : done ? "已完成" : now ? "进行中" : v.key === "copy" && t.title && t.body ? "写好了，待提交" : "未开始"}</div>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
 
       {t.status === "making" && t.back_step && (
         <div className="rounded-xl border border-brand bg-brand-soft px-4 py-3 text-sm">
@@ -182,17 +186,17 @@ function Header({ t, act, locked }: { t: TicketDetail; act: StepProps["act"]; lo
   const open = t.can_edit && t.status !== "published" && t.status !== "dropped";
 
   return (
-    <div className="space-y-2">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="h1">{t.exam_name}</h1>
-        <select aria-label="选题场景" className="badge border-0 bg-brand-soft text-brand" value={t.scene ?? ""} disabled={locked} onChange={(e) => save({ scene: e.target.value })}>
+        <h2 className="text-[17px] font-bold">{t.exam_name}</h2>
+        <select aria-label="选题场景" className="tag tag-warn border-0" value={t.scene ?? ""} disabled={locked} onChange={(e) => save({ scene: e.target.value })}>
           {SCENES.map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
-        <span className="text-sm text-muted">
+        <span className="text-[13px] text-muted">
           {t.exam_linked ? (
-            t.stage
+            <span className="tag tag-mute">{t.stage}</span>
           ) : (
             <>
               没关联考情，文案里不会写具体时间。
@@ -203,7 +207,7 @@ function Header({ t, act, locked }: { t: TicketDetail; act: StepProps["act"]; lo
           )}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
         <label className="flex items-center gap-1">
           <span className="text-muted">负责人</span>
           {me?.user.role === "admin" && open ? (

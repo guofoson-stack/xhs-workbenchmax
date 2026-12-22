@@ -39,7 +39,7 @@ export function Drop({ onFiles, multiple, disabled, children }: { onFiles: (f: F
   };
   return (
     <label
-      className={`flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed p-4 text-center text-sm focus-within:border-brand ${over ? "border-brand bg-brand-soft" : "border-line bg-paper"} ${disabled ? "pointer-events-none opacity-50" : ""}`}
+      className={`flex min-h-28 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed p-4 text-center text-sm focus-within:border-brand ${over ? "border-brand bg-brand-soft" : "border-line bg-paper"} ${disabled ? "pointer-events-none opacity-50" : ""}`}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
@@ -70,12 +70,12 @@ export function Drop({ onFiles, multiple, disabled, children }: { onFiles: (f: F
 
 export function Checks({ checks }: { checks: Check[] }) {
   return (
-    <ul className="space-y-2 text-sm">
+    <ul className="text-sm">
       {checks.map((c) => (
-        <li key={c.key}>
-          <div className="flex items-baseline justify-between gap-3">
+        <li key={c.key} className="border-t border-line py-2.5">
+          <div className="flex items-center justify-between gap-3">
             <span>{c.label}</span>
-            <span className={`text-right ${c.level === "ok" ? "text-green-700" : "font-medium text-brand"}`}>{c.text}</span>
+            <span className={`tag !whitespace-normal ${c.level === "ok" ? "tag-ok" : "tag-warn"}`}>{c.text}</span>
           </div>
           {c.items && (
             <details className="text-xs text-muted" open={c.level === "warn"}>

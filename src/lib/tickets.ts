@@ -6,9 +6,10 @@ import { readSettings } from "@/lib/config";
 import { COVER_DIR, all, db, get, newId, parseJsonCol, run } from "@/lib/db";
 import { isCurrent, parseInfo, progressOf, targetScenes, todayStr } from "@/lib/examInfo";
 import { examBlock } from "@/lib/retrieve";
+import { findHits } from "@/lib/sensitive";
 import { allRules } from "@/lib/sensitiveStore";
 import { HttpError, type User } from "@/lib/session";
-import { stepOf, type BenchNote, type TicketDetail, type TicketRow, type TicketStatus } from "@/lib/ticketTypes";
+import { MAX_FILE_MB, stepOf, type BenchNote, type TicketDetail, type TicketRow, type TicketStatus } from "@/lib/ticketTypes";
 import type { CoverSpec, ElementType, Exam } from "@/lib/types";
 
 /** 数据库里的一行选题单 */
@@ -266,7 +267,11 @@ export function detailOf(id: string, me: User): TicketDetail {
   const exam = examOf(t.exam_id);
   const info = exam ? parseInfo(exam.info) : null;
   const bench = benchOf(t);
-  const images = all<{ id: string; path: string; role: string | null }>("select id, path, role from ticket_images where ticket_id = ? order by position", id);
+  const rules = allRules();
+  const images = all<{ id: string; path: string; role: string | null; text: string | null; expires_at: string | null }>(
+    `select i.id, i.path, i.role, p.text, p.expires_at from ticket_images i left join pages p on p.id = i.page_id where i.ticket_id = ? order by i.position`,
+    id
+  ).map(({ text, expires_at, ...x }) => ({ ...x, stale: !!expires_at && expires_at <= todayStr(), hits: [...new Set(findHits(text ?? "", rules).map((h) => h.text))].slice(0, 5) }));
   const cover = parseJsonCol<CoverSpec | null>(t.cover_spec, null);
   const tags = parseJsonCol<string[]>(t.tags, []);
   const name = (uid: string | null) => (uid ? (get<{ name: string }>("select name from users where id = ?", uid)?.name ?? null) : null);
@@ -283,7 +288,7 @@ export function detailOf(id: string, me: User): TicketDetail {
     tags,
     coverText: coverText(cover),
     imageCount: (t.cover_path ? 1 : 0) + images.length,
-    rules: allRules(),
+    rules,
     bench: bench ? { title: bench.title, body: bench.body ?? "" } : null,
     mine: mine.map((m) => ({ exam_name: m.exam_name, title: m.title ?? "", body: m.body ?? "", sameBench: !!t.note_id && m.note_id === t.note_id })),
     facts: exam ? examBlock(exam, t.exam_name) : null,
@@ -332,20 +337,29 @@ function sniff(b: Buffer): "png" | "jpg" | "webp" | null {
   return null;
 }
 
-/** 存到 data/covers/选题单/<单号>/，返回相对路径 */
-export async function saveImage(ticketId: string, file: File) {
+/** 存到 data/covers/<dir>/，返回相对路径 */
+export async function saveImage(dir: `选题单/${string}` | "素材", file: File) {
+  if (file.size > MAX_FILE_MB * 1024 * 1024) throw new HttpError(400, `图片超过 ${MAX_FILE_MB}MB，导出时选小一点`);
   const buf = Buffer.from(await file.arrayBuffer());
   const ext = sniff(buf);
   if (!ext) throw new HttpError(400, "只支持 PNG、JPG、WEBP 图片");
-  const rel = `选题单/${ticketId}/${newId()}.${ext}`;
+  const rel = `${dir}/${newId()}.${ext}`;
   db(); // 确保 data 目录已建好
-  await fs.mkdir(path.join(/*turbopackIgnore: true*/ COVER_DIR, "选题单", ticketId), { recursive: true });
+  await fs.mkdir(path.join(/*turbopackIgnore: true*/ COVER_DIR, dir), { recursive: true });
   await fs.writeFile(path.join(/*turbopackIgnore: true*/ COVER_DIR, rel), buf);
   return rel;
 }
 
+/** 素材页复制一份给选题单：以后素材删了、换了，做好的单子不受影响 */
+export async function copyImage(rel: string, ticketId: string) {
+  const to = `选题单/${ticketId}/${newId()}${path.extname(rel)}`;
+  await fs.mkdir(path.join(/*turbopackIgnore: true*/ COVER_DIR, "选题单", ticketId), { recursive: true });
+  await fs.copyFile(path.join(/*turbopackIgnore: true*/ COVER_DIR, rel), path.join(/*turbopackIgnore: true*/ COVER_DIR, to));
+  return to;
+}
+
 export async function removeImage(rel: string | null) {
-  if (!rel?.startsWith("选题单/")) return;
+  if (!rel?.startsWith("选题单/") && !rel?.startsWith("素材/")) return;
   const file = path.resolve(/*turbopackIgnore: true*/ COVER_DIR, rel);
   if (file.startsWith(path.resolve(COVER_DIR) + path.sep)) await fs.rm(file, { force: true });
 }

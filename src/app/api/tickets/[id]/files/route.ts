@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { all, get, newId, run, tx } from "@/lib/db";
 import { HttpError, errorResponse, requireUser } from "@/lib/session";
 import { detailOf, editable, log, patchTicket, removeImage, saveImage } from "@/lib/tickets";
-import { MAX_FILE_MB, MAX_INNER } from "@/lib/ticketTypes";
+import { MAX_INNER } from "@/lib/ticketTypes";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,10 +15,9 @@ export async function POST(req: Request, ctx: Ctx) {
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File) || !file.size) throw new HttpError(400, "没收到图片");
-    if (file.size > MAX_FILE_MB * 1024 * 1024) throw new HttpError(400, `图片超过 ${MAX_FILE_MB}MB，导出时选小一点`);
 
     if (form.get("kind") === "cover") {
-      const p = await saveImage(id, file);
+      const p = await saveImage(`选题单/${id}`, file);
       patchTicket(id, { cover_path: p });
       log(id, me, t.cover_path ? "换了封面" : "传了封面");
       await removeImage(t.cover_path);
@@ -27,9 +26,9 @@ export async function POST(req: Request, ctx: Ctx) {
       if (form.get("image_id") && !old) throw new HttpError(404, "要替换的图不在了");
       const count = () => get<{ n: number }>("select count(*) as n from ticket_images where ticket_id = ?", id)!.n;
       if (!old && count() >= MAX_INNER) throw new HttpError(400, `次图最多 ${MAX_INNER} 张（小红书一篇最多 18 张图）`);
-      const p = await saveImage(id, file);
+      const p = await saveImage(`选题单/${id}`, file);
       if (old) {
-        run("update ticket_images set path = ? where id = ?", p, old.id);
+        run("update ticket_images set path = ?, page_id = null where id = ?", p, old.id);
         await removeImage(old.path);
       } else {
         run("insert into ticket_images (id, ticket_id, path, position) values (?,?,?,(select coalesce(max(position), -1) + 1 from ticket_images where ticket_id = ?))", newId(), id, p, id);

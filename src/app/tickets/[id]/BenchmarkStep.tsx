@@ -30,10 +30,13 @@ export default function BenchmarkStep({ t, locked, busy, act, go }: StepProps) {
   }
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
-      <section className="card space-y-3">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,28%)]">
+      <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-bold">爆款库推荐</h2>
+          <div className="head">
+            <h2>爆款库推荐</h2>
+            <span>{t.scene ? `${t.scene}的排前面，按收藏排` : "按收藏排"}</span>
+          </div>
           {data && (
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
@@ -42,22 +45,23 @@ export default function BenchmarkStep({ t, locked, busy, act, go }: StepProps) {
           )}
         </div>
         {err && <div className="text-sm text-brand">{err}</div>}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-5">
           {shown.map((n) => (
-            <button key={n.id} onClick={() => setPick(n.id)} className={`overflow-hidden rounded-xl border bg-white text-left ${cur?.id === n.id ? "border-brand ring-2 ring-brand/20" : "border-line hover:border-muted"}`}>
+            <button key={n.id} onClick={() => setPick(n.id)} className={`flex flex-col overflow-hidden rounded-[10px] border bg-white p-3 text-left ${cur?.id === n.id ? "border-brand ring-2 ring-brand/20" : "border-line hover:border-muted"}`}>
               <Thumb n={n} />
-              <div className="space-y-1 p-2.5">
-                <div className="line-clamp-2 text-sm font-medium">{n.title}</div>
+              <div className="mt-3 flex flex-1 flex-col gap-1.5">
+                <div className="line-clamp-2 text-sm font-bold">{n.title}</div>
                 <div className="text-xs text-muted">
-                  赞 {n.likes}　藏 {n.collects}　评 {n.comments}
+                  赞 {n.likes}　藏 {n.collects}　评 {n.comments}　{ago(n.published_at ?? n.created_at)}
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {n.id === t.note_id && <span className="badge bg-brand text-white">主对标</span>}
-                  {n.attached && n.id !== t.note_id && <span className="badge bg-brand-soft text-brand">为这单采的</span>}
-                  {n.scene && <span className="badge bg-paper text-muted">{n.scene}</span>}
-                  {!n.fit && <span className="badge bg-amber-50 text-amber-800">不够门槛</span>}
-                  {n.used_by.length > 0 && <span className="badge bg-amber-50 text-amber-800">{n.used_by[0]}用过</span>}
+                  {n.id === t.note_id && <span className="tag bg-brand text-white">主对标</span>}
+                  {n.attached && n.id !== t.note_id && <span className="tag tag-hot">为这单采的</span>}
+                  {n.scene && <span className="tag tag-mute">{n.scene}</span>}
+                  {!n.fit && <span className="tag tag-warn">不够门槛</span>}
+                  {n.used_by.length > 0 && <span className="tag tag-warn">{n.used_by[0]}用过</span>}
                 </div>
+                <span className={`mt-auto block rounded-lg border py-2 text-center text-sm ${cur?.id === n.id ? "border-brand font-semibold text-brand" : "border-[#cfcfc9]"}`}>{cur?.id === n.id ? "正在看" : "看拆解"}</span>
               </div>
             </button>
           ))}
@@ -65,8 +69,8 @@ export default function BenchmarkStep({ t, locked, busy, act, go }: StepProps) {
         {!data && !err && <div className="text-sm text-muted">加载中…</div>}
         {data && !shown.length && <div className="text-sm text-muted">爆款库里没有合格的对标{items.length ? "，可以勾上面的选项看看不够门槛的，或者" : "，"}去小红书采一篇。</div>}
 
-        <div className="rounded-xl bg-paper p-4 text-sm">
-          <div className="font-medium">库里没有合适的？</div>
+        <div className="card text-sm">
+          <div className="text-base font-bold">库里没有合适的？</div>
           <p className="mt-1 text-muted">点下面的按钮打开小红书，看到合适的笔记点书签「存到爆款工作台」，入库后会自动挂到这张单子。</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <button className="btn-ghost" disabled={locked} onClick={collect}>
@@ -82,9 +86,12 @@ export default function BenchmarkStep({ t, locked, busy, act, go }: StepProps) {
 
       {cur && (
         <aside className="card space-y-3 lg:sticky lg:top-4">
-          <h2 className="font-bold">这篇为什么能爆</h2>
+          <div className="head">
+            <h2>这篇为什么能爆</h2>
+            <span>点左边的笔记切换</span>
+          </div>
           <p className="text-sm">{cur.summary || "入库时没写原因"}</p>
-          <dl className="space-y-2 text-sm">
+          <dl className="text-sm [&>div]:border-t [&>div]:border-line [&>div]:py-2.5">
             {PARTS.filter((p) => cur.elements[p]).map((p) => (
               <div key={p}>
                 <dt className="text-xs text-muted">
@@ -128,11 +135,16 @@ export default function BenchmarkStep({ t, locked, busy, act, go }: StepProps) {
   );
 }
 
+function ago(d: string) {
+  const n = Math.round((Date.parse(new Date().toLocaleDateString("sv-SE")) - Date.parse(d.slice(0, 10))) / 86400000);
+  return n > 0 ? `${n} 天前` : "今天";
+}
+
 export function Thumb({ n }: { n: BenchNote }) {
   return n.cover_path ? (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={fileUrl(n.cover_path)} alt={`《${n.title}》的封面`} className="aspect-[3/4] w-full bg-paper object-cover" />
+    <img src={fileUrl(n.cover_path)} alt={`《${n.title}》的封面`} className="aspect-[3/4] w-full rounded-lg bg-paper object-cover" />
   ) : (
-    <div className="flex aspect-[3/4] w-full items-center justify-center bg-paper p-4 text-center text-sm font-bold text-muted">{n.cover_text?.replace(/\|/g, "\n") || n.title}</div>
+    <div className="flex aspect-[3/4] w-full items-center justify-center rounded-lg bg-paper p-4 text-center text-sm font-bold text-muted">{n.cover_text?.replace(/\|/g, "\n") || n.title}</div>
   );
 }

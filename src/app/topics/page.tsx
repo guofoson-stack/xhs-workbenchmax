@@ -64,28 +64,33 @@ export default function TopicsPage() {
   const days = [...new Set(d?.topics.map((t) => t.day) ?? [])];
 
   return (
-    <div className="space-y-5">
-      <div className="h1">考试热点</div>
-      <div className="grid gap-5 lg:grid-cols-2">
+    <div className="space-y-4">
+      <h1 className="h1">考试热点</h1>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(340px,32%)]">
         <section className="card space-y-2">
-          <h2 className="font-bold">录入今天的热点</h2>
+          <div className="head">
+            <h2>录入今天的热点</h2>
+            <span>一行一个考试，可以从表格里整列粘贴</span>
+          </div>
           <label className="block">
-            <span className="label">一行一个考试，可以从表格里整列粘贴</span>
+            <span className="label">考试名称</span>
             <textarea className="input h-28" value={text} onChange={(e) => setText(e.target.value)} placeholder={"教育部直属事业单位\n某市教师招聘"} />
           </label>
           <div className="flex items-center gap-3">
             <button className="btn" disabled={busy || !text.trim()} onClick={() => add({ text })}>
               加入今天的热点
             </button>
-            {msg && <span className="text-sm text-muted">{msg}</span>}
+            <span className="text-[13px] text-muted">{msg || "录入后自动去考情库匹配，没有考情的可以顺手搜一次。"}</span>
           </div>
         </section>
         <section className="card space-y-1">
-          <h2 className="font-bold">考情节点提醒</h2>
-          <p className="text-xs text-muted">从考情库自动算：正在进行或 7 天内有节点，还没人做的考试</p>
-          <div className="max-h-48 overflow-y-auto">
+          <div className="head pb-2">
+            <h2>考情节点提醒</h2>
+            <span>7 天内有节点，还没人做的</span>
+          </div>
+          <div className="max-h-56 overflow-y-auto">
             {d?.reminders.map((r) => (
-              <div key={r.exam_id} className="flex items-center justify-between gap-3 border-b border-line py-2 text-sm last:border-0">
+              <div key={r.exam_id} className="flex items-center justify-between gap-3 border-t border-line py-2 text-sm">
                 <span>
                   <b className="font-medium">{r.name}</b>
                   <span className="text-muted">　{r.label}，适合发{r.scene}</span>
@@ -101,26 +106,26 @@ export default function TopicsPage() {
       </div>
 
       {days.map((day) => (
-        <section key={day} className="card overflow-x-auto">
-          <h2 className="mb-2 font-bold">{day === d!.today ? "今天" : `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`}</h2>
-          <table className="w-full min-w-[760px] text-sm">
+        <section key={day} className="space-y-3 overflow-x-auto">
+          <h2 className="text-base font-bold">{day === d!.today ? "今天" : `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`}</h2>
+          <table className="table min-w-[860px]">
             <thead>
-              <tr className="border-b border-line text-left text-xs text-muted">
-                <th className="w-[26%] py-1 font-normal">考试</th>
-                <th className="w-[18%] font-normal">当前节点</th>
-                <th className="w-[12%] font-normal">适合的选题</th>
-                <th className="w-[16%] font-normal">销量雷达</th>
-                <th className="font-normal">选题单</th>
-                <th className="w-24" />
+              <tr>
+                <th className="w-[24%]">考试</th>
+                <th className="w-[18%]">当前节点</th>
+                <th className="w-[12%]">适合的选题</th>
+                <th className="w-[16%]">热度参考</th>
+                <th>负责人和进度</th>
+                <th className="w-52">操作</th>
               </tr>
             </thead>
             <tbody>
               {d!.topics
                 .filter((t) => t.day === day)
                 .map((t) => (
-                  <tr key={t.id} className="border-b border-line align-top last:border-0">
-                    <td className="py-2 pr-3">
-                      <div className="font-medium">{t.name}</div>
+                  <tr key={t.id}>
+                    <td>
+                      <div className="font-semibold">{t.name}</div>
                       <select
                         aria-label={`${t.name} 对应的考情`}
                         className={`mt-0.5 max-w-full truncate rounded border-0 bg-transparent text-xs ${t.exam_id ? "text-muted" : "text-brand"}`}
@@ -135,7 +140,7 @@ export default function TopicsPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="py-2 pr-3">
+                    <td>
                       {t.stage.linked ? (
                         t.stage.label
                       ) : (
@@ -144,18 +149,23 @@ export default function TopicsPage() {
                         </Link>
                       )}
                     </td>
-                    <td className="py-2 pr-3">{t.stage.scene}</td>
-                    <td className="py-2 pr-3 text-muted">{t.heat ?? "没有数据"}</td>
-                    <td className="py-2 pr-3">
+                    <td>{t.stage.scene}</td>
+                    <td className="text-muted">{t.heat ?? "没有数据"}</td>
+                    <td>
                       {t.tickets.map((x) => (
                         <Link key={x.id} href={`/tickets/${x.id}`} className="mr-2 inline-block text-ink underline decoration-line hover:text-brand">
                           {x.owner ?? "未分配"}：{STEP_LABELS[x.step]}
                         </Link>
                       ))}
-                      {!t.tickets.length && <span className="text-muted">还没人做</span>}
+                      {!t.tickets.length && <span className="tag tag-hot">还没人做</span>}
                     </td>
-                    <td className="whitespace-nowrap py-2 text-right">
-                      <button className={t.tickets.length ? "btn-ghost" : "btn"} onClick={() => setFrom({ topic_id: t.id, name: t.name, scene: t.stage.scene, reason: t.stage.reason })}>
+                    <td className="whitespace-nowrap">
+                      {t.tickets.length > 0 && (
+                        <Link href={`/tickets/${t.tickets[0].id}`} className="btn-ghost mr-2">
+                          打开选题单
+                        </Link>
+                      )}
+                      <button className={t.tickets.length ? "text-xs text-muted hover:text-brand" : "btn"} onClick={() => setFrom({ topic_id: t.id, name: t.name, scene: t.stage.scene, reason: t.stage.reason })}>
                         {t.tickets.length ? "再做一篇" : "建选题单"}
                       </button>
                       {!t.tickets.length && me && (me.user.role === "admin" || t.who === me.user.name) && (

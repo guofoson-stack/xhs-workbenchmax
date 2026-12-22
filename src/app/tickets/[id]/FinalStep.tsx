@@ -14,9 +14,10 @@ export default function FinalStep(p: StepProps) {
   const cur = images[Math.min(at, images.length - 1)];
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[1.3fr_1fr]">
-      <section className="card grid gap-4 sm:grid-cols-[240px_1fr]">
-        <div className="space-y-2">
+    <div className="grid items-start gap-4 lg:grid-cols-2">
+      <section className="card space-y-4">
+        <h2 className="text-base font-bold">整篇预览</h2>
+        <div className="max-w-xl space-y-2">
           {cur ? (
             <a href={fileUrl(cur.path)} target="_blank" rel="noreferrer" className="block">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -25,7 +26,7 @@ export default function FinalStep(p: StepProps) {
           ) : (
             <div className="flex aspect-[3/4] items-center justify-center rounded-lg bg-paper text-sm text-muted">还没有图</div>
           )}
-          <div className="grid grid-cols-5 gap-1">
+          <div className="grid grid-cols-6 gap-2">
             {images.map((x, i) => (
               <button key={x.path} onClick={() => setAt(i)} aria-label={`看图 ${i + 1}`} className={`overflow-hidden rounded border ${cur === x ? "border-brand ring-1 ring-brand" : "border-line"}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -35,15 +36,15 @@ export default function FinalStep(p: StepProps) {
           </div>
         </div>
         <div className="min-w-0 space-y-2">
-          <h2 className="text-lg font-bold">{t.title || "还没写标题"}</h2>
+          <h3 className="text-lg font-bold">{t.title || "还没写标题"}</h3>
           <div className="whitespace-pre-wrap break-words text-sm leading-relaxed">{t.body || "还没写正文"}</div>
           <div className="text-sm text-blue-700">{t.tags.join(" ")}</div>
         </div>
       </section>
 
-      <div className="space-y-5">
+      <div className="space-y-4">
         <section className="card space-y-3">
-          <h2 className="font-bold">发布前检查</h2>
+          <h2 className="text-base font-bold">发布前检查</h2>
           <Checks checks={t.checks} />
           {t.bench && (
             <p className="text-xs text-muted">
@@ -87,7 +88,7 @@ function Review({ t, busy, act }: StepProps) {
   }
   return (
     <section className="card space-y-3">
-      <h2 className="font-bold">审核</h2>
+      <h2 className="text-base font-bold">审核</h2>
       {t.status === "review" ? (
         <p className="text-sm text-muted">
           {t.owner} {t.submitted_at?.slice(5, 16)} 提交，{t.can_review ? "图和文一起看" : "等管理员审核"}
@@ -164,7 +165,7 @@ function Publish({ t, busy, act }: StepProps) {
 
   return (
     <section className="card space-y-3">
-      <h2 className="font-bold">发布</h2>
+      <h2 className="text-base font-bold">发布</h2>
       <div className="flex flex-wrap gap-2">
         <button className="btn-ghost" onClick={download} disabled={zipping === "打包中…"}>
           下载发布包

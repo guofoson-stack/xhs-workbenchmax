@@ -86,10 +86,10 @@ export default function CopyStep({ t, locked, busy, act, go }: StepProps) {
   const lack = [!t.note_id && "对标", !t.cover_path && "封面", !t.inner_done && "次图", !d.title && "标题", !d.body && "正文"].filter(Boolean);
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,28%)]">
       <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold">标题</h2>
+          <h2 className="text-base font-bold">标题</h2>
           {d.body ? (
             <button className="btn-ghost" disabled={off} onClick={() => write("titles")}>
               {writing ? "正在写…" : "换 3 个标题"}
@@ -154,7 +154,7 @@ export default function CopyStep({ t, locked, busy, act, go }: StepProps) {
 
       <aside className="card space-y-4 lg:sticky lg:top-4">
         <div className="flex items-baseline justify-between">
-          <h2 className="font-bold">发布前检查</h2>
+          <h2 className="text-base font-bold">发布前检查</h2>
           {!locked && <span className={`text-xs ${saved === "error" ? "text-brand" : "text-muted"}`}>{{ saved: "已自动保存", saving: "保存中…", error: "没存上，再改一个字重试" }[saved]}</span>}
         </div>
         <Checks checks={checks} />
@@ -163,7 +163,7 @@ export default function CopyStep({ t, locked, busy, act, go }: StepProps) {
             <button className="btn w-full" disabled={!!busy || lack.length > 0 || len > MAX_TITLE} onClick={submit}>
               {busy === "submit" ? "提交中…" : t.back_step ? "改好了，重新提交审核" : "提交审核"}
             </button>
-            <p className="text-xs text-muted">{lack.length ? `还差：${lack.join("、")}` : "标红的不拦提交，但审核人也会看到。"}</p>
+            <p className="text-xs text-muted">{lack.length ? `还差：${lack.join("、")}` : "标黄的不拦提交，但审核人也会看到。"}</p>
           </>
         )}
       </aside>

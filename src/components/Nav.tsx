@@ -2,47 +2,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { inMaterials } from "@/components/materials/MaterialTabs";
 import { useMe } from "@/components/useMe";
 
-interface NavLink {
-  href: string;
-  label: string;
-  admin?: boolean;
-  badge?: "review";
-}
-
-const GROUPS: { title?: string; links: NavLink[] }[] = [
-  {
-    links: [
-      { href: "/", label: "今日" },
-      { href: "/topics", label: "热点" },
-      { href: "/recap", label: "复盘" },
-    ],
-  },
-  {
-    title: "素材",
-    links: [
-      { href: "/library", label: "爆款库" },
-      { href: "/ingest", label: "入库拆解" },
-      { href: "/review", label: "入库审核", admin: true, badge: "review" },
-      { href: "/exams", label: "考情" },
-      { href: "/radar", label: "销量雷达" },
-    ],
-  },
-  {
-    title: "旧版",
-    links: [
-      { href: "/generate", label: "一键生成" },
-      { href: "/history", label: "生成记录" },
-    ],
-  },
-  {
-    title: "管理",
-    links: [
-      { href: "/team", label: "团队", admin: true },
-      { href: "/settings", label: "设置", admin: true },
-    ],
-  },
+const MAIN = [
+  { href: "/", label: "今日" },
+  { href: "/topics", label: "热点" },
+  { href: "/materials", label: "素材库" },
+  { href: "/recap", label: "复盘" },
+];
+const ADMIN = [
+  { href: "/team", label: "团队" },
+  { href: "/settings", label: "设置" },
 ];
 
 export default function Nav() {
@@ -68,37 +39,42 @@ export default function Nav() {
   }
 
   const t = me?.task;
-  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/tickets") : path.startsWith(href));
+  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/tickets") : href === "/materials" ? inMaterials(path) : path.startsWith(href));
+  const count = (href: string) => (!isAdmin || !me ? 0 : href === "/" ? me.ticketReview : href === "/materials" ? me.pending : 0);
   return (
-    <header className="sticky top-0 z-20 flex shrink-0 items-center gap-2 border-b border-line bg-white px-3 py-2 md:h-screen md:w-48 md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:px-3 md:py-5">
-      <Link href="/" className="shrink-0 px-2 font-bold leading-tight text-brand md:mb-4 md:text-lg">
+    <header className="sticky top-0 z-20 flex shrink-0 items-center gap-2 border-b border-line bg-white px-3 py-2 md:h-screen md:w-44 md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:px-3 md:py-5">
+      <Link href="/" className="shrink-0 px-2 font-bold leading-snug md:mb-[18px] md:px-3.5">
         <span className="hidden md:block">小红书</span>
         爆款工作台
       </Link>
       <nav aria-label="主导航" className="flex min-w-0 flex-1 gap-1 overflow-x-auto md:flex-col md:overflow-y-auto md:overflow-x-visible">
-        {GROUPS.map((g, i) => {
-          const links = g.links.filter((l) => !l.admin || isAdmin);
-          if (!links.length) return null;
+        {MAIN.map((l) => {
+          const n = count(l.href);
           return (
-            <div key={i} className="flex gap-1 md:flex-col md:pb-3">
-              {g.title && <div className="hidden px-2 pb-0.5 text-xs text-muted md:block">{g.title}</div>}
-              {links.map((l) => {
-                const n = l.badge === "review" ? me?.pending : 0;
-                return (
-                  <Link
-                    key={l.href}
-                    href={l.href}
-                    aria-current={active(l.href) ? "page" : undefined}
-                    className={`flex shrink-0 items-center justify-between rounded-lg px-2 py-1.5 text-sm ${active(l.href) ? "bg-brand-soft font-medium text-brand" : "text-ink hover:bg-paper"}`}
-                  >
-                    {l.label}
-                    {!!n && <span className="ml-1 rounded-full bg-brand px-1.5 text-xs text-white">{n}</span>}
-                  </Link>
-                );
-              })}
-            </div>
+            <Link
+              key={l.href}
+              href={l.href}
+              aria-current={active(l.href) ? "page" : undefined}
+              className={`flex shrink-0 items-center justify-between rounded-lg px-2.5 py-1.5 text-[15px] md:min-h-11 md:px-3.5 ${active(l.href) ? "bg-brand-soft font-bold text-brand" : "font-medium hover:bg-paper"}`}
+            >
+              {l.label}
+              {!!n && (
+                <span className="ml-1 rounded-full bg-brand px-1.5 text-xs font-normal text-white" title={l.href === "/" ? "等你审核的选题单" : "等你审核的爆款"}>
+                  {n}
+                </span>
+              )}
+            </Link>
           );
         })}
+        {isAdmin && (
+          <div className="flex gap-1 md:mt-3.5 md:flex-col md:gap-0 md:border-t md:border-line md:pt-2.5">
+            {ADMIN.map((l) => (
+              <Link key={l.href} href={l.href} aria-current={active(l.href) ? "page" : undefined} className={`shrink-0 rounded-lg px-2.5 py-1.5 text-sm md:px-3.5 ${active(l.href) ? "bg-brand-soft font-bold text-brand" : "text-muted hover:bg-paper"}`}>
+                {l.label}
+              </Link>
+            ))}
+          </div>
+        )}
       </nav>
       {me && (
         <div className="relative flex shrink-0 items-center gap-2 md:flex-col md:items-stretch md:border-t md:border-line md:pt-3">

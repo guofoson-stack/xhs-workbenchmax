@@ -7,7 +7,7 @@ import { WORKBENCH_HOME } from "@/lib/config";
  * 本地数据库：用 Node.js 自带的 SQLite（Node 22.13+ 内置），不用装任何数据库软件。
  * 所有数据都在「用户目录\爆款工作台数据\data」里（不在程序文件夹，换版本不丢）：
  *   data/workbench.db   数据库
- *   data/covers/        入库笔记的原封面
+ *   data/covers/        入库笔记的原封面、选题单的图、素材库的页
  *   data/backups/       每天自动备份一次，保留最近 30 份
  * 换电脑时把整个「爆款工作台数据」文件夹拷走就行。
  */
@@ -156,6 +156,31 @@ create table if not exists ticket_images (
 );
 create index if not exists ticket_images_idx on ticket_images(ticket_id, position);
 
+-- 资料包：一份 PDF 拆成很多页
+create table if not exists packs (
+  id text primary key,
+  name text not null,
+  fits text,
+  created_by text,
+  created_at text not null default (datetime('now','localtime'))
+);
+
+-- 素材页。shared 有值的是共性内容（公基 / 行测 / 时政 / 固定页），pack_id 为空表示单独传的
+-- text 是 PDF 里的文字，用来查违禁词；expires_at 到了就提醒更新
+create table if not exists pages (
+  id text primary key,
+  pack_id text references packs(id) on delete cascade,
+  shared text,
+  path text not null,
+  label text,
+  text text,
+  position integer not null,
+  expires_at text,
+  created_by text,
+  created_at text not null default (datetime('now','localtime'))
+);
+create index if not exists pages_pack_idx on pages(pack_id, position);
+
 -- 挂到选题单上的备选对标
 create table if not exists ticket_notes (
   ticket_id text not null references tickets(id) on delete cascade,
@@ -232,6 +257,8 @@ function migrate(d: Database) {
   // 正在给哪张选题单采集对标：书签采到的笔记自动挂上去
   const userCols = colsOf("users");
   for (const c of ["collect_ticket", "collect_at"]) if (!userCols.has(c)) d.exec(`alter table users add column ${c} text`);
+  // 次图是从哪一页素材挑来的
+  if (!colsOf("ticket_images").has("page_id")) d.exec("alter table ticket_images add column page_id text");
   // 视图每次启动重建，保证带上新字段
   d.exec("drop view if exists element_view;" + ELEMENT_VIEW);
   const cols = new Set(d.prepare("pragma table_info(exams)").all().map((r) => String(r.name)));

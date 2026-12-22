@@ -70,6 +70,42 @@ export interface TicketImage {
   id: string;
   path: string;
   role: string | null;
+  /** 从素材库挑来的：有没有过期、页面文字里有没有违禁词 */
+  stale: boolean;
+  hits: string[];
+}
+
+/** 共性内容的分类，顺序就是页面上的顺序 */
+export const SHARED = {
+  公基: "各地事业单位通用",
+  行测: "事业单位、国企、银行通用",
+  时政: "每月更新，过期自动提醒",
+  固定页: "目录页、收藏引导页等版式",
+} as const;
+export type Shared = keyof typeof SHARED;
+/** 时政页默认多少天后提醒更新 */
+export const NEWS_DAYS = 45;
+
+export interface MaterialPage {
+  id: string;
+  pack_id: string | null;
+  shared: Shared | null;
+  path: string;
+  label: string | null;
+  expires_at: string | null;
+  stale: boolean;
+  can_edit: boolean;
+}
+
+export interface Pack {
+  id: string;
+  name: string;
+  fits: string | null;
+  who: string | null;
+  created_at: string;
+  pages: number;
+  stale: number;
+  can_edit: boolean;
 }
 
 export interface Check {
