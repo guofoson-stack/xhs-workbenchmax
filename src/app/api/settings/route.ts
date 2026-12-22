@@ -2,7 +2,7 @@ import { NextResponse, connection } from "next/server";
 import { errorResponse, requireAdmin } from "@/lib/session";
 import { WORKBENCH_HOME, isPlaceholderKey, readSettings, searchKey, writeSettings, type Settings } from "@/lib/config";
 
-const SECRET_KEYS = ["aiApiKey", "xhsCookie", "searchApiKey", "updateToken", "appPassword", "radarToken"] as const;
+const SECRET_KEYS = ["aiApiKey", "aiTextApiKey", "xhsCookie", "searchApiKey", "updateToken", "appPassword", "radarToken"] as const;
 
 function mask(v: string) {
   if (!v) return "";
@@ -35,9 +35,13 @@ export async function POST(req: Request) {
   }
   const b = (await req.json()) as Partial<Settings> & { clear?: string[] };
   const patch: Partial<Settings> = {};
-  for (const k of ["aiBaseUrl", "aiModel", "aiTextModel", "updateRepo", "radarRepo", "opencliProfile", "opencliPath"] as const) {
+  for (const k of ["aiBaseUrl", "aiModel", "aiTextModel", "aiTextBaseUrl", "designUrl", "updateRepo", "radarRepo", "opencliProfile", "opencliPath"] as const) {
     if (typeof b[k] === "string") patch[k] = b[k]!.trim();
   }
+  for (const k of ["benchDays", "benchHeat", "recapDays"] as const) {
+    if (b[k] !== undefined && Number(b[k]) >= 0) patch[k] = Math.round(Number(b[k]));
+  }
+  if (patch.designUrl && !/^https?:\/\//.test(patch.designUrl)) patch.designUrl = "https://" + patch.designUrl;
   if (typeof b.xhsSearch === "boolean") patch.xhsSearch = b.xhsSearch;
   for (const k of SECRET_KEYS) {
     if (typeof b[k] === "string" && b[k]!.trim()) patch[k] = b[k]!.trim();

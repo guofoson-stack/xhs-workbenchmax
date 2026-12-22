@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   try {
     const me = await requireUser();
     const b = await req.json();
-    const { exam, input, category, mode, scenes, sceneReason, model } = loadContext(b);
+    const { exam, input, category, mode, scenes, sceneReason } = loadContext(b);
     if (!input) return NextResponse.json({ error: "请选择或输入考试" }, { status: 400 });
     const n = Math.min(5, Math.max(1, Number(b.count) || 3));
 
@@ -41,12 +41,12 @@ export async function POST(req: Request) {
           }),
         },
       ],
-      { model, temperature: mode === "free" ? 0.9 : 0.7 }
+      { text: true, temperature: mode === "free" ? 0.9 : 0.7 }
     );
     const raw = (out.versions ?? []).slice(0, sources.length);
 
     // 高度模仿：检查标题有没有真的套模板，不够的返工一次
-    if (mode === "imitate") await repairTitles(raw, sources, exam?.short_name || input, scenes[0], model);
+    if (mode === "imitate") await repairTitles(raw, sources, exam?.short_name || input, scenes[0]);
 
     const versions = raw.map((v, i) => toVersion(v, sources[i], input));
     const id = newId();

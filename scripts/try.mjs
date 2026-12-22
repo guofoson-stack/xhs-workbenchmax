@@ -1,0 +1,41 @@
+// 试用新版：和正在用的工作台完全分开。
+// 第一次运行时把现有数据复制一份到「爆款工作台数据-2.0试用」，之后只读写这一份；
+// 用 3200 端口，不检查自动更新。想重新复制一份最新数据，删掉试用文件夹再双击。
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const LIVE = process.env.WORKBENCH_HOME || path.join(os.homedir(), "爆款工作台数据");
+const TRIAL = LIVE + "-2.0试用";
+const liveDb = path.join(LIVE, "data", "workbench.db");
+
+if (!fs.existsSync(TRIAL)) {
+  const tmp = TRIAL + ".复制中";
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(path.join(tmp, "data"), { recursive: true });
+  if (fs.existsSync(liveDb)) {
+    console.log("📋 正在复制现有数据（只读，不影响正在用的工作台）…");
+    // 用 SQLite 自己的导出，正在用的工作台开着也能得到完整的一份
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const db = new DatabaseSync(liveDb, { readOnly: true });
+    db.exec("pragma busy_timeout = 10000");
+    db.exec(`vacuum into '${path.join(tmp, "data", "workbench.db").replace(/'/g, "''")}'`);
+    db.close();
+    for (const name of [path.join("data", "covers"), "自定义提示词", "违禁词.txt", ".secret"]) {
+      if (fs.existsSync(path.join(LIVE, name))) fs.cpSync(path.join(LIVE, name), path.join(tmp, name), { recursive: true });
+    }
+  } else {
+    console.log("没找到现有数据，会从空的工作台开始试用。");
+  }
+  const settings = path.join(LIVE, "设置.json");
+  if (fs.existsSync(settings)) {
+    const s = JSON.parse(fs.readFileSync(settings, "utf8").replace(/^\uFEFF/, ""));
+    fs.writeFileSync(path.join(tmp, "设置.json"), JSON.stringify({ ...s, updateRepo: "" }, null, 2));
+  }
+  fs.renameSync(tmp, TRIAL); // 全部复制完才改成正式名字，中途关掉窗口下次会重来
+}
+
+process.env.WORKBENCH_HOME = TRIAL;
+process.env.WORKBENCH_SKIP_UPDATE = "1";
+process.env.PORT = process.env.PORT || "3200";
+await import("./start.mjs");

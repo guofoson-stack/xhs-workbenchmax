@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { dupMessage } from "@/lib/dup";
+import { dupMessage, existingNote } from "@/lib/dup";
 import { normalizeRaw, type RawNote } from "@/lib/xhs";
 
 export const maxDuration = 60;
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
     if (!raw?.title && !raw?.desc) return NextResponse.json({ error: "没收到笔记内容" }, { status: 400 });
     const note = await normalizeRaw(raw);
     const dup = dupMessage(note.url);
-    return NextResponse.json({ note, duplicate: dup });
+    return NextResponse.json({ note, duplicate: dup, existing_id: dup ? existingNote(note.url) : null });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }

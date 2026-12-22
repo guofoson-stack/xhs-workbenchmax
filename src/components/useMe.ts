@@ -9,6 +9,8 @@ export interface Me {
   rejected: { id: string; title: string; review_note: string | null; created_at: string }[];
   /** 管理员：全部待审核篇数；员工：自己待审核的篇数 */
   pending: number;
+  /** 管理员：等审核的选题单 */
+  ticketReview: number;
 }
 
 export const AFTER_LOGIN = "wb_after_login";

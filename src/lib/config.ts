@@ -19,6 +19,8 @@ export interface Settings {
   aiApiKey: string;
   aiModel: string;
   aiTextModel: string;
+  aiTextBaseUrl: string; // 写文案单独用一家时填；空 = 和拆解用同一家
+  aiTextApiKey: string;
   xhsCookie: string;
   searchApiKey: string; // DeepSeek 搜索接口的 Key；大模型用的就是 DeepSeek 时不用填
   appPassword: string;
@@ -31,6 +33,10 @@ export interface Settings {
   xhsSearch: boolean; // 搜考情时用本机 OpenCLI 搜小红书真实考生回忆
   opencliProfile: string; // OpenCLI 的浏览器 profile（连了多个 Chrome 时才要填）
   opencliPath: string; // opencli 程序位置（自动找不到时才要填）
+  benchDays: number; // 合格对标：多少天以内发布的
+  benchHeat: number; // 合格对标：赞 + 藏至少多少
+  recapDays: number; // 发布几天后提醒回填数据
+  designUrl: string; // 做封面页「打开稿定」的链接，可以换成团队模板的地址
 }
 
 const DEFAULTS: Settings = {
@@ -38,6 +44,8 @@ const DEFAULTS: Settings = {
   aiApiKey: "",
   aiModel: "deepseek-flash",
   aiTextModel: "",
+  aiTextBaseUrl: "",
+  aiTextApiKey: "",
   xhsCookie: "",
   searchApiKey: "",
   appPassword: "",
@@ -50,7 +58,13 @@ const DEFAULTS: Settings = {
   xhsSearch: true,
   opencliProfile: "",
   opencliPath: "",
+  benchDays: 90,
+  benchHeat: 100,
+  recapDays: 3,
+  designUrl: "https://www.gaoding.com",
 };
+
+const count = (v: unknown, fallback: number) => (v !== undefined && v !== null && v !== "" && Number(v) >= 0 ? Math.round(Number(v)) : fallback);
 
 /** 每次调用都重新读文件：在设置页改完立即生效，不用重启 */
 export function readSettings(): Settings {
@@ -64,6 +78,8 @@ export function readSettings(): Settings {
     aiApiKey: saved.aiApiKey || env.AI_API_KEY || "",
     aiModel: saved.aiModel || env.AI_MODEL || DEFAULTS.aiModel,
     aiTextModel: saved.aiTextModel ?? env.AI_TEXT_MODEL ?? "",
+    aiTextBaseUrl: saved.aiTextBaseUrl ?? "",
+    aiTextApiKey: saved.aiTextApiKey ?? "",
     xhsCookie: saved.xhsCookie || env.XHS_COOKIE || "",
     searchApiKey: saved.searchApiKey || "",
     appPassword: saved.appPassword ?? env.APP_PASSWORD ?? "",
@@ -76,6 +92,10 @@ export function readSettings(): Settings {
     xhsSearch: saved.xhsSearch ?? DEFAULTS.xhsSearch,
     opencliProfile: saved.opencliProfile ?? "",
     opencliPath: saved.opencliPath ?? "",
+    benchDays: count(saved.benchDays, DEFAULTS.benchDays),
+    benchHeat: count(saved.benchHeat, DEFAULTS.benchHeat),
+    recapDays: count(saved.recapDays, DEFAULTS.recapDays),
+    designUrl: saved.designUrl || DEFAULTS.designUrl,
   };
 }
 
@@ -88,6 +108,17 @@ export function writeSettings(patch: Partial<Settings>) {
 
 export function isPlaceholderKey(k: string) {
   return !k || /在这里填|your[-_ ]?key/i.test(k);
+}
+
+/**
+ * 这次调用用哪家模型。写文案可以单独指定一家（接口地址 + Key + 模型名），不填就和拆解共用。
+ * 文案换了接口地址时必须单独填 Key，不会把拆解那家的 Key 发给另一家。
+ */
+export function modelFor(purpose: "main" | "text", s = readSettings()) {
+  if (purpose === "text" && s.aiTextBaseUrl && s.aiTextBaseUrl !== s.aiBaseUrl) {
+    return { base: s.aiTextBaseUrl, key: s.aiTextApiKey, model: s.aiTextModel };
+  }
+  return { base: s.aiBaseUrl, key: s.aiApiKey, model: (purpose === "text" && s.aiTextModel) || s.aiModel };
 }
 
 /** 联网搜索用的 Key：单独填了就用单独的；否则大模型是 DeepSeek 时直接用同一个 Key */

@@ -1,5 +1,6 @@
 "use client";
 import { refreshMe } from "@/components/useMe";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import Stars from "@/components/Stars";
 import BookmarkInstall from "@/components/BookmarkInstall";
@@ -13,6 +14,12 @@ interface FetchedNoteLite {
   comments: number | null;
   published_at: string | null;
   cover: { dataUrl: string; mime: string } | null;
+  imageCount?: number;
+}
+interface Collecting {
+  id: string;
+  exam_name: string;
+  scene: string | null;
 }
 import { CATEGORIES, ELEMENT_LABELS, SCENES, type DecomposeResult, type ElementDraft, type ElementType } from "@/lib/types";
 
@@ -30,6 +37,36 @@ export default function IngestPage() {
   const [fetching, setFetching] = useState(false);
   const [fetchMsg, setFetchMsg] = useState("");
   const [coverPath, setCoverPath] = useState<string | null>(null);
+  const [imageCount, setImageCount] = useState<number | null>(null);
+  // 从选题单点「去小红书采集」过来的：入库后自动挂到那张单子
+  const [ticket, setTicket] = useState<Collecting | null>(null);
+  const [existing, setExisting] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = () =>
+      fetch("/api/collect")
+        .then((r) => (r.ok ? r.json() : { ticket: null }))
+        .then((j) => setTicket(j.ticket));
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
+
+  async function stopCollect() {
+    await fetch("/api/collect", { method: "DELETE" });
+    setTicket(null);
+  }
+
+  /** 库里已经有这篇：不用重新入库，直接挂到选题单 */
+  async function attachExisting() {
+    const r = await fetch("/api/collect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note_id: existing }) });
+    const j = await r.json();
+    if (!r.ok) return setFetchMsg("❌ " + j.error);
+    setExisting(null);
+    setFetchMsg("✅ 已经挂到选题单");
+    setDone(j.ticket_id);
+  }
 
   // 书签采集：打开 /ingest#xhs=... 时自动导入并拆解（页面已经开着时也能接收）
   useEffect(() => {
@@ -123,8 +160,11 @@ export default function IngestPage() {
   }
 
   /** 把抓到的笔记填进表单，然后自动拆解 */
-  async function applyFetched(j: { note: FetchedNoteLite; duplicate: string | null }) {
+  async function applyFetched(j: { note: FetchedNoteLite; duplicate: string | null; existing_id?: string | null }) {
     const n = j.note;
+    setImageCount(n.imageCount ?? null);
+    setExisting(j.existing_id ?? null);
+    setDone(null);
     const fields = {
       ...EMPTY,
       url: n.url,
@@ -180,15 +220,20 @@ export default function IngestPage() {
           account_type: res.account_type,
           scene: res.scene,
           summary: res.summary,
+          image_count: imageCount,
         },
         elements: res.elements,
+        ticket_id: ticket?.id,
       }),
     });
     const j = await r.json();
     setSaving(false);
     if (!r.ok) return setMsg(j.error ?? "入库失败");
+    setDone(j.ticket_id);
     setMsg(
-      j.pending
+      j.ticket_id
+        ? `✅ 已入库，${j.count} 个积木，挂到了「${ticket?.exam_name}」的选题单`
+        : j.pending
         ? `✅ 已入库，${j.count} 个积木，等管理员审核。被退回的话当天的指标要重新补一篇`
         : `✅ 已入库，${j.count} 个积木。可以贴下一篇了`
     );
@@ -199,12 +244,27 @@ export default function IngestPage() {
     pickCover(null);
     setRes(null);
     setCoverPath(null);
+    setImageCount(null);
   }
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <section className="card space-y-3">
         <div className="h1">入库拆解</div>
+        {ticket && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand bg-brand-soft px-4 py-2.5 text-sm">
+            <span>
+              正在给选题单「
+              <Link href={`/tickets/${ticket.id}`} className="font-medium text-brand underline">
+                {ticket.exam_name}
+              </Link>
+              」采对标，入库后自动挂上去
+            </span>
+            <button className="text-xs text-muted underline" onClick={stopCollect}>
+              不挂了
+            </button>
+          </div>
+        )}
         <BookmarkInstall />
         <div className="rounded-xl bg-brand-soft p-4">
           <label className="mb-2 block text-sm font-bold text-brand">或者：粘贴小红书链接，自动抓取并拆解</label>
@@ -230,6 +290,11 @@ export default function IngestPage() {
             </button>
           </div>
           {fetchMsg && <div className="mt-2 text-xs">{fetchMsg}</div>}
+          {ticket && existing && (
+            <button className="btn-ghost mt-2" onClick={attachExisting}>
+              库里已有这篇，直接挂到「{ticket.exam_name}」
+            </button>
+          )}
         </div>
         <p className="text-xs text-muted">下面的内容抓取后会自动填好，可以修改。抓不到时也可以手动填，封面截图直接 Ctrl+V 粘贴。</p>
         <div>
@@ -268,6 +333,11 @@ export default function IngestPage() {
           {loading ? "AI 拆解中…（约 20 秒）" : "按下面的内容重新拆解"}
         </button>
         {msg && <div className="text-sm">{msg}</div>}
+        {done && (
+          <Link href={`/tickets/${done}`} className="btn w-full">
+            回到选题单
+          </Link>
+        )}
       </section>
 
       <section className="space-y-3">

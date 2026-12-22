@@ -11,7 +11,7 @@ export const maxDuration = 120;
 export async function POST(req: Request) {
   try {
     const b = await req.json();
-    const { exam, input, category, scenes, model } = loadContext(b);
+    const { exam, input, category, scenes } = loadContext(b);
     const seen = new Set<string>();
     const sources = pickSources({ category, scenes, count: 8 })
       .filter((s) => s.el.title && !seen.has(s.noteId) && seen.add(s.noteId))
@@ -37,7 +37,7 @@ ${avoidList(allRules())}
 ${sources.map((s, i) => `${i + 1}. ${s.el.title!.template}`).join("\n")}`,
         },
       ],
-      { model, temperature: 0.7 }
+      { text: true, temperature: 0.7 }
     );
 
     const titles = sources

@@ -4,6 +4,7 @@ import type { ElementDraft } from "@/lib/types";
 import { canonicalUrl } from "@/lib/xhs";
 import { dupMessage } from "@/lib/dup";
 import { errorResponse, requireUser } from "@/lib/session";
+import { attachNote, editable, ticketOf } from "@/lib/tickets";
 
 const TYPES = new Set(["title", "cover", "structure", "hook", "cta", "tags"]);
 const s = (v: unknown) => (v === undefined || v === null || v === "" ? null : String(v));
@@ -11,12 +12,14 @@ const s = (v: unknown) => (v === undefined || v === null || v === "" ? null : St
 /** 入库：人工确认后的笔记 + 积木一起保存 */
 export async function POST(req: Request) {
   try {
-    const { note, elements } = (await req.json()) as {
+    const { note, elements, ticket_id } = (await req.json()) as {
       note: Record<string, unknown>;
       elements: ElementDraft[];
+      ticket_id?: string; // 给哪张选题单采的：入库后直接挂上去
     };
     if (!note?.title) return NextResponse.json({ error: "缺少标题" }, { status: 400 });
     const me = await requireUser();
+    const ticket = ticket_id ? editable(ticket_id, me) : null;
     const url = canonicalUrl(s(note.url)); // 同一篇笔记不同分享链接也能去重
     const dup = dupMessage(url);
     if (dup) return NextResponse.json({ error: dup }, { status: 400 });
@@ -25,8 +28,8 @@ export async function POST(req: Request) {
     const rows = (elements ?? []).filter((e) => e.template?.trim() && TYPES.has(e.type));
     tx(() => {
       run(
-        `insert into notes (id,url,title,body,cover_text,cover_path,likes,collects,comments,exam_name,exam_category,account_type,summary,published_at,scene,created_by,review)
-         values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        `insert into notes (id,url,title,body,cover_text,cover_path,likes,collects,comments,exam_name,exam_category,account_type,summary,published_at,scene,image_count,created_by,review)
+         values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id,
         url,
         String(note.title),
@@ -42,8 +45,9 @@ export async function POST(req: Request) {
         s(note.summary),
         s(note.published_at),
         s(note.scene),
+        Number(note.image_count) || null,
         me.id,
-        me.role === "admin" ? "ok" : "pending" // 员工采的先进「待审核」，管理员自己采的直接通过
+        me.role === "admin" || ticket ? "ok" : "pending" // 员工采的先进「待审核」；管理员采的、为选题单采的（发布前会审整篇）直接通过
       );
       for (const e of rows) {
         run(
@@ -57,8 +61,9 @@ export async function POST(req: Request) {
           Math.min(5, Math.max(1, Number(e.rating) || 3))
         );
       }
+      if (ticket) attachNote(ticketOf(ticket.id), id, me);
     });
-    return NextResponse.json({ id, count: rows.length, pending: me.role !== "admin" });
+    return NextResponse.json({ id, count: rows.length, pending: me.role !== "admin" && !ticket, ticket_id: ticket?.id ?? null });
   } catch (e) {
     return errorResponse(e);
   }

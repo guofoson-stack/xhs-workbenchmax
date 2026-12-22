@@ -88,7 +88,7 @@ export default function ReviewPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-baseline gap-3">
         <div className="h1">入库审核</div>
-        <span className="text-sm text-muted">员工采的爆款先进「待审核」，可以照常用于生成。不合格就退回，退回的不进爆款库、不算当天指标，员工首页会看到原因，要重新找一篇。</span>
+        <span className="text-sm text-muted">员工采的爆款先进「待审核」，可以照常用于生成。员工给选题单采的对标不在这里，发布前会审整篇。不合格就退回，退回的不进爆款库、不算当天指标，员工首页会看到原因，要重新找一篇。</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

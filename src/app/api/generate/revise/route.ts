@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     if (!old?.title && !old?.body) return NextResponse.json({ error: "缺少要重写的版本" }, { status: 400 });
     const scope: Scope = b.scope in SCOPE_TEXT ? b.scope : "all";
     const feedback = String(b.feedback ?? "").trim();
-    const { exam, input, category, mode, scenes, sceneReason, model } = loadContext(b);
+    const { exam, input, category, mode, scenes, sceneReason } = loadContext(b);
 
     // 模仿对象：换一篇（排除当前和其他版本用过的），或者沿用原来那篇
     const used = [old.source?.note_id, ...((b.used_notes as string[]) ?? [])].filter(Boolean) as string[];
@@ -61,7 +61,7 @@ ${b.swap ? "模仿对象：已经换成上面这篇新的爆款，按它的模�
           }),
         },
       ],
-      { model, temperature: 0.8 }
+      { text: true, temperature: 0.8 }
     );
     const fresh = out.versions?.[0];
     if (!fresh) return NextResponse.json({ error: "模型没有返回内容，再试一次" }, { status: 500 });
@@ -75,7 +75,7 @@ ${b.swap ? "模仿对象：已经换成上面这篇新的爆款，按它的模�
       how: fresh.how || old.how,
     };
     if (mode === "imitate" && (scope === "all" || scope === "title")) {
-      await repairTitles([merged], [source], exam?.short_name || input, scenes[0], model);
+      await repairTitles([merged], [source], exam?.short_name || input, scenes[0]);
     }
     return NextResponse.json({ version: toVersion(merged, source, input) });
   } catch (e) {

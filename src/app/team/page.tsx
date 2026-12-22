@@ -11,7 +11,7 @@ interface Row {
   counted: boolean;
   today: { count: number; done: boolean };
   week: { date: string; count: number; workday: boolean; future: boolean }[];
-  month: { count: number; metDays: number; workdays: number; avgLikes: number; avgCollects: number; imitated: number; gens: number; rejected: number };
+  month: { count: number; metDays: number; workdays: number; avgLikes: number; avgCollects: number; imitated: number; finished: number; gens: number; rejected: number };
 }
 interface Team {
   quota: { daily: number; days: number[] };
@@ -198,7 +198,7 @@ export default function TeamPage() {
               <th className="py-1 text-right font-normal" title="采集的爆款原笔记平均点赞 / 收藏，看找的爆款够不够爆">平均赞 / 藏</th>
               <th className="py-1 text-right font-normal" title="这个人采集的积木被生成借用的总次数，越高说明采得越有用">被模仿次数</th>
               <th className="py-1 text-right font-normal" title="被管理员退回的篇数，不算在采集篇数里">被退回</th>
-              <th className="py-1 text-right font-normal">本月生成</th>
+              <th className="py-1 text-right font-normal" title="负责的选题单，本月发布了几篇">本月发布</th>
             </tr>
           </thead>
           <tbody>
@@ -219,7 +219,7 @@ export default function TeamPage() {
                     </td>
                     <td className="text-right">{m.imitated}</td>
                     <td className={`text-right ${m.rejected ? "text-brand" : ""}`}>{m.rejected}</td>
-                    <td className="text-right">{m.gens}</td>
+                    <td className="text-right">{m.finished}</td>
                   </tr>
                 );
               })}

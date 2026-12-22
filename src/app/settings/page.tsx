@@ -6,6 +6,12 @@ interface S {
   aiBaseUrl: string;
   aiModel: string;
   aiTextModel: string;
+  aiTextBaseUrl: string;
+  aiTextApiKeyMasked: string;
+  benchDays: number;
+  benchHeat: number;
+  recapDays: number;
+  designUrl: string;
   updateRepo: string;
   aiApiKeyMasked: string;
   xhsCookieMasked: string;
@@ -85,7 +91,7 @@ function SensitiveWords() {
 export default function SettingsPage() {
   const me = useMe();
   const [s, setS] = useState<S | null>(null);
-  const [form, setForm] = useState({ aiBaseUrl: "", aiModel: "", aiTextModel: "", updateRepo: "", aiApiKey: "", xhsCookie: "", searchApiKey: "", updateToken: "", radarRepo: "", radarToken: "" });
+  const [form, setForm] = useState({ aiBaseUrl: "", aiModel: "", aiTextModel: "", aiTextBaseUrl: "", aiTextApiKey: "", updateRepo: "", aiApiKey: "", xhsCookie: "", searchApiKey: "", updateToken: "", radarRepo: "", radarToken: "" });
   const [radarMsg, setRadarMsg] = useState("");
   const [msg, setMsg] = useState("");
   const [test, setTest] = useState("");
@@ -94,7 +100,7 @@ export default function SettingsPage() {
   async function load() {
     const j: S = await (await fetch("/api/settings")).json();
     setS(j);
-    setForm((f) => ({ ...f, aiBaseUrl: j.aiBaseUrl, aiModel: j.aiModel, aiTextModel: j.aiTextModel, updateRepo: j.updateRepo, aiApiKey: "", xhsCookie: "", searchApiKey: "", updateToken: "", radarRepo: j.radarRepo, radarToken: "" }));
+    setForm((f) => ({ ...f, aiBaseUrl: j.aiBaseUrl, aiModel: j.aiModel, aiTextModel: j.aiTextModel, aiTextBaseUrl: j.aiTextBaseUrl, aiTextApiKey: "", updateRepo: j.updateRepo, aiApiKey: "", xhsCookie: "", searchApiKey: "", updateToken: "", radarRepo: j.radarRepo, radarToken: "" }));
   }
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 打开页面时读取一次设置
@@ -114,7 +120,7 @@ export default function SettingsPage() {
   async function runTest() {
     setTesting(true);
     setTest("测试中…");
-    if (form.aiApiKey || form.aiBaseUrl !== s?.aiBaseUrl || form.aiModel !== s?.aiModel) await save();
+    await save();
     const r = await fetch("/api/settings/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vision: true }) });
     const j = await r.json();
     setTesting(false);
@@ -125,6 +131,7 @@ export default function SettingsPage() {
       `✅ 文字正常（${j.model}，${(j.ms / 1000).toFixed(1)} 秒，回复：${j.reply}）\n` +
         (v?.ok ? `✅ 看图正常（回复：${v.reply}）——拆封面可以用` : `⚠️ 这个模型不能看图：拆解时请手动填封面文字。${v?.error ?? ""}`) +
         "\n" +
+        (j.text ? (j.text.ok ? `✅ 写文案的模型正常（${j.text.model}，${(j.text.ms / 1000).toFixed(1)} 秒）\n` : `❌ 写文案的模型不通（${j.text.model || "没填模型名"}）：${j.text.error}\n`) : "") +
         (sr?.ok ? `✅ 联网搜索正常——「AI 搜索考情」可以用` : `⚠️ 联网搜索不可用：${sr?.error ?? "未配置"}`)
     );
   }
@@ -149,7 +156,7 @@ export default function SettingsPage() {
         <div className="font-bold">大模型</div>
         <div className="flex flex-wrap gap-2">
           {PRESETS.map((p) => (
-            <button key={p.name} className="btn-ghost" onClick={() => setForm({ ...form, aiBaseUrl: p.aiBaseUrl, aiModel: p.aiModel || form.aiModel, aiTextModel: p.aiTextModel })} title={`Key 在 ${p.site} 申请`}>
+            <button key={p.name} className="btn-ghost" onClick={() => setForm({ ...form, aiBaseUrl: p.aiBaseUrl, aiModel: p.aiModel || form.aiModel, ...(form.aiTextBaseUrl ? {} : { aiTextModel: p.aiTextModel }) })} title={`Key 在 ${p.site} 申请`}>
               用 {p.name}
             </button>
           ))}
@@ -162,15 +169,41 @@ export default function SettingsPage() {
           <label className="label">接口地址</label>
           <input className="input" value={form.aiBaseUrl} onChange={set("aiBaseUrl")} />
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div>
+          <label className="label">模型（拆解和考情用，拆封面要能看图）</label>
+          <input className="input" value={form.aiModel} onChange={set("aiModel")} />
+        </div>
+        <div className="space-y-3 rounded-xl bg-paper p-4">
           <div>
-            <label className="label">模型（拆解用，要能看图）</label>
-            <input className="input" value={form.aiModel} onChange={set("aiModel")} />
+            <div className="text-sm font-medium">写文案的模型</div>
+            <p className="text-xs text-muted">封面文案、标题和正文用。全部留空就和上面共用；想换一家对比，三项都填。</p>
           </div>
-          <div>
-            <label className="label">写文案的模型（可空，空 = 同左边）</label>
-            <input className="input" value={form.aiTextModel} onChange={set("aiTextModel")} />
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-ghost" onClick={() => setForm({ ...form, aiTextBaseUrl: "", aiTextModel: "" })}>
+              和上面共用
+            </button>
+            {PRESETS.map((p) => (
+              <button key={p.name} className="btn-ghost" onClick={() => setForm({ ...form, aiTextBaseUrl: p.aiBaseUrl, aiTextModel: p.aiTextModel || p.aiModel })} title={`Key 在 ${p.site} 申请`}>
+                用 {p.name}
+              </button>
+            ))}
           </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            <label className="block">
+              <span className="label">接口地址</span>
+              <input className="input" value={form.aiTextBaseUrl} onChange={set("aiTextBaseUrl")} placeholder="留空 = 同上" />
+            </label>
+            <label className="block">
+              <span className="label">模型名</span>
+              <input className="input" value={form.aiTextModel} onChange={set("aiTextModel")} placeholder="留空 = 同上" />
+            </label>
+          </div>
+          {form.aiTextBaseUrl && form.aiTextBaseUrl !== form.aiBaseUrl && (
+            <label className="block">
+              <span className="label">这一家的 API Key {s.aiTextApiKeyMasked && <span className="text-ink">（当前：{s.aiTextApiKeyMasked}，不改就留空）</span>}</span>
+              <input className="input" type="password" value={form.aiTextApiKey} onChange={set("aiTextApiKey")} placeholder={s.aiTextApiKeyMasked ? "留空 = 不修改" : "sk-..."} autoComplete="off" />
+            </label>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button className="btn" onClick={runTest} disabled={testing}>
@@ -181,6 +214,8 @@ export default function SettingsPage() {
         </div>
         {test && <pre className="whitespace-pre-wrap rounded-lg bg-paper p-3 text-sm">{test}</pre>}
       </section>
+
+      <TicketRules s={s} onSaved={load} />
 
       <section className="card space-y-3">
         <div className="font-bold">自动更新</div>
@@ -242,6 +277,40 @@ export default function SettingsPage() {
         换版本、自动更新都不会动这个文件夹；换电脑时把它整个拷过去就行。
       </p>
     </div>
+  );
+}
+
+/** 选题单流程的几个门槛 */
+function TicketRules({ s, onSaved }: { s: S; onSaved: () => void }) {
+  const [f, setF] = useState({ benchDays: String(s.benchDays), benchHeat: String(s.benchHeat), recapDays: String(s.recapDays), designUrl: s.designUrl });
+  const [msg, setMsg] = useState("");
+  async function save() {
+    const r = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) });
+    setMsg(r.ok ? "✅ 已保存" : "保存失败");
+    onSaved();
+  }
+  const field = (k: keyof typeof f, label: string, type = "number") => (
+    <label className="block">
+      <span className="label">{label}</span>
+      <input className="input" type={type} min={0} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+    </label>
+  );
+  return (
+    <section className="card space-y-3">
+      <div className="font-bold">选题单</div>
+      <div className="grid gap-2 md:grid-cols-3">
+        {field("benchDays", "合格对标：多少天以内")}
+        {field("benchHeat", "合格对标：赞藏合计至少")}
+        {field("recapDays", "发布几天后提醒回填数据")}
+      </div>
+      {field("designUrl", "「打开稿定」的链接，可以换成你们常用模板的地址", "url")}
+      <div className="flex items-center gap-2">
+        <button className="btn-ghost" onClick={save}>
+          保存
+        </button>
+        {msg && <span className="text-sm">{msg}</span>}
+      </div>
+    </section>
   );
 }
 

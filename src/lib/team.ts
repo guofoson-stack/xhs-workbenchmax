@@ -74,6 +74,13 @@ export function teamStats(weekOf?: string) {
     q.today
   );
 
+  // 本月发布的选题单
+  const finished = all<{ uid: string; n: number }>(
+    "select owner_id as uid, count(*) as n from tickets where status = 'published' and date(published_at) between ? and ? group by 1",
+    monthStart,
+    q.today
+  );
+
   const rows = users.map((u) => {
     const counted = !!u.active && !u.exempt; // 管理员也考核；停用或设为「不考核」的不计
     const monthCount = quality.find((r) => r.uid === u.id);
@@ -98,6 +105,7 @@ export function teamStats(weekOf?: string) {
         avgLikes: Math.round(monthCount?.likes ?? 0),
         avgCollects: Math.round(monthCount?.collects ?? 0),
         imitated: imitated.find((r) => r.uid === u.id)?.n ?? 0,
+        finished: finished.find((r) => r.uid === u.id)?.n ?? 0,
         gens: gens.find((r) => r.uid === u.id)?.n ?? 0,
         rejected: rejected.find((r) => r.uid === u.id)?.n ?? 0,
       },

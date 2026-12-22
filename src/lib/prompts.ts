@@ -31,6 +31,8 @@ export const generateSystem = () => readPrompt("生成提示词.md");
 export const researchSystem = () => readPrompt("考情研究提示词.md");
 export const paperSystem = () => readPrompt("题型题量提示词.md");
 export const supplementSystem = () => readPrompt("考情补充提示词.md");
+export const coverCopySystem = () => readPrompt("封面文案提示词.md");
+export const ticketCopySystem = () => readPrompt("文案提示词.md");
 
 export function decomposeUser(input: {
   title: string;

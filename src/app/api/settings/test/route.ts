@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { chat } from "@/lib/ai";
-import { readSettings } from "@/lib/config";
+import { modelFor, readSettings } from "@/lib/config";
 import { errorResponse, requireAdmin } from "@/lib/session";
 import { webSearch } from "@/lib/search";
 
@@ -19,6 +19,17 @@ export async function POST(req: Request) {
   try {
     const reply = await chat([{ role: "user", content: "请只回复四个字：连接成功" }], { temperature: 0 });
     const result: Record<string, unknown> = { ok: true, model: s.aiModel, reply: reply.slice(0, 50), ms: Date.now() - started };
+    // 文案单独用了另一个模型时，也测一次
+    const t = modelFor("text", s);
+    if (t.base !== s.aiBaseUrl || t.model !== s.aiModel) {
+      const at = Date.now();
+      try {
+        const r = await chat([{ role: "user", content: "请只回复四个字：连接成功" }], { text: true, temperature: 0 });
+        result.text = { ok: true, model: t.model, reply: r.slice(0, 50), ms: Date.now() - at };
+      } catch (e) {
+        result.text = { ok: false, model: t.model, error: (e as Error).message.slice(0, 200) };
+      }
+    }
     if (vision) {
       // 一张 1×1 的红色小图，测试模型能不能接收图片
       const png =

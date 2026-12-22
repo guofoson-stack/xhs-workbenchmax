@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand: #ff2442;
-  --color-brand-soft: #fff0f2;
-  --color-ink: #1f1f1f;
-  --color-muted: #6b6b6b;
-  --color-line: #ebe7e2;
-  --color-paper: #faf8f5;
+  --color-brand: #cf1737;
+  --color-brand-soft: #fcebee;
+  --color-ink: #1d1d1f;
+  --color-muted: #62625e;
+  --color-line: #e3e3de;
+  --color-paper: #f5f5f2;
 }
 
 body {
@@ -34,7 +34,15 @@ body {
   .chip {
     @apply inline-block rounded-full bg-brand-soft px-2 py-0.5 text-xs text-brand;
   }
+  .badge {
+    @apply inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs;
+  }
   .h1 {
     @apply text-xl font-bold;
   }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
 }

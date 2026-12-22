@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/session";
 import { all, get } from "@/lib/db";
 import { pendingCount, quotaOf, todayCount } from "@/lib/team";
+import { reviewCount } from "@/lib/tickets";
 
 /** 当前登录的人 + 今天的采集任务进度 */
 export async function GET() {
@@ -37,5 +38,6 @@ export async function GET() {
     team,
     rejected,
     pending,
+    ticketReview: u.role === "admin" ? reviewCount() : 0,
   });
 }

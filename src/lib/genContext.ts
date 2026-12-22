@@ -1,6 +1,5 @@
 import "server-only";
 import { chatJson } from "@/lib/ai";
-import { readSettings } from "@/lib/config";
 import { get } from "@/lib/db";
 import { parseInfo, targetScenes } from "@/lib/examInfo";
 import { MODES, type Mode } from "@/lib/prompts";
@@ -26,8 +25,7 @@ export function loadContext(b: GenRequest) {
   const manual = !!b.scene && SCENES.includes(b.scene);
   const scenes: string[] = manual ? [b.scene!, ...auto.scenes.filter((s) => s !== b.scene)] : auto.scenes;
   const sceneReason = manual ? "手动指定" : auto.reason;
-  const model = readSettings().aiTextModel || undefined;
-  return { exam, input, category, mode, scenes, sceneReason, model };
+  return { exam, input, category, mode, scenes, sceneReason };
 }
 
 export interface RawVersion {
@@ -64,7 +62,7 @@ export function toVersion(v: RawVersion, s: Source, input: string): GeneratedVer
 /** 高度模仿时，标题保留模板固定字词低于这个比例，就让模型返工一次 */
 const MIN_SIMILARITY = 0.5;
 
-export async function repairTitles(raw: RawVersion[], sources: Source[], examShort: string, scene: string, model?: string) {
+export async function repairTitles(raw: RawVersion[], sources: Source[], examShort: string, scene: string) {
   const simOf = (i: number) => {
     const tpl = sources[i]?.el.title?.template;
     return tpl ? similarity(tpl, raw[i]?.title ?? "") : null;
@@ -89,7 +87,7 @@ export async function repairTitles(raw: RawVersion[], sources: Source[], examSho
             .join("\n")}`,
         },
       ],
-      { model, temperature: 0.4 }
+      { text: true, temperature: 0.4 }
     );
     weak.forEach((i, k) => {
       const t = fix.titles?.[k];

@@ -95,6 +95,84 @@ create table if not exists generations (
   created_at text not null default (datetime('now','localtime'))
 );
 
+-- 2.0：每天的考试热点
+create table if not exists topics (
+  id text primary key,
+  name text not null,
+  day text not null,
+  exam_id text references exams(id) on delete set null,
+  created_by text,
+  created_at text not null default (datetime('now','localtime')),
+  unique (day, name)
+);
+
+-- 2.0：选题单，一篇笔记从对标做到发布都在这一行上
+-- status：making 制作中 / review 待审核 / approved 待发布 / published 已发布 / dropped 作废
+create table if not exists tickets (
+  id text primary key,
+  topic_id text references topics(id) on delete set null,
+  exam_id text references exams(id) on delete set null,
+  exam_name text not null,
+  scene text,
+  owner_id text,
+  account text,
+  due_at text,
+  status text not null default 'making',
+  note_id text references notes(id) on delete set null,
+  cover_options text,
+  cover_spec text,
+  cover_path text,
+  inner_done integer not null default 0,
+  titles text,
+  title text,
+  body text,
+  tags text,
+  back_step text,
+  review_note text,
+  reviewed_by text,
+  reviewed_at text,
+  submitted_at text,
+  ai_labelled integer not null default 0,
+  post_url text,
+  published_at text,
+  likes integer,
+  collects integer,
+  comments integer,
+  recap_at text,
+  created_by text,
+  created_at text not null default (datetime('now','localtime')),
+  updated_at text not null default (datetime('now','localtime'))
+);
+create index if not exists tickets_status_idx on tickets(status);
+
+-- 次图，position 从 0 开始
+create table if not exists ticket_images (
+  id text primary key,
+  ticket_id text not null references tickets(id) on delete cascade,
+  path text not null,
+  role text,
+  position integer not null,
+  created_at text not null default (datetime('now','localtime'))
+);
+create index if not exists ticket_images_idx on ticket_images(ticket_id, position);
+
+-- 挂到选题单上的备选对标
+create table if not exists ticket_notes (
+  ticket_id text not null references tickets(id) on delete cascade,
+  note_id text not null references notes(id) on delete cascade,
+  created_at text not null default (datetime('now','localtime')),
+  primary key (ticket_id, note_id)
+);
+
+-- 选题单经过：谁在什么时候做了什么
+create table if not exists ticket_logs (
+  id integer primary key autoincrement,
+  ticket_id text not null references tickets(id) on delete cascade,
+  user_id text,
+  text text not null,
+  created_at text not null default (datetime('now','localtime'))
+);
+
 `;
 
 declare global {
@@ -149,6 +227,11 @@ function migrate(d: Database) {
   if (!colsOf("users").has("exempt")) d.exec("alter table users add column exempt integer not null default 0");
   if (!noteCols.has("review")) d.exec("alter table notes add column review text not null default 'ok'");
   for (const c of ["review_note", "reviewed_by", "reviewed_at"]) if (!noteCols.has(c)) d.exec(`alter table notes add column ${c} text`);
+  // 对标原来有几张图（书签和链接抓取都会带）
+  if (!noteCols.has("image_count")) d.exec("alter table notes add column image_count integer");
+  // 正在给哪张选题单采集对标：书签采到的笔记自动挂上去
+  const userCols = colsOf("users");
+  for (const c of ["collect_ticket", "collect_at"]) if (!userCols.has(c)) d.exec(`alter table users add column ${c} text`);
   // 视图每次启动重建，保证带上新字段
   d.exec("drop view if exists element_view;" + ELEMENT_VIEW);
   const cols = new Set(d.prepare("pragma table_info(exams)").all().map((r) => String(r.name)));

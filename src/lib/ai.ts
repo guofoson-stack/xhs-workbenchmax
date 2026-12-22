@@ -1,5 +1,5 @@
 import "server-only";
-import { isPlaceholderKey, readSettings } from "@/lib/config";
+import { isPlaceholderKey, modelFor } from "@/lib/config";
 
 type Part =
   | { type: "text"; text: string }
@@ -10,20 +10,24 @@ interface Message {
   content: string | Part[];
 }
 
+interface ChatOpts {
+  /** 写文案的请求：用「设置」里单独填的文案模型 */
+  text?: boolean;
+  temperature?: number;
+}
+
 /**
  * 调用任意 OpenAI 兼容的大模型接口（通义千问 / 豆包 / DeepSeek / Claude 等）。
  * 换模型只需要改环境变量，不用改代码。
  */
 export async function chat(
   messages: Message[],
-  opts: { model?: string; temperature?: number } = {}
+  opts: ChatOpts = {}
 ): Promise<string> {
-  const cfg = readSettings();
-  const base = cfg.aiBaseUrl;
-  const key = cfg.aiApiKey;
-  const model = opts.model || cfg.aiModel;
-  if (isPlaceholderKey(key)) throw new Error("还没填大模型的 API Key，请先到「设置」页填写");
-  if (!base || !model) throw new Error("大模型地址或模型名没填，请到「设置」页检查");
+  const { base, key, model } = modelFor(opts.text ? "text" : "main");
+  const which = opts.text ? "写文案的模型" : "大模型";
+  if (isPlaceholderKey(key)) throw new Error(`还没填${which}的 API Key，请先到「设置」页填写`);
+  if (!base || !model) throw new Error(`${which}的地址或模型名没填，请到「设置」页检查`);
 
   const res = await fetch(base.replace(/\/$/, "") + "/chat/completions", {
     method: "POST",
@@ -58,7 +62,7 @@ export function parseJson<T>(raw: string): T {
   return JSON.parse(text.slice(start, end + 1)) as T;
 }
 
-export async function chatJson<T>(messages: Message[], opts: { model?: string; temperature?: number } = {}): Promise<T> {
+export async function chatJson<T>(messages: Message[], opts: ChatOpts = {}): Promise<T> {
   const raw = await chat(messages, opts);
   try {
     return parseJson<T>(raw);
