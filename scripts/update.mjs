@@ -33,9 +33,10 @@ function removeStale(dir, fresh) {
 }
 
 /**
+ * @param {{ ref?: string, skip?: string[] }} [opts] ref：跟哪个分支更新，默认是正式版；skip：这些文件不要放进来
  * @returns {Promise<{updated: boolean, version?: string, message: string}>}
  */
-export async function checkUpdate(root, settings) {
+export async function checkUpdate(root, settings, { ref = "HEAD", skip = [] } = {}) {
   const repo = (settings.updateRepo || "").trim();
   if (!repo) return { updated: false, message: "" };
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return { updated: false, message: `更新源格式不对：${repo}（应该是 用户名/仓库名）` };
@@ -47,7 +48,7 @@ export async function checkUpdate(root, settings) {
 
   let sha, msg;
   try {
-    const r = await fetch(`${API}/repos/${repo}/commits/HEAD`, { headers, signal: AbortSignal.timeout(15000) });
+    const r = await fetch(`${API}/repos/${repo}/commits/${ref}`, { headers, signal: AbortSignal.timeout(15000) });
     if (r.status === 404) return { updated: false, message: "找不到更新源仓库（私有仓库需要在设置里填访问令牌）" };
     if (!r.ok) return { updated: false, message: `检查更新失败（GitHub 返回 ${r.status}），先用当前版本` };
     const j = await r.json();
@@ -72,7 +73,7 @@ export async function checkUpdate(root, settings) {
     if (!fs.existsSync(path.join(src, "package.json"))) return { updated: false, message: "下载的新版本不完整，先用当前版本" };
 
     for (const name of fs.readdirSync(src)) {
-      if (SKIP.has(name)) continue;
+      if (SKIP.has(name) || skip.includes(name)) continue;
       fs.cpSync(path.join(src, name), path.join(root, name), { recursive: true, force: true });
     }
     removeStale(path.join(root, "src"), path.join(src, "src"));

@@ -1,9 +1,12 @@
 // 试用新版：和正在用的工作台完全分开。
 // 第一次运行时把现有数据复制一份到「爆款工作台数据-2.0试用」，之后只读写这一份；
-// 用 3200 端口，不检查自动更新。想重新复制一份最新数据，删掉试用文件夹再双击。
+// 用 3200 端口。每次双击先更新到最新的试用版（v2-workflow 分支），不会拿到正式版。想重新复制一份最新数据，删掉试用文件夹再双击。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { checkUpdate } from "./update.mjs";
 
 const LIVE = process.env.WORKBENCH_HOME || path.join(os.homedir(), "爆款工作台数据");
 const TRIAL = LIVE + "-2.0试用";
@@ -40,6 +43,31 @@ if (!fs.existsSync(TRIAL)) {
     fs.writeFileSync(path.join(tmp, "设置.json"), JSON.stringify({ ...s, updateRepo: "" }, null, 2));
   }
   fs.renameSync(tmp, TRIAL); // 全部复制完才改成正式名字，中途关掉窗口下次会重来
+}
+
+// 更新源和访问令牌用正式版设置里的那一份
+if (!process.env.WORKBENCH_SKIP_UPDATE) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  let live = {};
+  try {
+    live = JSON.parse(fs.readFileSync(path.join(LIVE, "设置.json"), "utf8").replace(/^\uFEFF/, ""));
+  } catch {}
+  console.log("🔄 检查试用版更新…");
+  const r = await checkUpdate(
+    root,
+    { updateRepo: live.updateRepo || "guofoson-stack/xhs-workbenchmax", updateToken: live.updateToken },
+    // 试用文件夹里只留「试用2.0.bat」：点了正式版的启动文件会被换回正式版的代码
+    { ref: "v2-workflow", skip: ["启动工作台.bat", "启动工作台.command", "允许局域网访问.bat", "重置密码.bat", "试用2.0.bat"] }
+  );
+  console.log("   " + r.message + "\n");
+  if (r.updated) {
+    // 脚本自己也可能更新了，用新的重新跑
+    const again = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
+      stdio: "inherit",
+      env: { ...process.env, WORKBENCH_SKIP_UPDATE: "1" },
+    });
+    process.exit(again.status ?? 0);
+  }
 }
 
 process.env.WORKBENCH_HOME = TRIAL;
