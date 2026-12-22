@@ -22,6 +22,16 @@ function extract(zipFile, dest) {
   return false;
 }
 
+/** 删掉新版本里已经没有的源码文件。留着的话，旧文件引用的东西在新版本里不存在，构建会失败 */
+function removeStale(dir, fresh) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const mine = path.join(dir, e.name);
+    const theirs = path.join(fresh, e.name);
+    if (!fs.existsSync(theirs)) fs.rmSync(mine, { recursive: true, force: true });
+    else if (e.isDirectory()) removeStale(mine, theirs);
+  }
+}
+
 /**
  * @returns {Promise<{updated: boolean, version?: string, message: string}>}
  */
@@ -65,6 +75,7 @@ export async function checkUpdate(root, settings) {
       if (SKIP.has(name)) continue;
       fs.cpSync(path.join(src, name), path.join(root, name), { recursive: true, force: true });
     }
+    removeStale(path.join(root, "src"), path.join(src, "src"));
     fs.writeFileSync(versionFile, sha);
     return { updated: true, version: sha, message: `已更新到最新版本${msg ? "：" + msg : ""}` };
   } catch (e) {

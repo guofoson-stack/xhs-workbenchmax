@@ -9,6 +9,13 @@ const LIVE = process.env.WORKBENCH_HOME || path.join(os.homedir(), "爆款工作
 const TRIAL = LIVE + "-2.0试用";
 const liveDb = path.join(LIVE, "data", "workbench.db");
 
+// 不用 fs.cpSync：有些 Node 版本在 Windows 上复制到中文路径会出错
+function copy(from, to) {
+  if (!fs.statSync(from).isDirectory()) return fs.copyFileSync(from, to);
+  fs.mkdirSync(to, { recursive: true });
+  for (const f of fs.readdirSync(from)) copy(path.join(from, f), path.join(to, f));
+}
+
 if (!fs.existsSync(TRIAL)) {
   const tmp = TRIAL + ".复制中";
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -22,7 +29,7 @@ if (!fs.existsSync(TRIAL)) {
     db.exec(`vacuum into '${path.join(tmp, "data", "workbench.db").replace(/'/g, "''")}'`);
     db.close();
     for (const name of [path.join("data", "covers"), "自定义提示词", "违禁词.txt", ".secret"]) {
-      if (fs.existsSync(path.join(LIVE, name))) fs.cpSync(path.join(LIVE, name), path.join(tmp, name), { recursive: true });
+      if (fs.existsSync(path.join(LIVE, name))) copy(path.join(LIVE, name), path.join(tmp, name));
     }
   } else {
     console.log("没找到现有数据，会从空的工作台开始试用。");
