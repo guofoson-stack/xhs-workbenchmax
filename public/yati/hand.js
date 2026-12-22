@@ -368,9 +368,11 @@ const secHtml = (name, secs, v, first, lh) =>
   `<div class="sec" style="font:700 24px/${first ? 50 : v.paper ? lh : 44}px ${v.pf === KA ? KA : SA}">${secs.length > 1 || CN[secs.indexOf(name)] ? CN[Math.max(0, secs.indexOf(name))] + "、" : ""}${esc(name)}</div>`;
 const host = document.createElement("div");
 host.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden";
-host.innerHTML = "<div></div>";
+host.innerHTML = "<div></div><span>字</span>";
 document.body.append(host);
 const H0 = host.firstChild;
+/** 页面被藏起来时（切到别的菜单），浏览器不排版，量不到字的位置。这时不能排图，要等它重新显示 */
+export const canMeasure = () => host.lastChild.getClientRects().length > 0;
 const rects = (g, fs) => {
   const o = [];
   for (const r of g.getClientRects()) {
@@ -400,7 +402,7 @@ function annotate(root, d, v, warn) {
     return rects(g, FS);
   });
   const hit = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 3 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 5;
-  root.querySelectorAll(".q").forEach((q) => {
+  const one = (q) => {
     const s = q.dataset.b,
       Q = d.qs[s],
       a = (d.marks && d.notes[s]) || base(Q),
@@ -418,10 +420,13 @@ function annotate(root, d, v, warn) {
         g.setEnd(n, i + t.length);
         return rects(g, FS);
       };
+    // 一行字的结尾。整行被删空时，用这一行原来的位置
     const end = (l) => {
-        const g = document.createRange();
-        g.selectNodeContents(line(l));
-        return rects(g, FS).at(-1);
+        const n = line(l) || q,
+          g = document.createRange();
+        g.selectNodeContents(n);
+        const b = n.getBoundingClientRect();
+        return rects(g, FS).at(-1) || { x: b.x, y: b.y + (v.lh - FS * 1.08) / 2, w: 0, h: FS * 1.08 };
       },
       lastStem = String(Q.q.length - 1).replace(/^0$/, "q"),
       ay = b0.y + 8 + j(r, 4);
@@ -448,7 +453,7 @@ function annotate(root, d, v, warn) {
         const g = document.createRange();
         g.setStart(e.firstChild, 0);
         g.setEnd(e.firstChild, 1);
-        const h = rects(g, FS)[0];
+        const h = rects(g, FS)[0] || end(l);
         if (A === "tick") ink += tick(gc > 1 && l !== "A" ? h.x - 30 : v.x0 - 58 + j(r, 3), h.y - (gc > 1 && l !== "A" ? 6 : 10), gc > 1 && l !== "A" ? 0.85 : 1.35, v.ac, r);
         else ink += ring({ x: h.x + 1, y: h.y - 1, w: h.w - 2, h: h.h + 2 }, v.ac, r) + ring({ x: h.x, y: h.y - 2, w: h.w + 1, h: h.h + 4 }, v.ac, r);
       }
@@ -640,7 +645,7 @@ function annotate(root, d, v, warn) {
       const top = (y1 + y2) / 2 - (lh * ls.length) / 2;
       ls.forEach((t, i) => (txt += wr(v, `n|${s}|block|${bi}|${i}`, s, t, xx + j(r, 2), top + i * lh, sz, col, r)));
     });
-    if (a.card && (a.cx || 0) + 240 < v.rb) {
+    if (a.card && (a.cx || 0) + 240 < v.rb && span(a.card[0], a.card[1]).length) {
       const [f, g, ls] = a.card,
         es = [...q.querySelectorAll(".l")].filter((e) => {
           const i = all.indexOf(e.dataset.l);
@@ -666,6 +671,18 @@ function annotate(root, d, v, warn) {
             .join("") +
           "</div>";
     }
+  };
+  // 一道题的批注画不出来，只去掉这一道的，不影响整张图
+  root.querySelectorAll(".q").forEach((q) => {
+    const was = [back, ink, txt, boxes.length];
+    try {
+      one(q);
+    } catch (e) {
+      console.error(e);
+      [back, ink, txt] = was;
+      boxes.length = was[3];
+      warn.push(`第 ${q.querySelector(".l span")?.textContent.slice(0, -1)} 题的批注没画出来，可以点“AI 重写”或者换一道`);
+    }
   });
   // 只给检查用：批注压到印刷字、批注互相碰到
   const iss = [];
@@ -680,6 +697,7 @@ function annotate(root, d, v, warn) {
 }
 /* 装页：先放指定的题，再从候选里挑装得下的补满。自己选题时不跳题，张数不限 */
 export function layout(d) {
+  if (!canMeasure()) return { pages: [], warn: [], iss: [], used: [], hidden: true };
   const v = cfg(d),
     warn = [],
     iss = [],

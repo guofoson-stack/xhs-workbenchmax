@@ -1,12 +1,17 @@
 import { W, H, SERIF, SANS, KAI, esc, fit, STICK, elHtml, families, fonts, toPng, zip } from "./engine.js";
 import { readPaper, parsePaper } from "./paper.js";
-import { VS, HF, POS, INK, cfg, base, layout, draw } from "./hand.js";
+import { VS, HF, POS, INK, cfg, base, layout, draw, canMeasure } from "./hand.js";
 
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   J = (o) => JSON.parse(JSON.stringify(o)),
   ser4 = JSON.stringify,
-  tick = () => new Promise((r) => setTimeout(r, 0));
+  sleep = (t) => new Promise((r) => setTimeout(r, t));
+/* 切到别的菜单时这个页面会被藏起来，量不了字。凡是要排版的地方都先等它显示 */
+const shown = async () => {
+    while (!canMeasure()) await sleep(150);
+  },
+  tick = () => sleep(0).then(shown);
 /* ---------- 状态 ----------
    paper 是正在用的试卷；h 是左边的选择；cur 是抽好的一批题，8 版都用它来排；doc 是正在改的那一套图，docId 是它存过以后的编号 */
 const U = {
@@ -19,6 +24,9 @@ const U = {
   view: "make",
   exam: "",
   ticket: null,
+  last: null,
+  stale: false,
+  dirty: false,
   h: null,
   cur: null,
   doc: null,
@@ -71,8 +79,13 @@ const memo = new Map(),
   pagesOf = (d) => {
     const k = ser4(d);
     if (!memo.has(k)) {
+      const r = layout(d);
+      if (r.hidden) {
+        U.stale = true;
+        return r;
+      }
       if (memo.size > 80) memo.clear();
-      memo.set(k, layout(d));
+      memo.set(k, r);
     }
     return memo.get(k);
   };
@@ -126,6 +139,7 @@ function setPaper(p) {
   U.exam = U.ticket?.exam_name || p.exam;
   U.h = { secs: secsOf(p).filter((s) => p.qs.some((q) => q.sec === s && !q.skip)), pages: 3, mode: "auto", pick: [], marks: true, title: p.title };
   U.cur = null;
+  if (U.doc && U.dirty) U.last = { doc: U.doc, id: U.docId };
   U.doc = null;
   U.docId = null;
   drawQs();
@@ -182,6 +196,7 @@ const docFonts = async (d) => {
         .map((x) => ser4(x[1]))
         .join("") + "本页答案0123456789.";
   await Promise.all([fonts(ser4(d.qs) + d.title + d.secs.join("") + n, [v.pf, SANS, KAI]), U.fams.has("WB Hand " + v.font) && fonts(n, [`'WB Hand ${v.font}'`])]);
+  await shown();
 };
 
 /* ---------- 上传试卷 ---------- */
@@ -315,7 +330,7 @@ const redraw = () => {
 
 /* ---------- 中间：8 版预览 ---------- */
 function shellPick() {
-  app.innerHTML = `${bar()}<div class="body"><aside class="left" aria-label="试卷和选题"><div id="hbox">${leftBox()}</div></aside><section class="mid"><h1>挑一版手写批注</h1><p class="mut" id="hint">同一批题排成 8 版，每人挑不同的一版。手写字、答案位置、笔色进去后还能再换。</p>${missing()}<div class="grid" id="grid"></div></section></div>`;
+  app.innerHTML = `${bar()}<div class="body"><aside class="left" aria-label="试卷和选题"><div id="hbox">${leftBox()}</div></aside><section class="mid"><h1>挑一版手写批注</h1><p class="mut" id="hint">同一批题排成 8 版，每人挑不同的一版。手写字、答案位置、笔色进去后还能再换。</p>${missing()}${U.last ? `<p class="again">刚才那套“${VS[U.last.doc.style]?.n || "押题"}”还留着。<button data-a="resume">接着改</button></p>` : ""}<div class="grid" id="grid"></div></section></div>`;
   grid();
 }
 const missing = () => {
@@ -354,18 +369,24 @@ async function grid() {
 }
 
 /* ---------- 改图 ---------- */
-const openDoc = (d, id) => {
+/** dirty：这套图改过，返回时要留着让人接着改 */
+const openDoc = (d, id, dirty) => {
+  for (const k in d.ov) d.ov[k] = d.ov[k].filter(Boolean);
   U.doc = d;
   U.docId = id || null;
+  U.dirty = !!dirty;
   U.sel = U.edit = U.blk = null;
   U.page = 0;
   U.hist = [];
   U.fut = [];
   U.view = "make";
+  U.last = null;
+  // 浏览器的后退键也能从改图回到挑版式
+  if (!history.state?.edit) history.pushState({ edit: 1 }, "");
   shell();
 };
 function shellEdit() {
-  app.innerHTML = `${bar()}<div class="body"><nav class="pages" id="pages" aria-label="每一张"></nav><section class="work"><div class="bar"><button data-a="back">换一款</button><button data-a="undo" id="undo">撤销</button><button data-a="redo" id="redo">重做</button><span class="mut grow">印刷字和手写字都能点开改。选中几个字，可以圈、划线、划掉。</span></div><div class="desk" id="desk"><div id="stage"></div></div></section><aside class="right" id="right" aria-label="调整"></aside></div>`;
+  app.innerHTML = `${bar()}<div class="body"><nav class="pages" id="pages" aria-label="每一张"></nav><section class="work"><div class="bar"><button data-a="back">← 返回挑版式</button><button data-a="undo" id="undo">撤销</button><button data-a="redo" id="redo">重做</button><span class="mut grow">印刷字和手写字都能点开改。选中几个字，可以圈、划线、划掉。</span></div><div class="desk" id="desk"><div id="stage"></div></div></section><aside class="right" id="right" aria-label="调整"></aside></div>`;
   stage();
   right();
 }
@@ -377,12 +398,15 @@ const place = () => {
   U.z = z;
   U.ox = (k.clientWidth - W * z) / 2;
   U.oy = (k.clientHeight - H * z) / 2;
+  if (z <= 0) return;
   s.style.transform = `translate(${U.ox}px,${U.oy}px) scale(${z})`;
   frame();
 };
 function stage() {
-  const d = U.doc,
-    r = pagesOf(d);
+  const d = U.doc;
+  if (!d || !$("#stage")) return;
+  const r = pagesOf(d);
+  if (r.hidden) return;
   U.page = Math.max(0, Math.min(U.page, r.pages.length - 1));
   U.busy = true;
   $("#stage").innerHTML = withOv(d, U.page, r.pages[U.page] || "<div></div>");
@@ -402,11 +426,13 @@ function stage() {
 const els = () => ((U.doc.ov ??= {})[U.page] ??= []),
   cur = () => els().find((e) => e.id === U.sel);
 const push = () => {
+  U.dirty = true;
   U.hist.push(ser4(U.doc));
   if (U.hist.length > 50) U.hist.shift();
   U.fut = [];
 };
 const change = (f, part) => {
+  if (!U.doc) return;
   push();
   f(U.doc);
   stage();
@@ -423,6 +449,7 @@ function frame() {
       e = cur();
     if (!n || !e) {
       U.sel = null;
+      right();
       return;
     }
     k.insertAdjacentHTML(
@@ -476,21 +503,22 @@ const clean = (t) => {
 const getF = (k) => {
   const d = U.doc,
     p = k.split("|");
-  if (p[0] === "h") return p[1] === "title" ? d.title : d.qs[p[1]][p[2]][p[3]];
+  if (!d) return "";
+  if (p[0] === "h") return (p[1] === "title" ? d.title : d.qs[p[1]]?.[p[2]][p[3]]) ?? "";
   const n = d.notes[p[1]];
   if (!n) return "";
-  return (p[2] === "m" ? n.m[p[3]]?.[4] : p[2] === "side" ? n.side[p[3]]?.[1] : n.block?.[p[3]]?.[2][p[4]]) ?? "";
+  return (p[2] === "m" ? n.m?.[p[3]]?.[4] : p[2] === "side" ? n.side?.[p[3]]?.[1] : n.block?.[p[3]]?.[2][p[4]]) ?? "";
 };
 const setF = (k, v) => {
   const d = U.doc,
     p = k.split("|");
   if (p[0] === "h") {
     if (p[1] === "title") d.title = v;
-    else d.qs[p[1]][p[2]][p[3]] = v;
+    else if (d.qs[p[1]]) d.qs[p[1]][p[2]][p[3]] = v;
     return;
   }
   const n = d.notes[p[1]];
-  if (!n) return;
+  if (!(p[2] === "m" ? n?.m : p[2] === "side" ? n?.side : n?.block)?.[p[3]]) return;
   v = v.trim();
   if (p[2] === "m") {
     if (v) n.m[p[3]][4] = v;
@@ -607,7 +635,7 @@ function right() {
   const d = U.doc,
     e = cur(),
     el = $("#right");
-  if (!el) return;
+  if (!el || !d) return;
   if (e) {
     el.innerHTML = elPanel(e);
     return;
@@ -663,6 +691,7 @@ ${
 <div><label for="erot">旋转 ${Math.round(e.rot || 0)} 度</label><input id="erot" type="range" min="-45" max="45" value="${e.rot || 0}"></div><div class="seg"><button data-a="zu">往上一层</button><button data-a="zd">往下一层</button><button data-a="dup">复制</button><button data-a="rm">删掉</button></div>`;
 let sg = 0;
 async function strip() {
+  if (!U.doc) return;
   const g = ++sg,
     d = J(U.doc),
     u = pagesOf(d).used[0] || [];
@@ -690,7 +719,7 @@ const allSeen = () => {
 const dups = (d) => pagesOf(d).used.flat().filter(usedBy);
 function checks() {
   const el = $("#right #chk");
-  if (!el) return;
+  if (!el || !U.doc) return;
   const d = U.doc,
     r = pagesOf(d),
     on = r.used.flat(),
@@ -807,6 +836,7 @@ async function aiRun(again) {
 /* ---------- 存、下载、放进选题单 ---------- */
 /** 存一份，图上的题就算用过了。同事刚好抢先用了同一道题时不存，提醒换题 */
 async function saveDoc() {
+  await shown();
   const d = U.doc,
     r = await api("/api/yati/docs", { id: U.docId, paper_id: d.paper, exam: U.exam, style: d.style, srcs: pagesOf(d).used.flat(), known: dups(d), doc: packed(d) });
   if (r.clash) {
@@ -831,7 +861,11 @@ const ready = async () => {
   return allSeen() && (await saveDoc());
 };
 const nameOf = (i) => `${U.exam}-押题${i + 1}.png`.replace(/[\\/:*?"<>|]/g, "");
-const render = async (i) => toPng(withOv(U.doc, i, pagesOf(U.doc).pages[i]));
+/** 要导出的每一张，先一次排好，导出途中切走也不受影响 */
+const sheets = async () => {
+  await docFonts(U.doc);
+  return pagesOf(U.doc).pages.map((p, i) => withOv(U.doc, i, p));
+};
 const download = (blob, name) => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -842,7 +876,9 @@ const download = (blob, name) => {
 let busy = false;
 const once = (f) => async () => {
   if (busy) return;
+  if (U.doc) commit();
   busy = true;
+  app.inert = true;
   try {
     await f();
   } catch (e) {
@@ -850,19 +886,21 @@ const once = (f) => async () => {
     toast(e.message && /[一-龥]/.test(e.message) ? e.message : "没有成功，再点一次试试。");
   } finally {
     busy = false;
+    app.inert = false;
   }
 };
 async function savePng(all) {
   if (!(await ready())) return;
   toast("正在出图", true);
-  const n = pagesOf(U.doc).pages.length;
+  const ps = await sheets(),
+    n = ps.length;
   if (!all) {
-    download(await render(U.page), nameOf(U.page));
+    download(await toPng(ps[U.page]), nameOf(U.page));
     toast("下载好了，也存了一份。");
     return;
   }
   const files = [];
-  for (let i = 0; i < n; i++) files.push({ name: nameOf(i), data: new Uint8Array(await (await render(i)).arrayBuffer()) });
+  for (let i = 0; i < n; i++) files.push({ name: nameOf(i), data: new Uint8Array(await (await toPng(ps[i])).arrayBuffer()) });
   download(zip(files), `${U.exam}-押题.zip`.replace(/[\\/:*?"<>|]/g, ""));
   toast(`${n} 张下载好了，也存了一份。`);
 }
@@ -871,7 +909,8 @@ async function putTicket() {
   if (!(await ready())) return;
   const t = U.ticket,
     url = `/api/tickets/${t.id}/files`,
-    n = pagesOf(U.doc).pages.length,
+    ps = await sheets(),
+    n = ps.length,
     was = U.doc.put?.ticket === t.id ? U.doc.put.ids : [];
   let item = (await api(`/api/tickets/${t.id}`)).item;
   const old = was.filter((id) => item.images.some((x) => x.id === id)),
@@ -881,7 +920,7 @@ async function putTicket() {
     const f = new FormData();
     f.append("kind", "inner");
     if (old[i]) f.append("image_id", old[i]);
-    f.append("file", new File([await render(i)], nameOf(i), { type: "image/png" }));
+    f.append("file", new File([await toPng(ps[i])], nameOf(i), { type: "image/png" }));
     item = (await api(url, f)).item;
     const id = old[i] || item.images.at(-1).id;
     ids.push(id);
@@ -935,6 +974,7 @@ function shellDone() {
 /* ---------- 点击 ---------- */
 let uid = 0;
 const put = (e) => {
+  if (!U.doc) return;
   const id = "n" + Date.now() + uid++;
   change(() => els().push({ id, rot: 0, ...e }), true);
   U.sel = id;
@@ -942,12 +982,12 @@ const put = (e) => {
   frame();
   right();
 };
-const eset = (f) => change(() => f(cur()));
+const eset = (f) => cur() && change(() => f(cur()));
 const lay = (k) => {
   const l = els(),
     i = l.findIndex((e) => e.id === U.sel),
     j = i + k;
-  if (j < 0 || j >= l.length) return;
+  if (i < 0 || j < 0 || j >= l.length) return;
   change(() => {
     [l[i], l[j]] = [l[j], l[i]];
   });
@@ -958,6 +998,8 @@ const later = (f) => {
 };
 const A = {
   async view(v) {
+    // 正在改图时点“做图”，就是回去挑版式
+    if (v === "make" && U.view === "make" && U.doc) return A.back();
     if (U.doc) commit();
     if (v === "done") await loadDone();
     U.view = v;
@@ -1003,8 +1045,11 @@ const A = {
     refreshUsed().then(checks);
   },
   back() {
+    if (!U.doc) return;
     commit();
     const d = U.doc;
+    if (U.dirty || U.docId) U.last = { doc: d, id: U.docId };
+    if (history.state?.edit) history.replaceState(null, "");
     if (d.paper === U.paper?.id && U.cur) {
       for (const k in U.cur) if (k !== "qs" && k !== "notes") U.cur[k] = J(d[k]);
       Object.assign(U.cur.qs, J(d.qs));
@@ -1014,6 +1059,15 @@ const A = {
     U.doc = null;
     U.sel = U.blk = null;
     shell();
+  },
+  async resume() {
+    const l = U.last;
+    if (!l) return;
+    await docFonts(l.doc);
+    openDoc(l.doc, l.id, true);
+  },
+  retry() {
+    location.reload();
   },
   undo() {
     commit();
@@ -1162,6 +1216,7 @@ const A = {
         u = layout(x).used.flat();
       if (u.includes(q.src) && on.every((o) => o === s || u.includes(o))) {
         docFonts(x).then(() => {
+          if (U.doc !== d) return;
           change(() => {
             U.doc = x;
           });
@@ -1199,6 +1254,7 @@ const A = {
     const d = U.doc,
       to = { style: +v, font: fontFor(+v), ans: "", ink: null };
     await docFonts({ ...d, ...to });
+    if (U.doc !== d) return;
     change(() => Object.assign(d, to));
   },
   none() {
@@ -1263,11 +1319,13 @@ const A = {
     lay(-1);
   },
   dup() {
+    if (!cur()) return;
     const e = J(cur());
     delete e.id;
     put({ ...e, x: e.x + 40, y: e.y + 40 });
   },
   rm() {
+    if (!cur()) return;
     const id = U.sel;
     U.sel = null;
     change(() => {
@@ -1296,6 +1354,7 @@ const A = {
     await loadDone();
     U.doc = null;
     U.docId = null;
+    if (history.state?.edit) history.replaceState(null, "");
     U.view = "done";
     U.sel = U.blk = null;
     await refreshUsed();
@@ -1323,6 +1382,7 @@ const A = {
     if (!confirm("删掉这套图？用过的题会放出来，别人可以再抽到。")) return;
     await api(`/api/yati/docs/${x.id}`, null, "DELETE");
     if (U.docId === x.id) U.docId = null;
+    if (U.last?.id === x.id) U.last.id = null;
     U.done.splice(v, 1);
     await refreshUsed();
     shellDone();
@@ -1336,15 +1396,31 @@ const A = {
 };
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-a]");
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || busy) return;
+  // 图上的浮动按钮：对应的题已经不在了，就只收起按钮
+  if (b.closest("#tool") && !U.doc?.qs[U.blk]) return frame();
   try {
     await A[b.dataset.a]?.(b.dataset.v, b);
   } catch (x) {
     console.error(x);
-    toast(x.message);
+    toast(/[一-龥]/.test(x.message) ? x.message : "刚才这一步没成功，再点一次试试。");
   }
   keep();
 });
+/* 按下按钮到松开之间，页面刚好重画，按钮换成了新的，浏览器就不算点了一下。这时替它补上 */
+let press = null;
+document.addEventListener("pointerdown", (e) => (press = e.target.closest?.("[data-a]")), true);
+document.addEventListener(
+  "pointerup",
+  (e) => {
+    const was = press;
+    press = null;
+    if (!was || was.isConnected) return;
+    const now = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-a]");
+    if (now && now.dataset.a === was.dataset.a && now.dataset.v === was.dataset.v) now.click();
+  },
+  true,
+);
 /* 浮动按钮不抢焦点，不然选中的字会丢 */
 document.addEventListener("mousedown", (e) => {
   if (e.target.closest("#tool,[data-a=bold]")) e.preventDefault();
@@ -1362,6 +1438,7 @@ document.addEventListener("input", (e) => {
   const t = e.target,
     v = t.value,
     c = cur;
+  if ((t.id === "etext" || t.id === "efs" || t.id === "erot" || t.dataset.c) && !c()) return;
   if (t.id === "htitle") {
     U.h.title = U.cur.title = v;
     later(grid);
@@ -1427,10 +1504,12 @@ document.addEventListener("change", async (e) => {
       to = k === "ink" ? +v : v,
       d = U.doc;
     await docFonts({ ...d, [k]: to });
+    if (U.doc !== d) return;
     change(() => (d[k] = to));
   } else if (t.id === "eff") {
-    await fonts(cur().text, [v]);
-    eset((x) => (x.ff = v));
+    const c = cur();
+    await fonts(c.text, [v]);
+    if (cur() === c) eset((x) => (x.ff = v));
   } else if (t.type === "file" && t.files[0]) {
     const f = t.files[0];
     t.value = "";
@@ -1514,6 +1593,7 @@ document.addEventListener("pointerdown", (e) => {
     if (!moved && Math.hypot(dx, dy) * U.z < 4) return;
     moved = true;
     const nd = $(`#stage [data-e="${id}"]`);
+    if (!nd) return;
     let g = "";
     if (h) {
       const w = Math.max(40, o.w + dx),
@@ -1544,7 +1624,8 @@ document.addEventListener("pointerdown", (e) => {
     removeEventListener("pointermove", move);
     removeEventListener("pointerup", up);
     removeEventListener("pointercancel", up);
-    if (moved) {
+    if (moved && U.doc) {
+      U.dirty = true;
       U.hist.push(before);
       U.fut = [];
       stage();
@@ -1559,7 +1640,10 @@ document.addEventListener("pointerdown", (e) => {
 document.addEventListener("focusin", (e) => {
   const f = e.target.dataset?.f;
   if (!f || !$("#stage")?.contains(e.target)) return;
-  U.sel = null;
+  if (U.sel) {
+    U.sel = null;
+    right();
+  }
   const b = e.target.closest("[data-b]");
   U.blk = b ? +b.dataset.b : null;
   if (f.startsWith("n|")) openNote(e.target, f);
@@ -1571,7 +1655,7 @@ document.addEventListener("focusout", (e) => {
   keep();
   const t = e.target,
     k = t.dataset?.f;
-  if (U.busy || !k || !$("#stage")?.contains(t) || t.dataset.skip) return;
+  if (U.busy || !U.doc || !k || !$("#stage")?.contains(t) || t.dataset.skip) return;
   const v = clean(ser(t));
   if (v === getF(k) && !k.startsWith("n|")) return;
   const doc = U.doc;
@@ -1613,7 +1697,7 @@ document.addEventListener("focusout", (e) => {
 document.addEventListener("keydown", (e) => {
   const a = document.activeElement,
     inField = a?.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(a?.tagName);
-  if (!U.doc || U.view === "done") return;
+  if (!U.doc || U.view === "done" || busy) return;
   if (a?.dataset?.f && (e.key === "Enter" || e.key === "Escape") && !e.isComposing) {
     e.preventDefault();
     a.blur();
@@ -1657,8 +1741,25 @@ document.addEventListener("paste", (e) => {
   document.execCommand("insertText", false, U.edit ? t : t.replace(/\s*\n\s*/g, ""));
 });
 addEventListener("resize", () => {
+  if (!canMeasure()) return;
+  // 藏着的时候有东西没排成，显示出来就补上
+  if (U.stale) {
+    U.stale = false;
+    shell();
+    return;
+  }
   scale();
   place();
+});
+addEventListener("popstate", () => {
+  if (busy) return;
+  if (!history.state?.edit && U.doc) A.view("make");
+  else if (history.state?.edit && !U.doc && U.last) A.resume();
+});
+/* 万一还有没想到的错误，说一声，不留白屏 */
+addEventListener("unhandledrejection", (e) => {
+  console.error(e.reason);
+  toast(/[一-龥]/.test(e.reason?.message) ? e.reason.message : "刚才这一步没成功，再试一次。做到一半的内容都留着。");
 });
 /* 从别处回到这个页面时，看看同事又用了哪些题。点进来的那一下也会触发，
    所以要等鼠标松开、点击生效以后再换左边的内容，不然按钮会在按下时被换掉，点了没反应 */
@@ -1678,7 +1779,10 @@ const draftKey = () => `yati:${U.me.id}:${U.ticket?.id || ""}`;
 const keepNow = () => {
   if (!U.me) return;
   try {
-    localStorage.setItem(draftKey(), ser4({ paper: U.paper?.id, h: U.h, cur: U.cur && { ...U.cur, qs: 0, notes: 0 }, doc: U.doc, docId: U.docId, exam: U.exam }));
+    localStorage.setItem(
+      draftKey(),
+      ser4({ paper: U.paper?.id, h: U.h, cur: U.cur && { ...U.cur, qs: 0, notes: 0 }, doc: U.doc, docId: U.docId, dirty: U.dirty, last: U.last, exam: U.exam }),
+    );
   } catch {
     /* 贴了大图放不下，就不留草稿 */
   }
@@ -1691,30 +1795,41 @@ async function start() {
   const tid = new URLSearchParams(location.search).get("ticket");
   const [r, fams, t] = await Promise.all([api("/api/yati/papers"), families(), tid ? api(`/api/tickets/${encodeURIComponent(tid)}`).catch(() => null) : null]);
   Object.assign(U, { me: r.me, papers: r.papers, today: r.today, fams, ticket: t?.item && t.item.status === "making" ? { id: t.item.id, exam_name: t.item.exam_name } : null });
-  let old = {};
+  const raw = localStorage.getItem(draftKey());
   try {
-    old = JSON.parse(localStorage.getItem(draftKey())) || {};
-  } catch {
-    /* 草稿坏了就不用 */
+    await boot(JSON.parse(raw) || {});
+  } catch (e) {
+    // 草稿打不开也不能挡住整个页面。留一份底，方便以后找回
+    if (!raw) throw e;
+    console.error(e);
+    localStorage.setItem(draftKey() + ":bad", raw);
+    U.doc = U.docId = U.last = null;
+    await boot({});
+    toast("上次做到一半的内容打不开了，请重新挑一版。存过的都在“做好的图”里。");
   }
-  const fit = U.ticket && r.papers.find((p) => p.exam && (U.ticket.exam_name.includes(p.exam) || p.exam.includes(U.ticket.exam_name))),
-    want = (old.doc && old.paper) || fit?.id || old.paper || r.papers[0]?.id;
-  if (r.papers.some((p) => p.id === want)) {
+}
+/** old 是上次留下的草稿 */
+async function boot(old) {
+  const fit = U.ticket && U.papers.find((p) => p.exam && (U.ticket.exam_name.includes(p.exam) || p.exam.includes(U.ticket.exam_name))),
+    want = (old.doc && old.paper) || fit?.id || old.paper || U.papers[0]?.id;
+  if (U.papers.some((p) => p.id === want)) {
     setPaper((await api(`/api/yati/papers/${want}`)).paper);
     if (old.paper === want && old.h && old.cur) {
       const { qs, notes } = U.cur;
-      U.h = old.h;
-      U.cur = { ...old.cur, qs, notes };
+      U.h = { ...U.h, ...old.h };
+      U.cur = { ...U.cur, ...old.cur, qs, notes };
       if (U.h.mode === "auto" && !old.doc && U.cur.order.some(usedBy)) drawQs();
     }
   }
-  if (old.doc) {
-    U.exam = U.ticket?.exam_name || old.exam || U.exam;
-    await docFonts(old.doc);
-    return openDoc(old.doc, old.docId);
-  }
-  shell();
+  await shown();
+  U.last = old.last?.doc ? old.last : null;
+  if (!old.doc) return shell();
+  U.exam = U.ticket?.exam_name || old.exam || U.exam;
+  await docFonts(old.doc);
+  if (!pagesOf(old.doc).pages.length) throw Error("草稿里没有题目");
+  openDoc(old.doc, old.docId, old.dirty);
 }
 start().catch((e) => {
-  app.innerHTML = `<p class="load">${esc(e.message)}</p>`;
+  console.error(e);
+  app.innerHTML = `<div class="load"><p>${/[一-龥]/.test(e.message) ? esc(e.message) : "这一页没有打开。"}</p><p style="margin-top:14px"><button data-a="retry">重新打开</button></p></div>`;
 });
