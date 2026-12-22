@@ -123,6 +123,15 @@ export default function InnerStep({ t, locked, busy, act, go }: StepProps) {
         </section>
         {!locked && total < MAX_INNER && (
           <>
+            <section className="card flex flex-wrap items-center justify-between gap-3">
+              <div className="head">
+                <h2>做押题图</h2>
+                <span>从带答案的试卷里抽题，排成手写批注卷，做好直接放进这篇</span>
+              </div>
+              <Link href={`/yati?ticket=${t.id}`} className="btn">
+                去做押题图
+              </Link>
+            </section>
             <Picker exam={t.exam_name} disabled={off} picked={(id) => act("pick", `/api/tickets/${t.id}/pages`, { json: { page_id: id } })} />
             <section className="card space-y-3">
               <div className="head">

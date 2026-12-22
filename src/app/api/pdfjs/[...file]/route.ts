@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 /** 浏览器拆 PDF 要用的后台脚本、中文字符映射和字体，直接从依赖包里读，不用另外放一份 */
-const ALLOW = /^(legacy\/build\/pdf\.worker\.min\.mjs|cmaps\/[\w-]+\.bcmap|standard_fonts\/[\w-]+\.(pfb|ttf)|wasm\/[\w-]+\.(wasm|js)|iccs\/[\w-]+\.icc)$/;
+const ALLOW = /^(legacy\/build\/pdf(\.worker)?\.min\.mjs|cmaps\/[\w-]+\.bcmap|standard_fonts\/[\w-]+\.(pfb|ttf)|wasm\/[\w-]+\.(wasm|js)|iccs\/[\w-]+\.icc)$/;
 const MIME: Record<string, string> = { mjs: "text/javascript", js: "text/javascript", wasm: "application/wasm" };
 
 export async function GET(_req: Request, ctx: { params: Promise<{ file: string[] }> }) {

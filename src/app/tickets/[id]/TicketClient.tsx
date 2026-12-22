@@ -41,7 +41,8 @@ export default function TicketClient({ id }: { id: string }) {
       api<{ item: TicketDetail }>(`/api/tickets/${id}`).then(
         (j) => {
           setT(j.item);
-          setView((v) => v ?? viewOf(j.item.step));
+          // 做完押题图回来，停在次图这一步
+          setView((v) => v ?? (window.location.hash === "#inner" ? "inner" : viewOf(j.item.step)));
         },
         (e) => setErr(e.message)
       ),

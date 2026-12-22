@@ -8,6 +8,7 @@ import { useMe } from "@/components/useMe";
 const MAIN = [
   { href: "/", label: "今日" },
   { href: "/topics", label: "热点" },
+  { href: "/yati", label: "做次图" },
   { href: "/materials", label: "素材库" },
   { href: "/recap", label: "复盘" },
 ];

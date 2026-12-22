@@ -24,7 +24,7 @@ export const MAX_INNER = 17;
 export const MAX_TITLE = 20;
 export const MAX_FILE_MB = 15;
 
-export const IMAGE_ROLES = ["目录", "重点页", "题型题量", "时间线", "对比表", "结尾引导", "其他"];
+export const IMAGE_ROLES = ["目录", "押题", "重点页", "题型题量", "时间线", "对比表", "结尾引导", "其他"];
 
 interface StepInput {
   status: TicketStatus;

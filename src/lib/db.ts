@@ -189,6 +189,41 @@ create table if not exists ticket_notes (
   primary key (ticket_id, note_id)
 );
 
+-- 押题试卷：读出来的题目、答案和解析，全组共用。fp 是题目的指纹，同一份卷子传两次只存一份
+create table if not exists papers (
+  id text primary key,
+  title text not null,
+  exam text not null,
+  fp text not null unique,
+  qs text not null,
+  created_by text,
+  created_at text not null default (datetime('now','localtime'))
+);
+
+-- 每道题的手写批注：AI 写一次就存下来，换版、换人都不用重写
+create table if not exists paper_notes (
+  paper_id text not null references papers(id) on delete cascade,
+  src integer not null,
+  note text not null,
+  created_by text,
+  created_at text not null default (datetime('now','localtime')),
+  primary key (paper_id, src)
+);
+
+-- 做好的押题图。srcs 是图上用了哪些题，用来让每个人的题目错开
+create table if not exists yati_docs (
+  id text primary key,
+  paper_id text not null,
+  exam text not null,
+  style integer not null,
+  srcs text not null,
+  doc text not null,
+  created_by text,
+  created_at text not null default (datetime('now','localtime')),
+  updated_at text not null default (datetime('now','localtime'))
+);
+create index if not exists yati_docs_paper_idx on yati_docs(paper_id);
+
 -- 选题单经过：谁在什么时候做了什么
 create table if not exists ticket_logs (
   id integer primary key autoincrement,
