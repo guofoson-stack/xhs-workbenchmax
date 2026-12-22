@@ -61,9 +61,16 @@ export function savePaper(b: { title?: unknown; exam?: unknown; qs?: unknown }, 
   const qs = toQuestions(b.qs);
   if (!qs.some((q) => !q.skip && q.q[0] && q.o.length >= 4 && /^[A-E]+$/.test(q.a))) throw new HttpError(400, "没有认出能用的题目");
   const fp = createHash("sha1").update(qs.map((q) => q.q.join("")).join("|").replace(/\s/g, "")).digest("hex");
-  const old = get<{ id: string }>("select id from papers where fp = ?", fp);
+  const old = get<{ id: string; qs: string }>("select id, qs from papers where fp = ?", fp);
   if (old) {
-    run("update papers set qs = ? where id = ?", JSON.stringify(qs), old.id);
+    // 再传一次时答案更全就更新；读得比原来少（比如答案缺了几道），保留原来的
+    const had = parseJsonCol<Question[]>(old.qs, []);
+    const n = (l: Question[]) => l.filter((q) => !q.skip).length;
+    if (n(qs) >= n(had)) {
+      run("update papers set qs = ? where id = ?", JSON.stringify(qs), old.id);
+      // 答案改了的题，原来的批注就不对了
+      for (const q of qs) if (had[q.src - 1]?.a && had[q.src - 1].a !== q.a) run("delete from paper_notes where paper_id = ? and src = ?", old.id, q.src);
+    }
     return { id: old.id, existed: true };
   }
   const id = newId();
@@ -84,9 +91,12 @@ export function paperOf(id: string) {
 }
 
 export const listPapers = (me: User) =>
-  all<{ id: string; title: string; exam: string; created_by: string | null; who: string | null; at: string }>(
-    "select p.id, p.title, p.exam, p.created_by, u.name as who, p.created_at as at from papers p left join users u on u.id = p.created_by order by p.created_at desc",
-  ).map(({ created_by, ...p }) => ({ ...p, can_delete: mayRemove({ created_by }, me) }));
+  all<{ id: string; title: string; exam: string; qs: string; created_by: string | null; who: string | null; at: string }>(
+    "select p.id, p.title, p.exam, p.qs, p.created_by, u.name as who, p.created_at as at from papers p left join users u on u.id = p.created_by order by p.created_at desc, p.title",
+  ).map(({ created_by, qs, ...p }) => {
+    const used = usedOf(p.id);
+    return { ...p, left: parseJsonCol<Question[]>(qs, []).filter((q) => !q.skip && !used[q.src]).length, can_delete: mayRemove({ created_by }, me) };
+  });
 
 /* ================= 谁用过哪道题 ================= */
 
@@ -230,7 +240,7 @@ export async function writeNotes(paperId: string, srcs: number[], keep: boolean,
   const paper = paperOf(paperId);
   const have = (s: number) => (!again && paper.notes[s] ? paper.notes[s] : null); // 同事刚写好的直接用
   const notes: Record<number, Note> = Object.fromEntries(srcs.flatMap((s) => (have(s) ? [[s, have(s)!]] : [])));
-  const qs = paper.qs.filter((q) => srcs.includes(q.src) && !q.skip && !notes[q.src]);
+  const qs = paper.qs.filter((q) => srcs.includes(q.src) && !q.skip && q.e && !notes[q.src]); // 没有解析的不写，免得编
   if (qs.length) {
     const ask = qs.map((q) => ({ id: q.src, 题干: q.q.join("\n"), 选项: Object.fromEntries(q.o.map((t, i) => [L[i], t])), 答案: q.a, 解析: q.e }));
     const r = await chatJson<{ items?: Record<string, unknown>[] }>(

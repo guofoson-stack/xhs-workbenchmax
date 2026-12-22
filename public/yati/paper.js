@@ -58,7 +58,55 @@ const CJ = "[^\\x00-\\x7f]",
       .replace(/（\s*）|\(\s*\)/g, "（　　）")
       .trim();
 export const NEG = /错误|不正确|不符|不属于|不能|不恰当|不准确|不合适|不包括|不是|有误|违反|违法/;
-export function parsePaper(lines) {
+/** 从第 i 行起读答案和解析：先收答案表，再收逐题解析；题号重新从 1 开始时按顺序对应 */
+export function parseKey(lines, i = 0) {
+  const tab = [],
+    ex = [],
+    // 一行里连着几段的答案表：“1-5 BADCB 6-10 ACDBA”“1.B 2.A 3.D”
+    SEG = /(\d{1,3})\s*(?:[~～—–\-至]+\s*(\d{1,3}))?\s*[题:：.．、]*\s*((?:[A-E]{1,5}(?![a-z])[\s,，、]*)+)/g;
+  let c = null;
+  for (; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!c && /^\d/.test(t) && !t.replace(SEG, "").replace(/[\s;；,，、.。|]/g, "")) {
+      const segs = [...t.matchAll(SEG)],
+        out = [];
+      for (const [, a, b, v] of segs) {
+        const k = v.replace(/[\s,，、]+/g, " ").trim(),
+          l = !b ? [k.replace(/ /g, "")] : / /.test(k) ? k.split(" ") : [...k];
+        if (b && l.length !== +b - +a + 1) break;
+        l.forEach((x, j) => out.push([+a + j, x]));
+      }
+      if (out.length > 1 && segs.length && out.length >= segs.length) {
+        tab.push(...out);
+        continue;
+      }
+    }
+    const m =
+        t.match(
+          /^(\d{1,3})\s*[.．、:：]?\s*(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\s*[:：]?)?\s*([A-E]{1,5}|正确|错误|√|×)(?![A-Za-z、])\s*[。．.、,，]?\s*(?:【解析】|解析\s*[:：])?\s*(.*)$/,
+        ) || t.match(/^(\d{1,3})\s*[.．、:：]\s*(【(?:解析|详解|考点|答案)[^】]*】|解析\s*[:：])\s*(.*)$/),
+      n = m && +m[1],
+      mark = /^\d+\s*[.．、:：]?\s*(【|答案|参考答案|正确答案|解析)/.test(t);
+    // 中间有一道没认出来，也接着往后读
+    if (m && (n === (c ? c.no + 1 : 1) || (n === 1 && c) || (mark && c && n > c.no && n <= c.no + 6))) {
+      c = { no: n, a: /^[【解]/.test(m[2]) ? "" : m[2], e: m[3] };
+      ex.push(c);
+      continue;
+    }
+    if (/^[一二三四五六七八九十]+\s*、/.test(t) && t.length < 30) {
+      if (/申论|作文|写作/.test(t)) break;
+      continue;
+    }
+    if (c && !/^(常识判断|言语理解与表达|数量关系|判断推理|资料分析)$/.test(t)) c.e += (/^([A-E]([、，和][A-E])*\s*项|[①-⑨])/.test(t) ? "\n" : "") + t;
+  }
+  // 答案只写在解析末尾：“故本题选 B”“答案为 B”
+  for (const x of ex)
+    if (!x.a)
+      x.a = [...x.e.matchAll(/(?:答案(?:为|是|选)?\s*[:：]?|故(?:本题)?(?:应)?选(?:择)?|本题(?:应)?选(?:择)?|因此选(?:择)?)\s*([A-E]{1,5})(?![A-Za-z])/g)].at(-1)?.[1] || "";
+  return { tab, ex: ex.filter((x) => x.a || x.e) };
+}
+/** key：题目和答案分成两个文件时，另一个文件里读出来的答案 */
+export function parsePaper(lines, key) {
   const SEC = /^[一二三四五六七八九十]+\s*、\s*([^，。？！：]{2,14}?)\s*([（(].*[）)])?$/,
     OPT = /^[A-E]\s*[.．、]/,
     ANS = /^(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\s*[:：])\s*([A-E]{1,5}|正确|错误|√|×)/;
@@ -81,7 +129,7 @@ export function parsePaper(lines) {
       q = null;
       continue;
     }
-    if (!title && /(卷|试题|真题|模拟)/.test(t) && t.length < 40 && !/^\d{1,3}\s*[.．、]/.test(t)) {
+    if (!title && !qs.length && /(卷|试题|真题|模拟)/.test(t) && t.length < 40 && !/^\d{1,3}\s*[.．、]/.test(t)) {
       title = tidy(t).replace(/\s/g, "");
       const up = (i ? lines[i - 1] : "").replace(/\s/g, ""),
         w = (title.match(/^(.{2,24}?)(?:\d{4}年)?(?:事业单位|公务员|公开|统一)?(?:招聘|招录|考试)/) ||
@@ -149,35 +197,7 @@ export function parsePaper(lines) {
     const A = q[last];
     A[A.length - 1] += (/[\x21-\x7e]$/.test(A.at(-1)) && /^[A-Za-z]/.test(t) ? " " : "") + t;
   }
-  // 卷末的答案和解析：先收答案表，再收逐题解析；题号重新从 1 开始时按顺序对应
-  const tab = [],
-    ex = [];
-  let c = null;
-  for (; i < lines.length; i++) {
-    const t = lines[i].trim();
-    const g = t.match(/^(\d+)\s*[~～—–\-至]+\s*(\d+)\s*[:：.、]?\s*((?:[A-E]{1,5}[\s,，、]*)+)$/);
-    if (g && !c) {
-      const k = g[3].replace(/[\s,，、]+/g, " ").trim(),
-        l = / /.test(k) ? k.split(" ") : [...k];
-      if (l.length === +g[2] - +g[1] + 1) {
-        l.forEach((a, j) => tab.push([+g[1] + j, a]));
-        continue;
-      }
-    }
-    const m = t.match(
-      /^(\d{1,3})\s*[.．、:：]?\s*(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\s*[:：]?)?\s*([A-E]{1,5}|正确|错误|√|×)(?![A-Za-z、])\s*[。．.、,，]?\s*(?:【解析】|解析\s*[:：])?\s*(.*)$/,
-    );
-    if (m && (+m[1] === (c ? c.no + 1 : 1) || (+m[1] === 1 && c))) {
-      c = { no: +m[1], a: m[2], e: m[3] };
-      ex.push(c);
-      continue;
-    }
-    if (/^[一二三四五六七八九十]+\s*、/.test(t) && t.length < 30) {
-      if (/申论|作文|写作/.test(t)) break;
-      continue;
-    }
-    if (c && !/^(常识判断|言语理解与表达|数量关系|判断推理|资料分析)$/.test(t)) c.e += (/^([A-E]([、，和][A-E])*\s*项|[①-⑨])/.test(t) ? "\n" : "") + t;
-  }
+  const { tab, ex } = key || parseKey(lines, i);
   const seqOk = ex.length === qs.length;
   qs.forEach((x, j) => {
     const e = seqOk ? ex[j] : ex.find((y) => y.no === x.no),
@@ -210,4 +230,82 @@ export function parsePaper(lines) {
     };
   });
   return { title: title.replace(/\s+/g, ""), exam, qs: out };
+}
+
+/* ---------- 一次传几份：分清哪份是题目、哪份是答案，再配成一套 ---------- */
+const good = (q) => q.o.length >= 4 && q.o.every(Boolean),
+  answered = (q) => /^[A-E]+$/.test(q.a),
+  keyOf = (k, qs) => (j) =>
+    (k.ex.length === qs.length ? k.ex[j] : k.ex.find((y) => y.no === qs[j].no)) || {
+      a: (k.tab.length === qs.length ? k.tab[j] : k.tab.find((y) => y[0] === qs[j].no))?.[1] || "",
+      e: "",
+    };
+const grams = (t) => {
+  const h = t.replace(/[^\u4e00-\u9fff]/g, "");
+  return new Set(Array.from({ length: Math.max(0, h.length - 1) }, (_, i) => h.slice(i, i + 2)));
+};
+const share = (a, b) => (a.size ? [...a].filter((x) => b.has(x)).length / a.size : 0);
+/** 看一份文件是什么：full 带答案的卷子，q 只有题目，a 只有答案，"" 认不出 */
+export function readKind(name, lines) {
+  const p = parsePaper(lines),
+    key = parseKey(lines),
+    nq = p.qs.filter(good).length,
+    na = p.qs.filter((q) => good(q) && answered(q)).length,
+    nk = Math.max(key.ex.length, key.tab.length),
+    kind = nq && na >= nq * 0.5 ? "full" : nk >= Math.max(3, nq * 0.8) ? "a" : nq >= 3 ? "q" : "";
+  return { name, lines, kind, n: kind === "a" ? nk : nq, p, key };
+}
+const bare = (n) => n.replace(/\.\w+$/, "").replace(/参考|答案|解析|详解|题目|试题|题本|原卷|学生版|教师版|无答案|[\s_\-—+（）()【】]/g, "");
+/** 名字里写的第几套，没写就是空 */
+export const setNo = (n) => {
+  const m = bare(n).match(/[卷套第]([一二三四五六七八九十]|\d{1,2})(?!\d)|([一二三四五六七八九十]|\d{1,2})[卷套]|([一二三四五六七八九十]|\d{1,2})$/);
+  return m ? String("一二三四五六七八九十".indexOf(m[1] || m[2] || m[3]) + 1 || +(m[1] || m[2] || m[3])) : "";
+};
+/** 题目 q 和答案 a 像不像一套。近 = 解析里的词和自己那道题重合多少，远 = 和别的题重合多少 */
+export function fit(q, a) {
+  const qs = q.p.qs,
+    at = keyOf(a.key, qs),
+    es = qs.map((_, j) => at(j)),
+    cover = es.filter((x) => x.a).length / qs.length,
+    G = qs.map((x) => grams(x.q.join("") + x.o.join(""))),
+    E = es.map((x) => grams(x.e)),
+    l = E.flatMap((e, j) => (e.size > 8 ? [j] : [])),
+    avg = (d) => l.reduce((s, j) => s + share(E[j], G[(j + d) % G.length]), 0) / l.length,
+    text = l.length >= Math.max(3, qs.length * 0.3) ? avg(0) - (avg(3) + avg(7)) / 2 : null,
+    x = setNo(q.name) || setNo(q.p.title),
+    y = setNo(a.name) || setNo(a.lines.slice(0, 3).find((t) => /卷|套/.test(t)) || ""),
+    nm = (bare(q.name) === bare(a.name) ? 1 : 0) + (x && y ? (x === y ? 1 : -1) : 0);
+  return { cover, text, nm, score: cover < 0.5 ? -1 : text != null ? text * 10 + nm * 0.2 : nm };
+}
+export const join = (q, a) => {
+  const p = parsePaper(q.lines, a.key);
+  return { ...p, title: p.title || bare(q.name), from: [q.name, a.name] };
+};
+/** 返回 { sets: 能用的卷子, left: 还没配上的, notes: 要告诉人的话 } */
+export function pairUp(files) {
+  const sets = files.filter((f) => f.kind === "full").map((f) => ({ ...f.p, title: f.p.title || bare(f.name), from: [f.name] })),
+    notes = files.filter((f) => !f.kind).map((f) => `“${f.name}”没有认出题目或答案`);
+  let qs = files.filter((f) => f.kind === "q"),
+    as = files.filter((f) => f.kind === "a");
+  // 解析版里已经带着题目，单独的题目文件就用不上了
+  qs = qs.filter((f) => {
+    const s = sets.find((s) => s.qs.length && f.p.qs.filter((q, i) => q.q.join("") === s.qs[i]?.q.join("")).length >= f.p.qs.length * 0.8);
+    if (s) notes.push(`“${f.name}”和“${s.from[0]}”是同一套，用了带答案的那份`);
+    return !s;
+  });
+  for (;;) {
+    const all = qs.flatMap((q) => as.map((a) => ({ q, a, ...fit(q, a) }))).sort((x, y) => y.score - x.score),
+      b = all[0];
+    if (!b || b.score < 0) break;
+    const next = all.find((x) => x !== b && (x.q === b.q || x.a === b.a)),
+      sure = b.text != null ? b.text > 0.05 : !next ? b.nm >= 0 : b.nm > 0 && b.score - next.score >= 1;
+    if (!sure) {
+      if (b.text != null) notes.push(`“${b.q.name}”和“${b.a.name}”题号对得上，但内容不像同一套`);
+      break;
+    }
+    sets.push(join(b.q, b.a));
+    qs = qs.filter((x) => x !== b.q);
+    as = as.filter((x) => x !== b.a);
+  }
+  return { sets, left: [...qs, ...as], notes };
 }

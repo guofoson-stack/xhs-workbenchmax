@@ -1,5 +1,5 @@
 import { W, H, SERIF, SANS, KAI, KL, HY, esc, fit, STICK, elHtml, families, fonts, toPng, zip } from "./engine.js";
-import { readPaper, parsePaper } from "./paper.js";
+import { readPaper, readKind, pairUp, join, setNo } from "./paper.js";
 import { PAL, COV, mkCover, coverHtml, refill, plainT } from "./covers.js";
 import { TH, S, FOR, TYPES, layoutInner, toBlocks, toText, joinLines } from "./blocks.js";
 import { SAMPLE, TITLE, SAY } from "./samples.js";
@@ -34,6 +34,10 @@ const U = {
   exam: "",
   ticket: null,
   last: {},
+  box: {}, // 每份卷子各做到哪一步
+  batch: null, // 8 版预览上用到的题
+  wait: [], // 传了、还没配上另一半的文件
+  report: null, // 刚才这次上传的结果
   stale: false,
   dirty: false,
   h: null,
@@ -146,26 +150,50 @@ async function refreshUsed() {
   }
   return false;
 }
+/** 把这份卷子做到哪一步记下来，切回来时接着做 */
+function putAway() {
+  const id = U.paper?.id;
+  if (!id || !U.cur) return;
+  const l = U.last.inner,
+    mine = l && l.doc.paper === id;
+  delete U.box[id];
+  U.box[id] = { h: U.h, cur: { ...U.cur, qs: 0, notes: 0 }, last: mine ? l : null, exam: U.exam };
+  if (mine) delete U.last.inner;
+  // 只记最近的 8 份
+  for (const k of Object.keys(U.box).slice(0, -8)) delete U.box[k];
+}
+/** 接着上次的抽题和设置。题目被同事用掉了就重新抽 */
+function resumePaper(o) {
+  if (!o?.h || !o.cur) return;
+  const { qs, notes } = U.cur;
+  U.h = { ...U.h, ...o.h };
+  U.cur = { ...U.cur, ...o.cur, qs, notes };
+}
 /** quiet：打开页面时恢复草稿用，不去动草稿里的文案 */
 function setPaper(p, quiet) {
   AI.run?.abort();
   AI.run = null;
+  aside();
+  if (!quiet) putAway();
   U.paper = p;
   U.used = p.used;
   const was = !quiet && examWas();
-  U.exam = U.ticket?.exam_name || p.exam;
+  const old = U.box[p.id];
+  U.exam = U.ticket?.exam_name || old?.exam || (p.exam === "没写考试名" ? "" : p.exam);
   if (was) renameExam(was);
   U.h = { secs: secsOf(p).filter((s) => p.qs.some((q) => q.sec === s && !q.skip)), pages: 3, mode: "auto", pick: [], marks: true, title: p.title };
   U.cur = null;
-  aside();
-  U.doc = null;
-  U.docId = null;
   drawQs();
+  if (quiet || !old) return;
+  resumePaper(old);
+  if (U.h.mode === "auto" && U.cur.order.some(usedBy)) drawQs();
+  if (old.last) U.last.inner = old.last;
 }
 function drawQs() {
   const h = U.h,
     p = U.paper,
     order = h.mode === "pick" ? h.pick.slice().sort((a, b) => a - b) : draw(p.qs, h.secs, usedBy);
+  U.batch = null;
   U.cur = {
     paper: p.id,
     title: h.title,
@@ -229,44 +257,93 @@ const docFonts = async (d) => {
   await shown();
 };
 
-/* ---------- 上传试卷 ---------- */
-async function readFile(f) {
-  toast("正在读取文件", true);
-  const type = U.type;
-  try {
-    let lines;
-    const n = f.name;
-    if (/\.pdf$/i.test(n)) lines = await readPaper(new Uint8Array(await f.arrayBuffer()));
-    else if (/\.docx$/i.test(n)) {
-      const b = new FormData();
-      b.append("file", f);
-      lines = (await api("/api/yati/docx", b)).lines;
-    } else if (/\.txt$/i.test(n)) lines = (await f.text()).split("\n");
-    else return toast("只能读 PDF、.docx 和 .txt。老的 .doc 请先另存为 .docx。");
-    lines = lines.map((x) => x.trim()).filter(Boolean);
-    if (!lines.length) return toast("没有读到文字。这份可能是扫描件，现在还不支持。");
-    if (type !== "押题") {
-      setText(type, (/\.pdf$/i.test(n) ? joinLines(lines) : lines).join("\n"));
-      if (U.type === type && !U.doc) shell();
-      if (U.inn[type].text.length < MAX) toast("读进来了，左边的文字可以再改。");
-      return;
+/* ---------- 上传：可以一次选几份，题目和答案分开的自动配成一套 ---------- */
+async function linesOf(f) {
+  const n = f.name;
+  let l;
+  if (/\.pdf$/i.test(n)) l = await readPaper(new Uint8Array(await f.arrayBuffer()));
+  else if (/\.docx$/i.test(n)) {
+    const b = new FormData();
+    b.append("file", f);
+    l = (await api("/api/yati/docx", b)).lines;
+  } else if (/\.txt$/i.test(n)) l = (await f.text()).split("\n");
+  else throw Error("只能读 PDF、.docx 和 .txt。老的 .doc 请先另存为 .docx");
+  l = l.map((x) => x.trim()).filter(Boolean);
+  if (!l.length) throw Error("没有读到文字。这份可能是扫描件，现在还不支持");
+  return l;
+}
+const readFiles = (files) => once(readAll)(files);
+async function readAll(files) {
+  const type = U.type,
+    got = [],
+    notes = [];
+  files = [...files].sort((a, b) => a.name.localeCompare(b.name, "zh", { numeric: true }));
+  for (const [i, f] of files.entries()) {
+    toast(files.length > 1 ? `正在读第 ${i + 1} 份，共 ${files.length} 份` : "正在读取文件", true);
+    try {
+      got.push([f.name, await linesOf(f)]);
+    } catch (e) {
+      console.warn(e);
+      notes.push(`“${f.name}”${/[一-龥]/.test(e.message) ? e.message : "没有读出来，换一份试试"}`);
     }
-    const p = parsePaper(lines),
-      ok = p.qs.filter((q) => !q.skip).length;
-    if (!ok)
-      return toast(
-        /\.docx$/i.test(n) ? "没有认出能用的题目。Word 里自动编的题号读不出来，另存为 PDF 再传一次。" : "读到了文字，但没有认出能用的题目。每道题要有题号、A 到 D 选项和答案。",
-      );
-    const r = await api("/api/yati/papers", { title: p.title || n.replace(/\.\w+$/, ""), exam: p.exam || U.ticket?.exam_name || "", qs: p.qs });
-    U.papers = r.papers;
-    setPaper(r.paper);
-    if (!U.doc) shell();
-    const w = Object.keys(r.paper.notes).length;
-    toast(r.existed ? `这份卷子以前传过${w ? `，${w} 道题的批注直接用上了` : ""}。` : `读到 ${p.qs.length} 道题，${ok} 道能用。接着让 AI 写批注，或者先用基本标记。`);
-  } catch (e) {
-    console.error(e);
-    toast(e.message && /[一-龥]/.test(e.message) ? e.message : "这份文件没有读出来，换一份试试。");
   }
+  if (type !== "押题") {
+    if (!got.length) return toast(notes[0]);
+    setText(type, got.flatMap(([n, l]) => (/\.pdf$/i.test(n) ? joinLines(l) : l)).join("\n"));
+    if (U.type === type && !U.doc) shell();
+    if (U.inn[type].text.length < MAX) toast(notes[0] || "读进来了，左边的文字可以再改。");
+    return;
+  }
+  // 上次没配上的，和这次传的一起配
+  const names = got.map(([n]) => n),
+    kinds = got.map(([n, l]) => readKind(n, l)),
+    r = pairUp([...U.wait.filter((x) => !names.includes(x.name)), ...kinds]);
+  notes.push(...r.notes.map((t) => (/没有认出/.test(t) && /\.docx/i.test(t) ? `${t}。Word 里自动编的题号读不出来，另存为 PDF 再传一次` : t)));
+  U.wait = r.left;
+  await saveSets(r.sets, notes);
+}
+/** 把读好的卷子存进来，再把每一份读得怎么样写在左边 */
+async function saveSets(sets, notes) {
+  const done = [];
+  let first = null;
+  // 按第几套排；同一次传的，有一份写了考试名，别的也用它
+  sets.sort((a, b) => (setNo(a.title) || 99) - (setNo(b.title) || 99));
+  const exam = U.ticket?.exam_name || sets.find((s) => s.exam)?.exam || "";
+  for (const s of sets) {
+    const lack = s.qs.filter((q) => q.skip === "没找到答案").map((q) => q.no),
+      ok = s.qs.filter((q) => !q.skip).length;
+    try {
+      if (!ok) throw Error("没有认出能用的题目。每道题要有题号、A 到 D 选项和答案");
+      const r = await api("/api/yati/papers", { title: s.title, exam: s.exam || exam, qs: s.qs });
+      U.papers = r.papers;
+      first ??= r.paper;
+      const w = Object.keys(r.paper.notes).length;
+      done.push(
+        `${r.paper.title}：${s.qs.length} 道题${s.from.length > 1 ? `，答案对上 ${s.qs.length - lack.length} 道` : ""}，${ok} 道能用${lack.length ? `。第 ${lack.join("、")} 题没找到答案` : ""}${r.existed ? `。以前传过${w ? `，${w} 道批注直接用上了` : ""}` : ""}`,
+      );
+    } catch (e) {
+      notes.push(`“${s.from.join("”和“")}”${/[一-龥]/.test(e.message) ? e.message : "没有存进去，再传一次试试"}`);
+    }
+  }
+  U.report = { done, notes };
+  if (first) setPaper(first);
+  if (!U.doc) shell();
+  const n = done.length;
+  toast(n > 1 ? `${n} 份卷子都传好了，在左边切换。` : n ? "传好了。" : U.wait.length && !notes.length ? "还差另一半，见左边的提示。" : notes[0] || "没有读到能用的内容。");
+}
+const KIND = { q: "只有题目", a: "只有答案" };
+/** 刚才传得怎么样，还有哪几份没配上 */
+function reportBox() {
+  const { done = [], notes = [] } = U.report || {},
+    qs = U.wait.filter((f) => f.kind === "q"),
+    as = U.wait.filter((f) => f.kind === "a");
+  if (!done.length && !notes.length && !U.wait.length) return "";
+  const both = qs.length && as.length;
+  return `<div class="box" id="report" style="margin-top:10px">${done.map((t) => `<p>${esc(t)}。</p>`).join("")}${notes.map((t) => `<p class="used">${esc(t)}。</p>`).join("")}${
+    U.wait.length
+      ? `<p><b>${both ? "这几份没法自动配对，你来选一下" : qs.length ? "还差答案，再传答案文件就会自动配上" : "还差题目，再传题目文件就会自动配上"}</b></p>${U.wait.map((f, i) => `<p>${esc(f.name)}<br><span class="mut">${KIND[f.kind]}，${f.n} 道</span>${f.kind === "q" && as.length ? `<select data-pair="${i}" aria-label="${esc(f.name)}的答案"><option value="">选它的答案</option>${U.wait.map((a, j) => (a.kind === "a" ? `<option value="${j}">${esc(a.name)}</option>` : "")).join("")}</select>` : ""}<button data-a="drop" data-v="${i}" class="txt">不要这份</button></p>`).join("")}`
+      : ""
+  }${U.wait.length ? "" : '<button data-a="okay" class="txt">知道了</button>'}</div>`;
 }
 
 /* ---------- 顶上一条 ---------- */
@@ -346,7 +423,15 @@ const innLeft = () => {
 function paperBox() {
   const p = U.paper,
     one = U.papers.find((x) => x.id === p?.id);
-  return `<div><label for="paper">带答案的试卷</label>${U.papers.length ? `<select id="paper">${p ? "" : '<option value="">选一份传过的</option>'}${U.papers.map((x) => `<option value="${x.id}" ${x.id === p?.id ? "selected" : ""}>${esc(x.title)}${x.who ? `（${esc(x.who)}传的）` : ""}</option>`).join("")}</select>` : ""}<div class="row" style="margin-top:8px"><button data-a="file" ${p ? "" : 'class="go"'}>上传试卷 PDF 或 Word</button>${one?.can_delete ? '<button data-a="delpaper" class="txt">删掉这份</button>' : ""}</div>`;
+  return `<div><label for="paper">带答案的试卷</label>${U.papers.length ? `<select id="paper">${p ? "" : '<option value="">选一份传过的</option>'}${U.papers.map((x) => `<option value="${x.id}" ${x.id === p?.id ? "selected" : ""}>${esc(x.title)}（还剩 ${x.id === p?.id ? usable().filter((q) => !usedBy(q.src)).length : x.left} 道${x.who ? `，${esc(x.who)}传的` : ""}）</option>`).join("")}</select>` : ""}<div class="row" style="margin-top:8px"><button data-a="file" ${p ? "" : 'class="go"'}>上传试卷 PDF 或 Word</button>${one?.can_delete ? '<button data-a="delpaper" class="txt">删掉这份</button>' : ""}</div><p class="mut" style="margin-top:6px">可以一次选几份。题目和答案分开的，两个文件一起选。</p>${reportBox()}`;
+}
+/** 这份卷子做过几套、还能做几套 */
+function leftLine() {
+  const free = usable().filter((q) => !usedBy(q.src)).length,
+    sets = new Set(Object.values(U.used).flatMap((l) => l.map((x) => x.doc))).size,
+    per = U.batch?.length,
+    more = per ? Math.floor(free / per) : 0;
+  return `${sets ? `这份卷子全组做过 ${sets} 套，` : ""}还有 ${free} 道没人用过${per ? (more ? `，按 ${U.h.pages} 张一套，大约还能做 ${more} 套` : "，不够再做一整套，可以传新卷子") : ""}。存好或下载以后，用过的题不会再抽到。`;
 }
 function leftBox() {
   const p = U.paper;
@@ -354,8 +439,7 @@ function leftBox() {
   const h = U.h,
     ok = usable(),
     bad = {},
-    cnt = (s) => ok.filter((q) => q.sec === s).length,
-    free = ok.filter((q) => !usedBy(q.src)).length;
+    cnt = (s) => ok.filter((q) => q.sec === s).length;
   p.qs.forEach((q) => {
     if (q.skip) (bad[q.skip] ??= []).push(q.no);
   });
@@ -380,7 +464,7 @@ ${
         )
         .join("")}</div></div>
 <div><span class="lb">做几张</span><div class="seg">${[1, 2, 3, 4, 5, 6].map((n) => `<button data-a="pages" data-v="${n}" aria-pressed="${n === h.pages}" aria-label="${n} 张">${n}</button>`).join("")}</div></div>
-<div><button class="go" data-a="redraw" style="width:100%">换一批题</button><p class="mut" style="margin-top:6px">还有 ${free} 道没人用过，抽题时会避开同事和你用过的。</p></div>`
+<div><button class="go" data-a="redraw" style="width:100%">换一批题</button><p class="mut" id="left" style="margin-top:6px">${leftLine()}</p></div>`
     : `<div><p style="margin:0 0 6px">已选 ${h.pick.length} 道</p><div class="ql">${secsOf(p)
         .map(
           (s) =>
@@ -397,14 +481,22 @@ ${
 }`
   );
 }
+/** 图上用到的题里，还没有批注、又有解析可以压缩的 */
+const lacking = (srcs, notes) => srcs.filter((s) => !notes[s] && U.paper.qs[s - 1]?.e);
+const aiBar = () =>
+  `<p><b>AI 正在把解析压缩成批注</b></p><div class="prog"><i style="width:${Math.round(((AI.ok + AI.bad) / AI.all) * 100)}%"></i></div><p>写好 ${AI.ok} 道，共 ${AI.all} 道。</p><button data-a="aistop">停下</button>`;
 function aiBox() {
-  const h = U.h,
-    ok = usable(),
-    n = ok.filter((q) => U.paper.notes[q.src]).length,
-    left = ok.length - n;
-  if (AI.run)
-    return `<p><b>AI 正在把解析压缩成批注</b></p><div class="prog"><i style="width:${Math.round(((AI.ok + AI.bad) / AI.all) * 100)}%"></i></div><p>写好 ${AI.ok} 道，共 ${AI.all} 道。先写图上用到的题，写好一道换一道，可以边写边看。</p><button data-a="aistop">停下</button>`;
-  return `<label class="ck"><input type="checkbox" id="hmarks" ${h.marks ? "checked" : ""}>显示批注</label><p>${left ? `${n} 道有批注，还差 ${left} 道。没有批注的题只圈关键词、标答案。` : `${n} 道题的批注都写好了，全组都能用。`}</p>${left ? `<button class="go" data-a="airun">让 AI 写这 ${left} 道</button>` : `<button data-a="aiagain">让 AI 全部重写</button>`}`;
+  if (AI.run) return aiBar();
+  const { notes } = U.paper,
+    b = U.batch,
+    n = b?.length,
+    left = b && lacking(b, notes).length,
+    none = b?.filter((s) => !notes[s] && !U.paper.qs[s - 1]?.e).length;
+  let t = "正在排版";
+  if (!b) t = U.cur.order.length || U.cur.fix.length ? t : "还没有选题。";
+  else if (left) t = `这一批 ${n} 道题，${n - left - none ? `${n - left - none} 道已经有批注，` : ""}还差 ${left} 道。没写的只圈关键词、标答案。`;
+  else t = n > none ? `这一批 ${n - none} 道题的批注都有了。` : "";
+  return `<label class="ck"><input type="checkbox" id="hmarks" ${U.h.marks ? "checked" : ""}>显示批注</label><p>${t}${none ? `${t ? "另外" : "这一批"}有 ${none} 道没有解析，AI 不写。` : ""}</p>${b && left ? `<button class="go" data-a="airun">让 AI 写这 ${left} 道</button>` : b && n > none ? '<button data-a="aiagain">重写这一批</button>' : ""}<p class="mut" style="margin-top:8px">只写排在图上的题。写过的全组共用，不会重复写。</p>`;
 }
 const typing = () => document.activeElement?.isContentEditable,
   inBox = () => $("#hbox")?.contains(document.activeElement?.closest?.("input:not([type=checkbox]),textarea"));
@@ -462,6 +554,7 @@ async function grid() {
   }
   el.innerHTML = VS.map((v, i) => `<button class="card" data-a="open" data-v="${i}"><div class="th"></div><b>${v.n}</b><span class="mut">正在排版</span></button>`).join("");
   scale();
+  const on = new Set();
   for (const i of VS.keys()) {
     const d = mkDoc(i);
     await docFonts(d);
@@ -475,7 +568,12 @@ async function grid() {
     s.textContent = `${r.pages.length} 张，${r.used.flat().length} 道题${u ? `，${u}今天用过` : ""}`;
     s.classList.toggle("used", !!u);
     scale();
+    r.used.flat().forEach((x) => on.add(x));
   }
+  // 8 版用的是同一批题，AI 写一次，8 版都有
+  U.batch = [...on];
+  if ($("#ai") && !AI.run) $("#ai").innerHTML = aiBox();
+  if ($("#left")) $("#left").textContent = leftLine();
 }
 
 /** 右下角的字：谁今天用过这一版 */
@@ -992,6 +1090,7 @@ function checks() {
     dup = dups(d),
     n = unseen(d).length,
     bare = on.filter((s) => !d.notes[s]).length,
+    can = d.paper === U.paper?.id ? on.filter((s) => !d.notes[s] && U.paper.qs[s - 1]?.e).length : 0,
     ovt = Object.values(d.ov || {})
       .flat()
       .map((e) => e.text || "")
@@ -1002,7 +1101,7 @@ function checks() {
     ok = [];
   if (!d.title.trim()) w.push("没有写标题");
   if (d.mode === "auto" && r.pages.length < d.pages) w.push(`没人用过的题只够排 ${r.pages.length} 张`);
-  if (bare && d.marks) w.push(`${bare} 道题还没有批注，只圈了关键词、标了答案`);
+  if (bare && d.marks && !AI.run && !can) w.push(`${bare} 道题没有批注，只圈了关键词、标了答案`);
   if (dup.length) w.push(`第 ${dup.map((s) => d.qs[s].no).join("、")} 题${[...new Set(dup.map(usedBy))].join("、")}用过，点题目可以换一道`);
   else ok.push("题目和同事不重复");
   if (u) w.push(`${u}今天也用了“${VS[d.style].n}”，换一版更稳`);
@@ -1010,26 +1109,25 @@ function checks() {
   if (!bad.length) ok.push("没有谐音字和夸大的说法");
   if (!n && d.marks) ok.push("批注有人看过了");
   el.innerHTML =
+    (AI.run
+      ? `<li class="w">AI 正在写批注，写好 ${AI.ok} 道，共 ${AI.all} 道<br><button data-a="aistop" style="margin-top:6px">停下</button></li>`
+      : can && d.marks
+        ? `<li class="w">${can} 道题还没有批注，只圈了关键词、标了答案<br><button data-a="airun" style="margin-top:6px">让 AI 写这 ${can} 道</button></li>`
+        : "") +
     (n ? `<li class="w">${n} 道题的批注是 AI 写的，还没人看过<br><button data-a="seen" style="margin-top:6px">批注我看过了</button></li>` : "") +
     w.map((t) => `<li class="w">${esc(t)}</li>`).join("") +
     ok.map((t) => `<li>${esc(t)}</li>`).join("");
 }
 
-/* ---------- AI 写批注：一次 5 道，三批一起写，先写图上用到的 ---------- */
+/* ---------- AI 写批注：只写排在图上的题，一次 5 道，三批一起写 ---------- */
 const ask = (p, srcs, again, keep) => api(`/api/yati/papers/${p.id}/notes`, { srcs, again, keep }).then((r) => r.notes);
-async function aiRun(again) {
+/** srcs：要写的题。again：已经有批注的也重写 */
+async function aiRun(srcs, again) {
   const p = U.paper,
     c = { stop: false },
-    first = U.doc?.paper === p.id ? pagesOf(U.doc).used.flat() : U.cur.order.slice(0, U.h.mode === "pick" ? 99 : U.h.pages * 8),
-    rank = (q) => {
-      const i = first.indexOf(q.src);
-      return i < 0 ? 999 + q.src : i;
-    },
-    todo = usable()
-      .filter((q) => again || !p.notes[q.src])
-      .sort((a, b) => rank(a) - rank(b))
-      .map((q) => q.src),
+    todo = again ? srcs.filter((s) => p.qs[s - 1]?.e) : lacking(srcs, p.notes),
     jobs = [];
+  if (AI.run) return toast("AI 还在写，等这一批写完。");
   for (let i = 0; i < todo.length; i += 5) jobs.push(todo.slice(i, i + 5));
   if (!jobs.length) return;
   AI.run = {
@@ -1039,7 +1137,12 @@ async function aiRun(again) {
   };
   const run = AI.run;
   Object.assign(AI, { ok: 0, bad: 0, all: todo.length });
+  const tell = () => {
+    if ($("#ai")) $("#ai").innerHTML = aiBox();
+    if (U.doc) checks();
+  };
   refreshLeft();
+  if (U.doc) checks();
   let err = "",
     streak = 0,
     gt;
@@ -1088,7 +1191,7 @@ async function aiRun(again) {
         err = e.message;
         if (/设置|余额|连不上|额度|登录/.test(err) || ++streak >= 3) c.stop = true;
       }
-      if (AI.run === run && $("#ai")) $("#ai").innerHTML = aiBox();
+      if (AI.run === run) tell();
     }
   };
   await Promise.all([work(), work(), work()]);
@@ -1096,6 +1199,11 @@ async function aiRun(again) {
   AI.run = null;
   refreshLeft();
   if (U.doc) checks();
+  // 有了批注，个别版会多排进一道题，顺手补上
+  if (!err && !AI.bad && !c.stop && !again && !U.doc && U.view === "inner") {
+    await grid();
+    if (U.batch && !AI.run && U.paper === p && lacking(U.batch, p.notes).length && lacking(U.batch, p.notes).length < 5) return aiRun(U.batch);
+  }
   toast(err && !AI.ok ? err : err ? `写好 ${AI.ok} 道，都留着。没写完是因为：${err}` : `写好 ${AI.ok} 道${AI.bad ? `，${AI.bad} 道没通过核对，可以再点一次` : ""}。导出前对一遍。`);
 }
 
@@ -1153,21 +1261,23 @@ const download = (blob, name) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 };
 let busy = false;
-const once = (f) => async () => {
-  if (busy) return;
-  if (U.doc) commit();
-  busy = true;
-  app.inert = true;
-  try {
-    await f();
-  } catch (e) {
-    console.error(e);
-    toast(e.message && /[一-龥]/.test(e.message) ? e.message : "没有成功，再点一次试试。");
-  } finally {
-    busy = false;
-    app.inert = false;
-  }
-};
+const once =
+  (f) =>
+  async (...a) => {
+    if (busy) return;
+    if (U.doc) commit();
+    busy = true;
+    app.inert = true;
+    try {
+      await f(...a);
+    } catch (e) {
+      console.error(e);
+      toast(e.message && /[一-龥]/.test(e.message) ? e.message : "没有成功，再点一次试试。");
+    } finally {
+      busy = false;
+      app.inert = false;
+    }
+  };
 async function savePng(all) {
   if (!(await ready())) return;
   toast("正在出图", true);
@@ -1362,11 +1472,21 @@ const A = {
   file() {
     $("#file").click();
   },
+  okay() {
+    U.report = null;
+    refreshLeft();
+  },
+  drop(v) {
+    U.wait.splice(v, 1);
+    if (!U.wait.length) U.report = null;
+    refreshLeft();
+  },
   async delpaper() {
     const p = U.paper;
     if (!confirm(`删掉“${p.title}”和它的批注？做好的图不受影响。`)) return;
     await api(`/api/yati/papers/${p.id}`, null, "DELETE");
     U.papers = U.papers.filter((x) => x.id !== p.id);
+    delete U.box[p.id];
     U.paper = U.cur = U.h = null;
     shell();
   },
@@ -1470,15 +1590,18 @@ const A = {
     change((d) => (d.seen = [...new Set([...d.seen, ...l])]));
   },
   airun() {
-    aiRun();
+    const d = U.doc;
+    if (d && d.paper !== U.paper?.id) return toast("这份卷子已经删掉了，不能写批注。");
+    aiRun(d ? pagesOf(d).used.flat() : U.batch || []);
   },
   aiagain() {
-    aiRun(true);
+    aiRun(U.batch || [], true);
   },
   aistop() {
     AI.run?.abort();
     AI.run = null;
     refreshLeft();
+    if (U.doc) checks();
     toast("停下了，写好的都留着。");
   },
   async aione() {
@@ -1594,6 +1717,14 @@ const A = {
           const i = pagesOf(x).used.findIndex((l) => l.includes(q.src));
           if (i >= 0) U.page = i;
           stage();
+          // 换进来的题，还有因为空出位置多排进来的题
+          const more = pagesOf(x)
+            .used.flat()
+            .filter((o) => !on.includes(o) && !x.notes[o] && p.qs[o - 1]?.e);
+          if (d.marks && more.length && on.some((o) => o !== s && x.notes[o])) {
+            if (AI.run) return toast("换好了。AI 写完手上的，再点右边补写这一道。");
+            aiRun(more);
+          }
         });
         return;
       }
@@ -1988,11 +2119,18 @@ document.addEventListener("change", async (e) => {
     await fonts(c.text, [v]);
     if (cur() === c) eset((x) => (x.ff = v));
   } else if (t.type === "file" && t.files[0]) {
-    const f = t.files[0];
+    const fs = [...t.files],
+      f = fs[0];
     t.value = "";
-    if (t.id === "file") readFile(f);
+    if (t.id === "file") readFiles(fs);
     else if (t.id === "bgpic") picture(f, (src) => change((d) => d.kind === "cover" && (d.bgi = src)));
     else picture(f, (src, r) => put({ k: "i", src, x: 240, y: 480, w: 600, h: Math.round(600 / r), rad: 12 }));
+  } else if (t.dataset.pair) {
+    const q = U.wait[t.dataset.pair],
+      a = U.wait[v];
+    if (!q || !a) return;
+    U.wait = U.wait.filter((x) => x !== q && x !== a);
+    await saveSets([join(q, a)], []);
   } else if (t.dataset.on) {
     delete t.dataset.on;
     right();
@@ -2265,27 +2403,28 @@ addEventListener("focus", async () => {
 const draftKey = () => `yati:${U.me.id}:${U.ticket?.id || ""}`;
 const keepNow = () => {
   if (!U.me) return;
-  try {
-    localStorage.setItem(
-      draftKey(),
-      ser4({
-        view: U.view,
-        type: U.type,
-        cov: U.cov,
-        inn: U.inn,
-        paper: U.paper?.id,
-        h: U.h,
-        cur: U.cur && { ...U.cur, qs: 0, notes: 0 },
-        doc: U.doc,
-        docId: U.docId,
-        dirty: U.dirty,
-        last: U.last,
-        exam: U.exam,
-      }),
-    );
-  } catch {
-    /* 贴了大图放不下，就不留草稿 */
-  }
+  const d = {
+    view: U.view,
+    type: U.type,
+    cov: U.cov,
+    inn: U.inn,
+    paper: U.paper?.id,
+    h: U.h,
+    cur: U.cur && { ...U.cur, qs: 0, notes: 0 },
+    doc: U.doc,
+    docId: U.docId,
+    dirty: U.dirty,
+    last: U.last,
+    exam: U.exam,
+    box: U.box,
+  };
+  // 贴了大图放不下时，先舍掉别的卷子的进度，保住手上这套
+  for (const x of [d, { ...d, box: {} }])
+    try {
+      return localStorage.setItem(draftKey(), ser4(x));
+    } catch {
+      /* 还放不下，就不留草稿 */
+    }
 };
 const keep = () => {
   clearTimeout(keep.t);
@@ -2338,12 +2477,12 @@ async function boot(old, to) {
   if (old.cov) Object.assign(U.cov, old.cov);
   else if (ticket?.say) Object.assign(U.cov, { big: ticket.say, small: ticket.small, say: null });
   U.type = TYPES.includes(old.type) ? old.type : "押题";
+  U.box = {};
+  for (const [k, o] of Object.entries(old.box || {})) if (o?.h && o.cur && U.papers.some((p) => p.id === k)) U.box[k] = { ...o, last: o.last?.doc ? o.last : null };
   if (U.papers.some((p) => p.id === want)) {
     setPaper((await api(`/api/yati/papers/${want}`)).paper, true);
     if (old.paper === want && old.h && old.cur) {
-      const { qs, notes } = U.cur;
-      U.h = { ...U.h, ...old.h };
-      U.cur = { ...U.cur, ...old.cur, qs, notes };
+      resumePaper(old);
       if (U.h.mode === "auto" && !old.doc && U.cur.order.some(usedBy)) drawQs();
     }
   }
