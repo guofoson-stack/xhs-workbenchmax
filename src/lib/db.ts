@@ -210,7 +210,7 @@ create table if not exists paper_notes (
   primary key (paper_id, src)
 );
 
--- 做好的押题图。srcs 是图上用了哪些题，用来让每个人的题目错开
+-- 做好的图。kind：hand 押题 | cover 首图 | inner 其他次图（type 是哪一类）| tpl 存成模板的首图。srcs 是押题图用了哪些题，用来让每个人的题目错开
 create table if not exists yati_docs (
   id text primary key,
   paper_id text not null,
@@ -218,6 +218,8 @@ create table if not exists yati_docs (
   style integer not null,
   srcs text not null,
   doc text not null,
+  kind text not null default 'hand',
+  type text not null default '押题',
   created_by text,
   created_at text not null default (datetime('now','localtime')),
   updated_at text not null default (datetime('now','localtime'))
@@ -294,6 +296,10 @@ function migrate(d: Database) {
   for (const c of ["collect_ticket", "collect_at"]) if (!userCols.has(c)) d.exec(`alter table users add column ${c} text`);
   // 次图是从哪一页素材挑来的
   if (!colsOf("ticket_images").has("page_id")) d.exec("alter table ticket_images add column page_id text");
+  // 做好的图最早只有押题一种
+  const docCols = colsOf("yati_docs");
+  if (!docCols.has("kind")) d.exec("alter table yati_docs add column kind text not null default 'hand'");
+  if (!docCols.has("type")) d.exec("alter table yati_docs add column type text not null default '押题'");
   // 视图每次启动重建，保证带上新字段
   d.exec("drop view if exists element_view;" + ELEMENT_VIEW);
   const cols = new Set(d.prepare("pragma table_info(exams)").all().map((r) => String(r.name)));

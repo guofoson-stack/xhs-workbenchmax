@@ -1,12 +1,12 @@
 import { NextResponse, connection } from "next/server";
 import { errorResponse, requireUser } from "@/lib/session";
-import { listPapers, paperOf, savePaper, stylesToday } from "@/lib/yati";
+import { listPapers, listTemplates, paperOf, savePaper, stylesToday } from "@/lib/yati";
 
 export async function GET() {
   await connection();
   try {
     const me = await requireUser();
-    return NextResponse.json({ me: { id: me.id, name: me.name }, papers: listPapers(me), today: stylesToday() });
+    return NextResponse.json({ me: { id: me.id, name: me.name }, papers: listPapers(me), today: stylesToday(), tpls: listTemplates(me) });
   } catch (e) {
     return errorResponse(e);
   }

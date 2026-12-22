@@ -665,3 +665,17 @@ input[type="file"] {
 .again button {
   margin-left: 8px;
 }
+header label {
+  color: var(--mut);
+  font-size: 14px;
+}
+header input {
+  width: 200px;
+  font-weight: 700;
+}
+.grid {
+  align-items: start;
+}
+.grid .card {
+  width: 100%;
+}

@@ -1,5 +1,8 @@
-import { W, H, SERIF, SANS, KAI, esc, fit, STICK, elHtml, families, fonts, toPng, zip } from "./engine.js";
+import { W, H, SERIF, SANS, KAI, KL, HY, esc, fit, STICK, elHtml, families, fonts, toPng, zip } from "./engine.js";
 import { readPaper, parsePaper } from "./paper.js";
+import { PAL, COV, mkCover, coverHtml, refill, plainT } from "./covers.js";
+import { TH, S, FOR, TYPES, layoutInner, toBlocks, toText, joinLines } from "./blocks.js";
+import { SAMPLE, TITLE, SAY } from "./samples.js";
 import { VS, HF, POS, INK, cfg, base, layout, draw, canMeasure } from "./hand.js";
 
 const $ = (s) => document.querySelector(s),
@@ -13,7 +16,9 @@ const shown = async () => {
   },
   tick = () => sleep(0).then(shown);
 /* ---------- 状态 ----------
-   paper 是正在用的试卷；h 是左边的选择；cur 是抽好的一批题，8 版都用它来排；doc 是正在改的那一套图，docId 是它存过以后的编号 */
+   三个页面：cover 首图、inner 次图、done 做好的图。次图按 type 分五类。
+   首图：cov 是左边填的文案。押题：paper 是正在用的试卷，h 是左边的选择，cur 是抽好的一批题，8 版都用它来排。其他次图：inn[类型] 是左边的文案和标题。
+   doc 是正在改的那一套图（kind：cover 首图，inner 其他次图，没有 kind 的是押题），docId 是它存过以后的编号，last 是首图、次图各自放下没改完的那一套 */
 const U = {
   me: null,
   papers: [],
@@ -21,10 +26,14 @@ const U = {
   fams: new Set(),
   paper: null,
   used: {},
-  view: "make",
+  view: "cover",
+  type: "押题",
+  cov: null,
+  inn: {},
+  tpls: [],
   exam: "",
   ticket: null,
-  last: null,
+  last: {},
   stale: false,
   dirty: false,
   h: null,
@@ -79,11 +88,11 @@ const memo = new Map(),
   pagesOf = (d) => {
     const k = ser4(d);
     if (!memo.has(k)) {
-      const r = layout(d);
-      if (r.hidden) {
+      if (!canMeasure()) {
         U.stale = true;
-        return r;
+        return { pages: [], warn: [], iss: [], used: [], hidden: true };
       }
+      const r = d.kind === "cover" ? { pages: [coverHtml(d)], warn: [], used: [] } : d.kind === "inner" ? layoutInner(d) : layout(d);
       if (memo.size > 80) memo.clear();
       memo.set(k, r);
     }
@@ -98,6 +107,7 @@ const BAD = [
   [/予测|蜜[压押]|籽料|资枓|时正|押提|烤试|烤点/, (t) => `“${t}”是谐音或错字，平台会当成规避识别`],
   [/必过|包过|保过|内部(?:资料|题)|泄题|原题|命中率?\s*(?:100|百分百)/, (t) => `“${t}”容易被判虚假宣传`],
   [/马上删|速看删|看完就删/, (t) => `“${t}”是在制造紧张感，建议换掉`],
+  [/我[^。，]{0,14}(?:上岸|考过|考上)/, (t) => `“${t}”是个人经历，必须是真事`],
 ];
 const words = (t) =>
   BAD.flatMap(([r, f]) => {
@@ -114,7 +124,12 @@ const usedBy = (s) => {
   const u = (U.used[s] || []).find((x) => x.doc !== U.docId);
   return u && (u.uid === U.me.id ? "你" : u.who);
 };
-const styleBy = (i) => U.today.find((t) => t.style === i && t.uid !== U.me.id)?.who;
+const typeOf = (d) => (d.kind === "cover" ? "首图" : d.type || "押题"),
+  sideOf = (d) => (d.kind === "cover" ? "cover" : "inner"),
+  styleOf = (d) => (d.kind === "cover" ? d.tpl : d.style),
+  styleName = (d) => (d.kind === "cover" ? COV[d.tpl]?.n : d.kind === "inner" ? S[d.style]?.name : VS[d.style]?.n) || typeOf(d);
+/** 这一类的第 i 版，今天有没有同事用过 */
+const styleBy = (i, type = "押题") => U.today.find((t) => t.type === type && t.style === i && t.uid !== U.me.id)?.who;
 /** 返回 true 表示和刚才不一样了 */
 async function refreshUsed() {
   if (!U.paper) return false;
@@ -131,15 +146,18 @@ async function refreshUsed() {
   }
   return false;
 }
-function setPaper(p) {
+/** quiet：打开页面时恢复草稿用，不去动草稿里的文案 */
+function setPaper(p, quiet) {
   AI.run?.abort();
   AI.run = null;
   U.paper = p;
   U.used = p.used;
+  const was = !quiet && examWas();
   U.exam = U.ticket?.exam_name || p.exam;
+  if (was) renameExam(was);
   U.h = { secs: secsOf(p).filter((s) => p.qs.some((q) => q.sec === s && !q.skip)), pages: 3, mode: "auto", pick: [], marks: true, title: p.title };
   U.cur = null;
-  if (U.doc && U.dirty) U.last = { doc: U.doc, id: U.docId };
+  aside();
   U.doc = null;
   U.docId = null;
   drawQs();
@@ -188,20 +206,33 @@ const packed = (d0) => {
   delete d.out;
   return d;
 };
+const FAMS = [SANS, SERIF, KAI, KL, HY];
+/** 图上加的字用了哪些字体 */
+const elFonts = (l) => l.filter((e) => e.k === "t").map((e) => fonts(e.text, [e.ff]));
 const docFonts = async (d) => {
+  if (d.kind === "cover") {
+    await Promise.all([...elFonts(d.els), fonts("密封线备忘录完成", [SERIF, SANS])]);
+    return shown();
+  }
+  const ov = Object.values(d.ov || {}).flatMap(elFonts);
+  if (d.kind === "inner") {
+    await Promise.all([fonts(ser4([d.m, d.bs]) + "备忘录完成必看准考证号姓名第页共", [SANS, SERIF, KAI]), ...ov]);
+    return shown();
+  }
   const v = cfg(d),
     n =
       Object.entries(d.notes)
         .filter(([s]) => d.qs[s])
         .map((x) => ser4(x[1]))
         .join("") + "本页答案0123456789.";
-  await Promise.all([fonts(ser4(d.qs) + d.title + d.secs.join("") + n, [v.pf, SANS, KAI]), U.fams.has("WB Hand " + v.font) && fonts(n, [`'WB Hand ${v.font}'`])]);
+  await Promise.all([...ov, fonts(ser4(d.qs) + d.title + d.secs.join("") + n, [v.pf, SANS, KAI]), U.fams.has("WB Hand " + v.font) && fonts(n, [`'WB Hand ${v.font}'`])]);
   await shown();
 };
 
 /* ---------- 上传试卷 ---------- */
 async function readFile(f) {
   toast("正在读取文件", true);
+  const type = U.type;
   try {
     let lines;
     const n = f.name;
@@ -214,6 +245,12 @@ async function readFile(f) {
     else return toast("只能读 PDF、.docx 和 .txt。老的 .doc 请先另存为 .docx。");
     lines = lines.map((x) => x.trim()).filter(Boolean);
     if (!lines.length) return toast("没有读到文字。这份可能是扫描件，现在还不支持。");
+    if (type !== "押题") {
+      setText(type, (/\.pdf$/i.test(n) ? joinLines(lines) : lines).join("\n"));
+      if (U.type === type && !U.doc) shell();
+      if (U.inn[type].text.length < MAX) toast("读进来了，左边的文字可以再改。");
+      return;
+    }
     const p = parsePaper(lines),
       ok = p.qs.filter((q) => !q.skip).length;
     if (!ok)
@@ -223,7 +260,7 @@ async function readFile(f) {
     const r = await api("/api/yati/papers", { title: p.title || n.replace(/\.\w+$/, ""), exam: p.exam || U.ticket?.exam_name || "", qs: p.qs });
     U.papers = r.papers;
     setPaper(r.paper);
-    shell();
+    if (!U.doc) shell();
     const w = Object.keys(r.paper.notes).length;
     toast(r.existed ? `这份卷子以前传过${w ? `，${w} 道题的批注直接用上了` : ""}。` : `读到 ${p.qs.length} 道题，${ok} 道能用。接着让 AI 写批注，或者先用基本标记。`);
   } catch (e) {
@@ -234,17 +271,75 @@ async function readFile(f) {
 
 /* ---------- 顶上一条 ---------- */
 const bar = () =>
-  `<header><nav aria-label="做次图">${[
-    ["make", "做图"],
+  `<header><nav aria-label="做图">${[
+    ["cover", "首图"],
+    ["inner", "次图"],
     ["done", "做好的图"],
   ]
     .map(([k, n]) => `<button data-a="view" data-v="${k}" ${U.view === k ? 'aria-current="page"' : ""}>${n}</button>`)
-    .join("")}</nav>${U.ticket ? `<a href="/tickets/${U.ticket.id}#inner" target="_top">回到选题单：${esc(U.ticket.exam_name)}</a>` : ""}</header>`;
+    .join(
+      "",
+    )}</nav>${U.ticket ? `<a href="/tickets/${U.ticket.id}#${U.view === "cover" ? "cover" : "inner"}" target="_top">回到选题单：${esc(U.ticket.exam_name)}</a>` : ""}<label for="exam">在做的考试</label><input id="exam" maxlength="30" value="${esc(U.exam)}" placeholder="填考试名"></header>`;
 const shell = () => {
+  // 换页了，上一页还没排完的缩略图不再排
+  gen++;
   if (U.view === "done") shellDone();
-  else if (U.doc) shellEdit();
+  else if (U.doc && sideOf(U.doc) === U.view) shellEdit();
   else shellPick();
   keep();
+};
+/** 把正在改的那套放到一边，改过的留着让人接着改 */
+function aside() {
+  if (U.doc && (U.dirty || U.docId)) U.last[sideOf(U.doc)] = { doc: U.doc, id: U.docId };
+  U.doc = U.docId = null;
+  U.sel = U.edit = U.blk = null;
+  if (history.state?.edit) history.replaceState(null, "");
+}
+
+/* ---------- 左边：首图和其他次图的文案 ---------- */
+const MAX = 15000;
+const chkHtml = (w) => (w.length ? w.map((t) => `<li class="w">${esc(t)}</li>`).join("") : "<li>没有谐音字和夸大的说法</li>");
+/** 换了考试：没手动改过的首图大字和标题跟着换 */
+function syncExam() {
+  if (U.cov?.say != null) sayCover(U.cov.say);
+  for (const k in U.inn) if (U.inn[k].auto) U.inn[k].title = TITLE[k](examOr());
+}
+/** 手动改过的文案里写着原来的考试名，也换成现在的。从开始改之前的样子算起，一个字一个字打也不会换乱 */
+const examWas = () => ({ name: examOr(), cov: { ...U.cov }, inn: J(Object.fromEntries(Object.entries(U.inn).map(([k, o]) => [k, { title: o.title, sub: o.sub, auto: o.auto }]))) });
+function renameExam(was) {
+  const f = (t) => (t || "").replaceAll(was.name, () => examOr());
+  if (U.cov.say == null) for (const k of ["big", "key", "small"]) U.cov[k] = f(was.cov[k]);
+  for (const k in was.inn) if (U.inn[k]) Object.assign(U.inn[k], was.inn[k].auto ? {} : { title: f(was.inn[k].title) }, { sub: f(was.inn[k].sub) });
+  syncExam();
+}
+const examOr = () => U.exam.trim() || "考试名称";
+/** 首图文案。say 记着用的是哪一句现成的说法，换考试时跟着换；自己改过就不动 */
+const sayCover = (i) => Object.assign(U.cov, SAY[i](examOr()), { say: i });
+const coverLeft = () => {
+  const c = U.cov;
+  return `<div><label for="big">首图大字，一行一句</label><textarea id="big" rows="4" maxlength="200">${esc(c.big)}</textarea></div>
+<div><label for="key">要突出的词</label><input id="key" value="${esc(c.key)}" maxlength="20" placeholder="比如 10篇"></div>
+<div><label for="small">小字，可以不填</label><input id="small" value="${esc(c.small)}" maxlength="40"></div>
+<div><span class="lb">颜色</span><div class="dots">${PAL.map((p, i) => `<button class="dot" data-a="pal" data-v="${i}" aria-pressed="${!c.mix && i === c.pal}" aria-label="${p.n}色" style="background:${p.bg}"></button>`).join("")}</div></div>
+<div><span class="lb">换个说法</span><div class="seg">${SAY.map((f, i) => `<button data-a="say" data-v="${i}">${esc(f(examOr()).big.replace(/\n/g, " "))}</button>`).join("")}</div></div>
+<ul class="chk" id="lchk">${chkHtml(words(c.big + c.small))}</ul>`;
+};
+/** 这一类次图的文案。第一次打开先放一份示例，看得到样子 */
+const innOf = (t) => (U.inn[t] ??= { title: TITLE[t](examOr()), auto: true, sub: SAMPLE[t].sub, text: SAMPLE[t].text, sample: true, th: 0, bs: toBlocks(t, SAMPLE[t].text) });
+const setText = (t, v) => {
+  const o = innOf(t);
+  if (v.length >= MAX) toast(`文字太长，一套图放不下，先用前 ${MAX} 个字。`);
+  o.text = v.slice(0, MAX);
+  o.sample = false;
+  o.bs = toBlocks(t, o.text);
+};
+const typeSeg = () =>
+  `<div><span class="lb">内容类型</span><div class="seg">${TYPES.map((x) => `<button data-a="type" data-v="${x}" aria-pressed="${x === U.type}">${x}</button>`).join("")}</div></div>`;
+const innLeft = () => {
+  const o = innOf(U.type);
+  return `<div><label for="text">${U.type === "考情" ? "粘贴考情" : "粘贴文案"}</label>${o.sample ? '<p class="used" id="smp">现在是示例，换成你的内容。</p>' : ""}<textarea id="text" rows="10">${esc(o.text)}</textarea><div class="row" style="margin-top:8px"><button data-a="file">上传 PDF 或 Word</button></div>
+<p class="mut" style="margin-top:6px">${U.type === "考情" ? "时间写成“12月26日 笔试”，表格写成“行测｜数量关系｜10题”。" : "“一、”开头是小标题，**两个星号**中间的字会突出。"}</p></div>
+<div><label for="title">图上的标题</label><input id="title" value="${esc(o.title)}" maxlength="40"></div><div><label for="sub">副标题</label><input id="sub" value="${esc(o.sub)}" maxlength="40"></div>`;
 };
 
 /* ---------- 左边：试卷、批注、选题 ---------- */
@@ -330,7 +425,20 @@ const redraw = () => {
 
 /* ---------- 中间：8 版预览 ---------- */
 function shellPick() {
-  app.innerHTML = `${bar()}<div class="body"><aside class="left" aria-label="试卷和选题"><div id="hbox">${leftBox()}</div></aside><section class="mid"><h1>挑一版手写批注</h1><p class="mut" id="hint">同一批题排成 8 版，每人挑不同的一版。手写字、答案位置、笔色进去后还能再换。</p>${missing()}${U.last ? `<p class="again">刚才那套“${VS[U.last.doc.style]?.n || "押题"}”还留着。<button data-a="resume">接着改</button></p>` : ""}<div class="grid" id="grid"></div></section></div>`;
+  const cover = U.view === "cover",
+    hand = !cover && U.type === "押题",
+    l = U.last[U.view],
+    tools = cover
+      ? '<button data-a="mix">每款换个颜色</button>'
+      : hand
+        ? ""
+        : `<div class="row"><span class="mut">颜色</span><div class="dots">${TH.map((p, i) => `<button class="dot" data-a="th" data-v="${i}" aria-pressed="${i === innOf(U.type).th}" aria-label="${p.k}色" style="background:${p.a}"></button>`).join("")}</div></div>`,
+    hint = cover
+      ? `${COV.length} 种版式，每种 ${PAL.length} 个颜色。点一款进去改字、拖动、换图。`
+      : hand
+        ? "同一批题排成 8 版，每人挑不同的一版。手写字、答案位置、笔色进去后还能再换。"
+        : "同一份内容排出 8 个版本。点一种进去，直接在图上改字。";
+  app.innerHTML = `${bar()}<div class="body"><aside class="left" aria-label="放内容">${cover ? coverLeft() : `${typeSeg()}${hand ? `<div id="hbox">${leftBox()}</div>` : innLeft()}`}</aside><section class="mid"><div class="row sp"><h1>${cover ? "挑一款首图" : hand ? "挑一版手写批注" : "挑一种排版"}</h1>${tools}</div><p class="mut" id="hint">${hint}</p>${hand ? missing() : ""}${l ? `<p class="again">刚才那套“${typeOf(l.doc)} ${styleName(l.doc)}”还留着。<button data-a="resume">接着改</button></p>` : ""}<div class="grid" id="grid"></div></section></div>`;
   grid();
 }
 const missing = () => {
@@ -342,6 +450,8 @@ async function grid() {
   const g = ++gen,
     el = $("#grid");
   if (!el) return;
+  if (U.view === "cover") return coverGrid(g, el);
+  if (U.type !== "押题") return innGrid(g, el);
   if (!U.paper) {
     el.innerHTML = '<p class="mut">先在左边上传一份带答案的试卷，这里会自动排出 8 版。</p>';
     return;
@@ -368,10 +478,53 @@ async function grid() {
   }
 }
 
+/** 右下角的字：谁今天用过这一版 */
+const usedLine = (t, u) => `<span class="mut${u ? " used" : ""}">${esc(u ? `${t}，${u}今天用过` : t)}</span>`;
+async function coverGrid(g, el) {
+  const c = U.cov;
+  await Promise.all([fonts(c.big + c.small + "必看密封线备忘录完成考前备头条月", FAMS), shown()]);
+  if (g !== gen) return;
+  const mine = U.tpls.map(
+      (t, i) =>
+        `<div><button class="card" data-a="mine" data-v="${i}">${th(coverHtml(refill(t.doc, c)))}<b>${esc(COV[t.doc.tpl]?.n || "模板")}</b><span class="mut">${esc(t.who)}存的模板</span></button>${t.can_delete ? `<button data-a="deltpl" data-v="${i}" class="txt">删掉模板</button>` : ""}</div>`,
+    ),
+    all = COV.map((t, i) => {
+      const p = c.mix ? (i * 5 + c.off) % PAL.length : c.pal;
+      return `<button class="card" data-a="open" data-v="${i}" data-p="${p}">${th(coverHtml(mkCover(i, p, c)))}<b>${t.n}</b>${usedLine(PAL[p].n + "色", styleBy(i, "首图"))}</button>`;
+    });
+  el.innerHTML = [...mine, ...all].join("");
+  scale();
+}
+const innDoc = (style) => {
+  const o = innOf(U.type);
+  return { kind: "inner", type: U.type, style, th: o.th, dz: 0, sample: o.sample, m: { title: o.title, sub: o.sub, info: [U.type, examOr(), "建议收藏"] }, bs: J(o.bs), ov: {} };
+};
+async function innGrid(g, el) {
+  if (!innOf(U.type).bs.length) {
+    el.innerHTML = '<p class="mut">还没有内容。粘贴文案，或者上传一份资料。</p>';
+    return;
+  }
+  const t = U.type,
+    list = FOR[t];
+  el.innerHTML = list.map((i) => `<button class="card" data-a="open" data-v="${i}"><div class="th"></div><b>${S[i].name}</b><span class="mut">正在排版</span></button>`).join("");
+  scale();
+  await docFonts(innDoc(list[0]));
+  for (const [k, i] of list.entries()) {
+    await tick();
+    if (g !== gen) return;
+    const r = pagesOf(innDoc(i)),
+      c = el.children[k];
+    c.querySelector(".th").innerHTML = `<div class="pg">${r.pages[0]}</div>`;
+    c.lastElementChild.outerHTML = usedLine(`${r.pages.length} 张`, styleBy(i, t));
+    scale();
+  }
+}
+
 /* ---------- 改图 ---------- */
 /** dirty：这套图改过，返回时要留着让人接着改 */
 const openDoc = (d, id, dirty) => {
   for (const k in d.ov) d.ov[k] = d.ov[k].filter(Boolean);
+  if (d.els) d.els = d.els.filter(Boolean);
   U.doc = d;
   U.docId = id || null;
   U.dirty = !!dirty;
@@ -379,14 +532,16 @@ const openDoc = (d, id, dirty) => {
   U.page = 0;
   U.hist = [];
   U.fut = [];
-  U.view = "make";
-  U.last = null;
+  U.view = sideOf(d);
+  if (U.view === "inner") U.type = typeOf(d);
+  delete U.last[U.view];
   // 浏览器的后退键也能从改图回到挑版式
   if (!history.state?.edit) history.pushState({ edit: 1 }, "");
   shell();
 };
 function shellEdit() {
-  app.innerHTML = `${bar()}<div class="body"><nav class="pages" id="pages" aria-label="每一张"></nav><section class="work"><div class="bar"><button data-a="back">← 返回挑版式</button><button data-a="undo" id="undo">撤销</button><button data-a="redo" id="redo">重做</button><span class="mut grow">印刷字和手写字都能点开改。选中几个字，可以圈、划线、划掉。</span></div><div class="desk" id="desk"><div id="stage"></div></div></section><aside class="right" id="right" aria-label="调整"></aside></div>`;
+  const k = U.doc.kind;
+  app.innerHTML = `${bar()}<div class="body">${k === "cover" ? "" : '<nav class="pages" id="pages" aria-label="每一张"></nav>'}<section class="work"><div class="bar"><button data-a="back">← 返回挑版式</button><button data-a="undo" id="undo">撤销</button><button data-a="redo" id="redo">重做</button><span class="mut grow">${k === "cover" ? "点一下选中，再点一下改字。可以拖动，拉圆点改大小。" : k === "inner" ? "点图上的字就能改，改完自动重新排版。" : "印刷字和手写字都能点开改。选中几个字，可以圈、划线、划掉。"}</span></div><div class="desk" id="desk"><div id="stage"></div></div></section><aside class="right" id="right" aria-label="调整"></aside></div>`;
   stage();
   right();
 }
@@ -417,14 +572,18 @@ function stage() {
       e.contentEditable = "true";
       e.spellcheck = false;
     });
-  $("#pages").innerHTML = r.pages.map((p, i) => `<button data-a="page" data-v="${i}" aria-current="${i === U.page}">${th(withOv(d, i, p))}第 ${i + 1} 张</button>`).join("");
+  if ($("#pages"))
+    $("#pages").innerHTML = r.pages.map((p, i) => `<button data-a="page" data-v="${i}" aria-current="${i === U.page}">${th(withOv(d, i, p))}第 ${i + 1} 张</button>`).join("");
   $("#undo").disabled = !U.hist.length;
   $("#redo").disabled = !U.fut.length;
   scale();
   place();
 }
-const els = () => ((U.doc.ov ??= {})[U.page] ??= []),
-  cur = () => els().find((e) => e.id === U.sel);
+const els = () => (U.doc.kind === "cover" ? U.doc.els : ((U.doc.ov ??= {})[U.page] ??= [])),
+  cur = () => (U.doc && U.sel ? els().find((e) => e.id === U.sel) : undefined);
+/** 图上的一道题或一段 */
+const blkSel = (b) => (U.doc.kind === "inner" ? `#stage [data-b="${b}"]` : `#stage .q[data-b="${b}"]`),
+  blkOk = () => !!(U.doc && U.blk != null && (U.doc.kind === "inner" ? U.doc.bs[U.blk] : U.doc.qs?.[U.blk]));
 const push = () => {
   U.dirty = true;
   U.hist.push(ser4(U.doc));
@@ -458,23 +617,25 @@ function frame() {
     );
     return;
   }
-  const n = U.blk != null && $(`#stage .q[data-b="${U.blk}"]`);
+  const n = U.blk != null && U.doc.kind !== "cover" && $(blkSel(U.blk));
   if (!n) return;
   const R = n.getBoundingClientRect(),
     K = k.getBoundingClientRect();
   k.insertAdjacentHTML(
     "beforeend",
-    `<div id="tool">${[
-      ["o", "圈"],
-      ["u", "划线"],
-      ["s", "划掉"],
-      ["h", "荧光"],
-      ["", "擦掉笔迹"],
-    ]
-      .map(([v, t]) => `<button data-a="mark" data-v="${v}">${t}</button>`)
-      .join(
-        "",
-      )}<i class="sep"></i><button data-a="note">加批注</button><button data-a="aione">AI 重写</button><i class="sep"></i><button data-a="swap">换一道</button><button data-a="del">删掉</button></div>`,
+    U.doc.kind === "inner"
+      ? '<div id="tool"><button data-a="bold">标重点</button><button data-a="up">上移</button><button data-a="down">下移</button><button data-a="add">下面加一段</button><button data-a="delb">删掉</button></div>'
+      : `<div id="tool">${[
+          ["o", "圈"],
+          ["u", "划线"],
+          ["s", "划掉"],
+          ["h", "荧光"],
+          ["", "擦掉笔迹"],
+        ]
+          .map(([v, t]) => `<button data-a="mark" data-v="${v}">${t}</button>`)
+          .join(
+            "",
+          )}<i class="sep"></i><button data-a="note">加批注</button><button data-a="aione">AI 重写</button><i class="sep"></i><button data-a="swap">换一道</button><button data-a="del">删掉</button></div>`,
   );
   const t = $("#tool");
   t.style.left = Math.max(6, Math.min(k.clientWidth - t.offsetWidth - 6, R.left - K.left)) + "px";
@@ -504,14 +665,43 @@ const getF = (k) => {
   const d = U.doc,
     p = k.split("|");
   if (!d) return "";
+  if (d.kind === "inner") return innF(d, k) ?? "";
   if (p[0] === "h") return (p[1] === "title" ? d.title : d.qs[p[1]]?.[p[2]][p[3]]) ?? "";
   const n = d.notes[p[1]];
   if (!n) return "";
   return (p[2] === "m" ? n.m?.[p[3]]?.[4] : p[2] === "side" ? n.side?.[p[3]]?.[1] : n.block?.[p[3]]?.[2][p[4]]) ?? "";
 };
+/* 其他次图上的字：m.title、m.info.0、b.段.t、b.段.part.从哪.多长、b.段.rows.行.列、b.段.items.个.列。给了 v 就是改 */
+const innF = (d, k, v) => {
+  const p = k.split("."),
+    set = (o, i) => (v === undefined || !o ? o?.[i] : (o[i] = v));
+  if (p[0] === "m") return p[1] === "info" ? set(d.m.info, p[2]) : set(d.m, p[1]);
+  const b = d.bs[p[1]];
+  if (!b) return "";
+  if (p[2] === "part") {
+    const a = +p[3],
+      z = a + +p[4];
+    if (v !== undefined) b.t = b.t.slice(0, a) + v + b.t.slice(z);
+    return b.t.slice(a, z);
+  }
+  if (p[2] === "items") return set(b.items[p[3]], p[4]);
+  if (p[2] !== "rows") return set(b, p[2]);
+  // 合并的格子要一起改
+  if (v !== undefined && p[4] === "g") {
+    const g = b.rows[p[3]].g;
+    for (let i = +p[3]; b.rows[i]?.g === g; i++) b.rows[i].g = v;
+    return v;
+  }
+  return set(b.rows[p[3]], p[4]);
+};
 const setF = (k, v) => {
   const d = U.doc,
     p = k.split("|");
+  if (d.kind === "inner") {
+    d.sample = false;
+    innF(d, k, v);
+    return;
+  }
   if (p[0] === "h") {
     if (p[1] === "title") d.title = v;
     else if (d.qs[p[1]]) d.qs[p[1]][p[2]][p[3]] = v;
@@ -588,8 +778,10 @@ const shrink = (e) => {
 function bold() {
   const s = getSelection(),
     n = s.rangeCount && s.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode),
-    f = n && n.closest?.("[data-t]");
+    f = n && n.closest?.(U.doc?.kind === "inner" ? "[data-f],[data-t]" : "[data-t]");
   if (!f || s.isCollapsed) return toast("先选中要突出的几个字，再点“标重点”。");
+  if (f.dataset.f && (!/^b\.\d+\.(t|part|v|rows\.\d+\.[cn])/.test(f.dataset.f) || U.doc.bs[f.dataset.f.split(".")[1]]?.type === "h"))
+    return toast("标题和表头不用标重点，正文里的字可以标。");
   const old = n.closest("b[data-r]");
   if (old && f.contains(old)) old.replaceWith(...old.childNodes);
   else {
@@ -626,11 +818,55 @@ const freeze = (d) => {
 };
 
 /* ---------- 右边 ---------- */
-const FONTS = () => [["黑体", SANS], ["宋体", SERIF], ["楷体", KAI], ...HF.filter(([k]) => U.fams.has("WB Hand " + k)).map(([k, n]) => [n, `'WB Hand ${k}'`])];
+const FONTS = () => [
+  ["黑体", SANS],
+  ["宋体", SERIF],
+  ["楷体", KAI],
+  ...[
+    ["快乐体", KL],
+    ["黄油体", HY],
+  ].filter((x) => U.fams.has(x[1].slice(1, -1))),
+  ...HF.filter(([k]) => U.fams.has("WB Hand " + k)).map(([k, n]) => [n, `'WB Hand ${k}'`]),
+];
 const COLS = ["#161616", "#FFFFFF", "#D91F38", "#1F6FC4", "#1F8049", "#FFD84D", "#E8487F", "#C4500C"];
 const colors = (a, v, none) =>
   `<div class="dots">${none ? `<button data-a="${a}" data-v="" aria-pressed="${!v}">无</button>` : ""}${COLS.map((c) => `<button class="dot" data-a="${a}" data-v="${c}" aria-pressed="${c === v}" aria-label="${c}" style="background:${c}"></button>`).join("")}<input type="color" data-c="${a}" value="${/^#\w{6}$/.test(v) ? v : "#888888"}" aria-label="自选颜色"></div>`;
 const opts = (l, v) => l.map(([k, n]) => `<option value="${esc(k)}" ${String(k) === String(v) ? "selected" : ""}>${n}</option>`).join("");
+const stripBox = (l, on) =>
+  `<div class="strip">${l.map(([i, n]) => `<button data-a="style" data-v="${i}" aria-pressed="${i === on}" title="${n}" aria-label="${n}"><div class="th"></div></button>`).join("")}</div>`;
+const coverPanel = (
+  d,
+) => `<div><h2>配色</h2><div class="dots">${PAL.map((p, i) => `<button class="dot" data-a="repal" data-v="${i}" aria-pressed="${i === d.pal}" aria-label="${p.n}色" style="background:${p.bg}"></button>`).join("")}</div></div>
+<div><h2>只换背景</h2><div class="row"><input type="color" data-c="docbg" value="${/^#\w{6}$/.test(d.bg) ? d.bg : "#ffffff"}" aria-label="背景颜色"><button data-a="bgpic">用图片做背景</button>${d.bgi ? '<button data-a="nobg">去掉背景图</button>' : ""}</div></div>`;
+const innPanel = (d) => `<div><h2>换样式，改过的字会保留</h2>${stripBox(
+  FOR[d.type].map((i) => [i, S[i].name]),
+  d.style,
+)}</div>
+<div><h2>颜色</h2><div class="dots">${TH.map((p, i) => `<button class="dot" data-a="dth" data-v="${i}" aria-pressed="${i === d.th}" aria-label="${p.k}色" style="background:${p.a}"></button>`).join("")}</div></div>
+<div><h2>字号</h2><div class="seg">${[
+  [-1, "小一点"],
+  [0, "合适"],
+  [1, "大一点"],
+]
+  .map(([v, n]) => `<button data-a="dz" data-v="${v}" aria-pressed="${v === d.dz}">${n}</button>`)
+  .join("")}</div></div>`;
+const handPanel = (d, v) => `<div><h2>换一版，改过的内容会保留</h2>${stripBox(
+  VS.map((x, i) => [i, x.n]),
+  d.style,
+)}</div>
+<div><label for="hfont">手写字</label><select id="hfont">${opts(
+  HF.filter(([k]) => k === v.font || U.fams.has("WB Hand " + k)),
+  v.font,
+)}</select></div>
+<div><label for="hans">答案写在哪</label><select id="hans">${opts(
+  Object.entries(POS).map(([k, p]) => [k, p.n]),
+  v.ans,
+)}</select></div>
+<div><label for="hink">笔的颜色</label><select id="hink">${opts(
+  INK.map((p, i) => [i, p.n]),
+  v.ink,
+)}</select></div>
+<div><span class="lb">题号</span><div class="seg"><button data-a="num" data-v="orig" aria-pressed="${d.num === "orig"}">按原卷</button><button data-a="num" data-v="seq" aria-pressed="${d.num === "seq"}">从 1 开始</button></div></div>`;
 function right() {
   const d = U.doc,
     e = cur(),
@@ -640,24 +876,11 @@ function right() {
     el.innerHTML = elPanel(e);
     return;
   }
-  const v = cfg(d);
-  el.innerHTML = `<div><h2>换一版，改过的内容会保留</h2><div class="strip">${VS.map((s, i) => `<button data-a="style" data-v="${i}" aria-pressed="${i === d.style}" title="${s.n}" aria-label="${s.n}"><div class="th"></div></button>`).join("")}</div></div>
-<div><label for="hfont">手写字</label><select id="hfont">${opts(
-    HF.filter(([k]) => k === v.font || U.fams.has("WB Hand " + k)),
-    v.font,
-  )}</select></div>
-<div><label for="hans">答案写在哪</label><select id="hans">${opts(
-    Object.entries(POS).map(([k, p]) => [k, p.n]),
-    v.ans,
-  )}</select></div>
-<div><label for="hink">笔的颜色</label><select id="hink">${opts(
-    INK.map((p, i) => [i, p.n]),
-    v.ink,
-  )}</select></div>
-<div><span class="lb">题号</span><div class="seg"><button data-a="num" data-v="orig" aria-pressed="${d.num === "orig"}">按原卷</button><button data-a="num" data-v="seq" aria-pressed="${d.num === "seq"}">从 1 开始</button></div></div>
+  const v = d.kind ? null : cfg(d);
+  el.innerHTML = `${d.kind === "cover" ? coverPanel(d) : d.kind === "inner" ? innPanel(d) : handPanel(d, v)}
 <div><h2>加东西</h2><div class="seg"><button data-a="addt">文字</button><button data-a="addr">色块</button><button data-a="pic">图片</button>${STICK.map((s, i) => `<button data-a="adds" data-v="${i}">${s[0]}</button>`).join("")}</div></div>
 <div><h2>检查</h2><ul class="chk" id="chk"></ul></div>
-<div class="row">${U.ticket ? '<button class="go" data-a="put">放进这篇的次图</button>' : ""}<button class="${U.ticket ? "" : "go"}" data-a="save">存好</button><button data-a="png">下载这张</button><button data-a="zip">下载全套</button><p class="mut">放进选题单和下载时会自动存一份，这些题就算用过了。</p></div>`;
+<div class="row">${U.ticket ? `<button class="go" data-a="put">${d.kind === "cover" ? "用作这篇的封面" : "放进这篇的次图"}</button>` : ""}<button class="${U.ticket ? "" : "go"}" data-a="save">存好</button>${d.kind === "cover" ? '<button data-a="png">下载图片</button><button data-a="tpl">存成模板</button>' : '<button data-a="png">下载这张</button><button data-a="zip">下载全套</button>'}<p class="mut">放进选题单和下载时会自动存一份${d.kind ? "" : "，这些题就算用过了"}。</p></div>`;
   checks();
   strip();
 }
@@ -694,19 +917,19 @@ async function strip() {
   if (!U.doc) return;
   const g = ++sg,
     d = J(U.doc),
-    u = pagesOf(d).used[0] || [];
+    u = d.kind ? [] : pagesOf(d).used[0] || [];
   for (const b of document.querySelectorAll(".strip [data-a=style]")) {
     const i = +b.dataset.v,
-      x = { ...d, style: i, font: fontFor(i), ans: "", ink: null, pages: 1, mode: "auto", fix: [u], order: [], num: "orig" };
+      x = d.kind ? { ...d, style: i } : { ...d, style: i, font: fontFor(i), ans: "", ink: null, pages: 1, mode: "auto", fix: [u], order: [], num: "orig" };
     await docFonts(x);
     await tick();
     if (g !== sg || !b.isConnected) return;
-    b.firstChild.innerHTML = `<div class="pg">${layout(x).pages[0] || ""}</div>`;
+    b.firstChild.innerHTML = `<div class="pg">${pagesOf(x).pages[0] || ""}</div>`;
     scale();
   }
 }
 const unseen = (d) =>
-  d.marks
+  !d.kind && d.marks
     ? pagesOf(d)
         .used.flat()
         .filter((s) => d.notes[s] && !d.seen.includes(s))
@@ -716,10 +939,53 @@ const allSeen = () => {
   if (n) toast(`有 ${n} 道题的批注还没人看过。对一遍，再点右边的“批注我看过了”。`);
   return !n;
 };
-const dups = (d) => pagesOf(d).used.flat().filter(usedBy);
+const dups = (d) => (d.kind ? [] : pagesOf(d).used.flat().filter(usedBy));
+const liChecks = (w, ok) => w.map((t) => `<li class="w">${esc(t)}</li>`).join("") + ok.map((t) => `<li>${esc(t)}</li>`).join("");
+/** 图上的字里有没有写着正在做的考试 */
+const examIn = (t) => !U.exam.trim() || t.replace(/\s/g, "").includes(U.exam.trim());
+function coverChecks(d) {
+  const t = d.els.map((e) => e.text || "").join(" "),
+    w = words(t),
+    ok = w.length ? [] : ["没有谐音字和夸大的说法"],
+    big = d.els.filter((e) => /^big/.test(e.role || "")),
+    u = styleBy(d.tpl, "首图");
+  if (big.some((e) => e.fs < 80)) w.push("大字太小，手机上看不清，少写几个字");
+  else ok.push("手机上看得清");
+  if (!examIn(plainT(t))) w.push(`图上没有“${U.exam.trim()}”，看看是不是上一个考试的`);
+  if (/考试名称/.test(t)) w.push("“考试名称”还没换成真的考试名");
+  if (u) w.push(`${u}今天也用了“${COV[d.tpl].n}”，换一款更稳`);
+  else ok.push("同事今天没用过这一款");
+  return liChecks(w, ok);
+}
+function innChecks(d) {
+  const r = pagesOf(d),
+    t = ser4([d.m, d.bs, d.ov]),
+    w = words(t),
+    ok = w.length ? [] : ["没有谐音字和夸大的说法"],
+    n = d.m.title.match(/(\d+)\s*[篇条道]/),
+    c = d.bs.filter((b) => b.type === "li" || b.type === "pt").length,
+    u = styleBy(d.style, d.type);
+  if (d.sample) w.push("图上还是示例内容，换成你的再发");
+  w.push(...r.warn);
+  if (!r.warn.length) ok.push("没有字被切掉");
+  if (!d.m.title.trim()) w.push("没有写标题");
+  if (r.pages.length > 17) w.push(`有 ${r.pages.length} 张，小红书一篇最多 18 张图，要删短一点`);
+  if (n && c && +n[1] !== c) w.push(`标题写了 ${n[0]}，图里有 ${c} 条`);
+  else if (n && c) ok.push(`标题写的 ${n[0]} 对得上`);
+  if (!examIn(d.m.title)) w.push(`标题里没有“${U.exam.trim()}”，看看是不是上一个考试的`);
+  if (/考试名称/.test(d.m.title)) w.push("“考试名称”还没换成真的考试名");
+  if (u) w.push(`${u}今天也用了“${S[d.style].name}”，换一种更稳`);
+  else ok.push("同事今天没用过这种样式");
+  if (d.type === "考情") w.push("日期和题量对着公告再核一遍");
+  return liChecks(w, ok);
+}
 function checks() {
   const el = $("#right #chk");
   if (!el || !U.doc) return;
+  if (U.doc.kind) {
+    el.innerHTML = (U.doc.kind === "cover" ? coverChecks : innChecks)(U.doc);
+    return;
+  }
   const d = U.doc,
     r = pagesOf(d),
     on = r.used.flat(),
@@ -838,7 +1104,17 @@ async function aiRun(again) {
 async function saveDoc() {
   await shown();
   const d = U.doc,
-    r = await api("/api/yati/docs", { id: U.docId, paper_id: d.paper, exam: U.exam, style: d.style, srcs: pagesOf(d).used.flat(), known: dups(d), doc: packed(d) });
+    r = await api("/api/yati/docs", {
+      id: U.docId,
+      kind: d.kind || "hand",
+      type: typeOf(d),
+      paper_id: d.paper || "",
+      exam: U.exam,
+      style: styleOf(d),
+      srcs: d.kind ? [] : pagesOf(d).used.flat(),
+      known: dups(d),
+      doc: d.kind ? d : packed(d),
+    });
   if (r.clash) {
     U.used = r.used;
     checks();
@@ -858,9 +1134,12 @@ async function saveDoc() {
 }
 const ready = async () => {
   commit();
+  // 示例是编的，一个字没改就不能当成品
+  const eg = U.doc.sample ? "图上还是示例内容，先换成你的。" : /考试名称/.test(ser4([U.doc.m, U.doc.els])) ? "图上的“考试名称”还没换成真的考试名，先改一下。" : "";
+  if (eg) return toast(eg);
   return allSeen() && (await saveDoc());
 };
-const nameOf = (i) => `${U.exam}-押题${i + 1}.png`.replace(/[\\/:*?"<>|]/g, "");
+const nameOf = (i) => `${U.exam.trim() || "图"}-${typeOf(U.doc)}${U.doc.kind === "cover" ? "" : i + 1}.png`.replace(/[\\/:*?"<>|]/g, "");
 /** 要导出的每一张，先一次排好，导出途中切走也不受影响 */
 const sheets = async () => {
   await docFonts(U.doc);
@@ -901,11 +1180,26 @@ async function savePng(all) {
   }
   const files = [];
   for (let i = 0; i < n; i++) files.push({ name: nameOf(i), data: new Uint8Array(await (await toPng(ps[i])).arrayBuffer()) });
-  download(zip(files), `${U.exam}-押题.zip`.replace(/[\\/:*?"<>|]/g, ""));
+  download(zip(files), `${U.exam.trim() || "图"}-${typeOf(U.doc)}.zip`.replace(/[\\/:*?"<>|]/g, ""));
   toast(`${n} 张下载好了，也存了一份。`);
+}
+const ROLE = { 押题: "押题", 考情: "题型题量", 范文: "目录", 笔记: "重点页", 经验: "其他" };
+/** 用作选题单的封面 */
+async function putCover() {
+  if (!(await ready())) return;
+  const t = U.ticket,
+    f = new FormData();
+  toast("正在放进选题单", true);
+  f.append("kind", "cover");
+  f.append("file", new File([await toPng((await sheets())[0])], nameOf(0), { type: "image/png" }));
+  await api(`/api/tickets/${t.id}/files`, f);
+  U.doc = U.docId = null;
+  keepNow();
+  window.top.location.href = `/tickets/${t.id}#cover`;
 }
 /** 放进选题单：再放一次会换掉上次放的那几张，不会越放越多 */
 async function putTicket() {
+  if (U.doc.kind === "cover") return putCover();
   if (!(await ready())) return;
   const t = U.ticket,
     url = `/api/tickets/${t.id}/files`,
@@ -925,7 +1219,7 @@ async function putTicket() {
     const id = old[i] || item.images.at(-1).id;
     ids.push(id);
     U.doc.put = { ticket: t.id, ids: [...ids, ...old.slice(i + 1)] };
-    if (!old[i]) await api(url, { image_id: id, role: "押题" }, "PATCH");
+    if (!old[i]) await api(url, { image_id: id, role: ROLE[typeOf(U.doc)] }, "PATCH");
   }
   for (const id of old.slice(n)) await api(`${url}?image=${id}`, null, "DELETE");
   U.doc.put.ids = ids;
@@ -950,7 +1244,7 @@ function shellDone() {
   )
     .map(
       ([e, l]) =>
-        `<section class="set"><h2>${esc(e)}</h2><div class="items">${l.map(([d, i]) => `<div><div class="ths" data-doc="${i}"><div class="th"></div><div class="th"></div></div><p style="margin-top:8px"><b>${VS[d.doc.style]?.n || "押题"}</b><br><span class="mut">${esc(d.who)}，${esc(d.at.slice(5, 16))}</span></p><div class="row" style="margin-top:6px"><button data-a="reopen" data-v="${i}">${d.mine ? "继续改" : "复制一份改"}</button>${d.can_delete ? `<button data-a="deldoc" data-v="${i}" class="txt">删除</button>` : ""}</div></div>`).join("")}</div></section>`,
+        `<section class="set"><h2>${esc(e)}</h2><div class="items">${l.map(([d, i]) => `<div><div class="ths" data-doc="${i}"><div class="th"></div>${d.doc.kind === "cover" ? "" : '<div class="th"></div>'}</div><p style="margin-top:8px"><b>${typeOf(d.doc)}，${styleName(d.doc)}</b><br><span class="mut">${esc(d.who)}，${esc(d.at.slice(5, 16))}</span></p><div class="row" style="margin-top:6px"><button data-a="reopen" data-v="${i}">${d.mine ? "继续改" : "复制一份改"}</button>${d.can_delete ? `<button data-a="deldoc" data-v="${i}" class="txt">删除</button>` : ""}</div></div>`).join("")}</div></section>`,
     )
     .join("")}${U.more ? '<button data-a="more" style="margin-top:22px">看更早的</button>' : ""}</section></div>`;
   // 滚到了再画，不一次全排
@@ -992,19 +1286,78 @@ const lay = (k) => {
     [l[i], l[j]] = [l[j], l[i]];
   });
 };
+/* 其他次图：条目重新编号；挪动或加了一段以后，翻到它所在的那一张 */
+const renum = (d) => {
+    let n = 0;
+    d.bs.forEach((b) => {
+      if (b.type === "li" || b.type === "pt") b.n = ++n;
+    });
+  },
+  follow = (i) => {
+    U.blk = i;
+    const p = pagesOf(U.doc).pages.findIndex((h) => h.includes(`data-b="${i}"`));
+    if (p >= 0) U.page = p;
+    stage();
+    checks();
+  },
+  move = (k) => {
+    commit();
+    const i = U.blk,
+      j = i + k;
+    if (!blkOk() || j < 0 || j >= U.doc.bs.length) return;
+    change((d) => {
+      [d.bs[i], d.bs[j]] = [d.bs[j], d.bs[i]];
+      renum(d);
+    }, true);
+    follow(j);
+  };
 const later = (f) => {
   clearTimeout(later.t);
   later.t = setTimeout(f, 350);
 };
 const A = {
   async view(v) {
-    // 正在改图时点“做图”，就是回去挑版式
-    if (v === "make" && U.view === "make" && U.doc) return A.back();
     if (U.doc) commit();
+    // 正在改首图时点“首图”，就是回去挑版式
+    if (U.doc && U.view === v && v !== "done") return A.back();
     if (v === "done") await loadDone();
+    else if (U.doc && sideOf(U.doc) !== v) aside();
     U.view = v;
     U.sel = U.blk = null;
     shell();
+  },
+  type(v) {
+    U.type = v;
+    shell();
+  },
+  pal(v) {
+    Object.assign(U.cov, { pal: +v, mix: false });
+    shell();
+  },
+  mix() {
+    U.cov.mix = true;
+    U.cov.off++;
+    shell();
+  },
+  say(v) {
+    sayCover(+v);
+    shell();
+  },
+  th(v) {
+    innOf(U.type).th = +v;
+    shell();
+  },
+  async mine(v) {
+    const d = refill(U.tpls[v].doc, U.cov);
+    await docFonts(d);
+    openDoc(d);
+  },
+  async deltpl(v) {
+    const x = U.tpls[v];
+    if (!confirm("删掉这个模板？用它做好的图不受影响。")) return;
+    await api(`/api/yati/docs/${x.id}`, null, "DELETE");
+    U.tpls = U.tpls.filter((t) => t !== x);
+    grid();
   },
   file() {
     $("#file").click();
@@ -1038,9 +1391,11 @@ const A = {
     await refreshUsed();
     redraw();
   },
-  async open(v) {
-    const d = mkDoc(+v);
+  async open(v, b) {
+    const side = U.view,
+      d = side === "cover" ? mkCover(+v, +b.dataset.p, U.cov) : U.type === "押题" ? mkDoc(+v) : innDoc(+v);
     await docFonts(d);
+    if (U.view !== side || U.doc) return;
     openDoc(d);
     refreshUsed().then(checks);
   },
@@ -1048,22 +1403,37 @@ const A = {
     if (!U.doc) return;
     commit();
     const d = U.doc;
-    if (U.dirty || U.docId) U.last = { doc: d, id: U.docId };
-    if (history.state?.edit) history.replaceState(null, "");
-    if (d.paper === U.paper?.id && U.cur) {
+    // 在图上改过的文案带回左边，换一版时接着用
+    if (d.kind === "cover") {
+      const one = d.els.find((e) => e.role === "big"),
+        t = one
+          ? one.text
+          : d.els
+              .filter((e) => /^big\d/.test(e.role || ""))
+              .map((e) => e.text)
+              .join("\n"),
+        x = d.els.find((e) => e.role === "small");
+      if (U.dirty && t.trim() && plainT(t) !== plainT(U.cov.big)) Object.assign(U.cov, { big: plainT(t), key: t.match(/\*\*(.+?)\*\*/)?.[1] || "", say: null });
+      if (U.dirty && x) U.cov.small = x.text.trim();
+    } else if (d.kind === "inner") {
+      const o = innOf(d.type);
+      if (U.dirty && !d.sample) Object.assign(o, { bs: J(d.bs), text: toText(d.bs), sample: false });
+      if (d.m.title !== o.title) Object.assign(o, { title: d.m.title, auto: false });
+      Object.assign(o, { sub: d.m.sub, th: d.th });
+    } else if (d.paper === U.paper?.id && U.cur) {
       for (const k in U.cur) if (k !== "qs" && k !== "notes") U.cur[k] = J(d[k]);
       Object.assign(U.cur.qs, J(d.qs));
       Object.assign(U.cur.notes, J(d.notes));
       Object.assign(U.h, { title: d.title, marks: d.marks, pages: d.pages });
     }
-    U.doc = null;
-    U.sel = U.blk = null;
+    aside();
     shell();
   },
   async resume() {
-    const l = U.last;
+    const l = U.last[U.view];
     if (!l) return;
     await docFonts(l.doc);
+    if (U.doc) return;
     openDoc(l.doc, l.id, true);
   },
   retry() {
@@ -1251,12 +1621,74 @@ const A = {
   async style(v) {
     commit();
     U.blk = null;
+    if (U.doc.kind) return change((d) => (d.style = +v));
     const d = U.doc,
       to = { style: +v, font: fontFor(+v), ans: "", ink: null };
     await docFonts({ ...d, ...to });
     if (U.doc !== d) return;
     change(() => Object.assign(d, to));
   },
+  dth(v) {
+    commit();
+    change((d) => (d.th = +v));
+  },
+  dz(v) {
+    commit();
+    change((d) => (d.dz = +v));
+  },
+  up() {
+    move(-1);
+  },
+  down() {
+    move(1);
+  },
+  add() {
+    commit();
+    const i = U.blk;
+    if (!blkOk()) return;
+    change((d) => {
+      d.bs.splice(i + 1, 0, { type: "p", t: "点这里写字" });
+      renum(d);
+    }, true);
+    follow(i + 1);
+    // 光标直接放进去，整句选中，打字就换掉
+    if (focusF(`b.${i + 1}.t`)) getSelection().selectAllChildren(document.activeElement);
+  },
+  delb() {
+    commit();
+    if (!blkOk()) return;
+    if (U.doc.bs.length < 2) return toast("至少留一段。");
+    const i = U.blk;
+    U.blk = null;
+    change((d) => {
+      d.bs.splice(i, 1);
+      renum(d);
+    }, true);
+  },
+  /** 换配色：照当时的文案重排一遍，把同一个东西的颜色换过去，位置和改过的字不动 */
+  repal(v) {
+    commit();
+    change((d) => {
+      const n = mkCover(d.tpl, +v, d.src);
+      for (const e of d.els) {
+        const m = n.els.find((x) => x.id === e.id && x.k === e.k);
+        if (m) for (const k of ["color", "bg", "hc", "bd"]) if (k in m) e[k] = m[k];
+      }
+      d.bg = n.bg;
+      d.pal = +v;
+    });
+  },
+  bgpic() {
+    $("#bgpic").click();
+  },
+  nobg() {
+    change((d) => delete d.bgi);
+  },
+  tpl: once(async () => {
+    await api("/api/yati/docs", { kind: "tpl", type: "首图", exam: U.exam, style: U.doc.tpl, doc: U.doc });
+    U.tpls = (await api("/api/yati/papers")).tpls;
+    toast("存成模板了。挑首图时排在最前面，全组都能用。");
+  }),
   none() {
     commit();
     U.sel = null;
@@ -1322,6 +1754,7 @@ const A = {
     if (!cur()) return;
     const e = J(cur());
     delete e.id;
+    delete e.role;
     put({ ...e, x: e.x + 40, y: e.y + 40 });
   },
   rm() {
@@ -1352,15 +1785,18 @@ const A = {
   save: once(async () => {
     if (!(await ready())) return;
     await loadDone();
+    const { kind } = U.doc,
+      next = kind === "cover" && !U.done.some((x) => x.mine && x.exam === U.exam && x.doc.kind !== "cover");
     U.doc = null;
     U.docId = null;
     if (history.state?.edit) history.replaceState(null, "");
-    U.view = "done";
+    U.view = next ? "inner" : "done";
     U.sel = U.blk = null;
+    U.today = (await api("/api/yati/papers")).today;
     await refreshUsed();
-    if (U.paper && U.cur) drawQs();
+    if (!kind && U.paper && U.cur) drawQs();
     shell();
-    toast("存好了，全组都能看到。");
+    toast(next ? "首图存好了，接着做次图。" : "存好了，全组都能看到。");
   }),
   png: once(() => savePng(false)),
   zip: once(() => savePng(true)),
@@ -1368,7 +1804,10 @@ const A = {
   async reopen(v) {
     const x = U.done[v],
       d = J(x.doc);
-    if (U.paper?.id !== x.paper_id) {
+    if (U.doc) aside();
+    if (d.kind) {
+      /* 首图和其他次图不用试卷 */
+    } else if (U.paper?.id !== x.paper_id) {
       const p = await api(`/api/yati/papers/${x.paper_id}`).catch(() => null);
       if (p) setPaper(p.paper);
     } else await refreshUsed();
@@ -1382,7 +1821,7 @@ const A = {
     if (!confirm("删掉这套图？用过的题会放出来，别人可以再抽到。")) return;
     await api(`/api/yati/docs/${x.id}`, null, "DELETE");
     if (U.docId === x.id) U.docId = null;
-    if (U.last?.id === x.id) U.last.id = null;
+    for (const l of Object.values(U.last)) if (l.id === x.id) l.id = null;
     U.done.splice(v, 1);
     await refreshUsed();
     shellDone();
@@ -1398,7 +1837,7 @@ document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-a]");
   if (!b || b.disabled || busy) return;
   // 图上的浮动按钮：对应的题已经不在了，就只收起按钮
-  if (b.closest("#tool") && !U.doc?.qs[U.blk]) return frame();
+  if (b.closest("#tool") && !blkOk()) return frame();
   try {
     await A[b.dataset.a]?.(b.dataset.v, b);
   } catch (x) {
@@ -1438,8 +1877,46 @@ document.addEventListener("input", (e) => {
   const t = e.target,
     v = t.value,
     c = cur;
+  if (t.dataset.c === "docbg") {
+    first(t);
+    U.doc.bg = v;
+    delete U.doc.bgi;
+    stage();
+    return;
+  }
   if ((t.id === "etext" || t.id === "efs" || t.id === "erot" || t.dataset.c) && !c()) return;
-  if (t.id === "htitle") {
+  if (t.id === "exam") {
+    const was = (t.was ??= examWas());
+    U.exam = v;
+    renameExam(was);
+    later(() => {
+      if (U.doc) return checks();
+      for (const k of ["big", "key", "small"]) if ($("#" + k)) $("#" + k).value = U.cov[k];
+      for (const b of document.querySelectorAll(".left [data-a=say]")) b.textContent = SAY[+b.dataset.v](examOr()).big.replace(/\n/g, " ");
+      if ($("#title")) $("#title").value = innOf(U.type).title;
+      if ($("#sub")) $("#sub").value = innOf(U.type).sub;
+      grid();
+    });
+  } else if (["big", "key", "small"].includes(t.id)) {
+    U.cov[t.id] = v;
+    U.cov.say = null;
+    later(() => {
+      if ($("#lchk")) $("#lchk").innerHTML = chkHtml(words(U.cov.big + U.cov.small));
+      grid();
+    });
+  } else if (t.id === "title" || t.id === "sub") {
+    const o = innOf(U.type);
+    o[t.id] = v;
+    if (t.id === "title") o.auto = false;
+    later(grid);
+  } else if (t.id === "text") {
+    const type = U.type;
+    $("#smp")?.remove();
+    later(() => {
+      setText(type, v);
+      grid();
+    });
+  } else if (t.id === "htitle") {
     U.h.title = U.cur.title = v;
     later(grid);
   } else if (t.id === "etext") {
@@ -1514,6 +1991,7 @@ document.addEventListener("change", async (e) => {
     const f = t.files[0];
     t.value = "";
     if (t.id === "file") readFile(f);
+    else if (t.id === "bgpic") picture(f, (src) => change((d) => d.kind === "cover" && (d.bgi = src)));
     else picture(f, (src, r) => put({ k: "i", src, x: 240, y: 480, w: 600, h: Math.round(600 / r), rad: 12 }));
   } else if (t.dataset.on) {
     delete t.dataset.on;
@@ -1542,7 +2020,7 @@ const edit = (id, ev) => {
 };
 document.addEventListener("pointerdown", (e) => {
   const desk = $("#desk");
-  if (!desk || !desk.contains(e.target) || e.target.closest("#tool")) return;
+  if (!U.doc || !desk || !desk.contains(e.target) || e.target.closest("#tool")) return;
   const h = e.target.closest("[data-h]"),
     n = e.target.closest("[data-e]"),
     f = e.target.closest("[data-f]");
@@ -1554,7 +2032,7 @@ document.addEventListener("pointerdown", (e) => {
       frame();
       right();
     }
-    const q = !f && e.target.closest("#stage .q");
+    const q = !f && U.doc.kind !== "cover" && e.target.closest(U.doc.kind === "inner" ? "#stage [data-b]" : "#stage .q");
     if (q) {
       commit();
       U.blk = +q.dataset.b;
@@ -1581,8 +2059,15 @@ document.addEventListener("pointerdown", (e) => {
     right();
   }
   e.preventDefault();
-  const c = cur(),
-    o = J(c),
+  const c = cur();
+  if (!c) {
+    // 按下的那一刻它刚好没了（比如字被清空）
+    U.sel = null;
+    frame();
+    right();
+    return;
+  }
+  const o = J(c),
     before = ser4(U.doc),
     x0 = e.clientX,
     y0 = e.clientY;
@@ -1638,6 +2123,7 @@ document.addEventListener("pointerdown", (e) => {
   addEventListener("pointercancel", up);
 });
 document.addEventListener("focusin", (e) => {
+  if (e.target.id === "exam") e.target.was = null;
   const f = e.target.dataset?.f;
   if (!f || !$("#stage")?.contains(e.target)) return;
   if (U.sel) {
@@ -1753,8 +2239,9 @@ addEventListener("resize", () => {
 });
 addEventListener("popstate", () => {
   if (busy) return;
-  if (!history.state?.edit && U.doc) A.view("make");
-  else if (history.state?.edit && !U.doc && U.last) A.resume();
+  if (!history.state?.edit && U.doc && U.view !== "done") A.back();
+  else if (!history.state?.edit && U.doc) A.view(sideOf(U.doc));
+  else if (history.state?.edit && !U.doc && U.last[U.view]) A.resume();
 });
 /* 万一还有没想到的错误，说一声，不留白屏 */
 addEventListener("unhandledrejection", (e) => {
@@ -1781,7 +2268,20 @@ const keepNow = () => {
   try {
     localStorage.setItem(
       draftKey(),
-      ser4({ paper: U.paper?.id, h: U.h, cur: U.cur && { ...U.cur, qs: 0, notes: 0 }, doc: U.doc, docId: U.docId, dirty: U.dirty, last: U.last, exam: U.exam }),
+      ser4({
+        view: U.view,
+        type: U.type,
+        cov: U.cov,
+        inn: U.inn,
+        paper: U.paper?.id,
+        h: U.h,
+        cur: U.cur && { ...U.cur, qs: 0, notes: 0 },
+        doc: U.doc,
+        docId: U.docId,
+        dirty: U.dirty,
+        last: U.last,
+        exam: U.exam,
+      }),
     );
   } catch {
     /* 贴了大图放不下，就不留草稿 */
@@ -1789,31 +2289,57 @@ const keepNow = () => {
 };
 const keep = () => {
   clearTimeout(keep.t);
-  keep.t = setTimeout(keepNow, 300);
+  keep.t = setTimeout(() => {
+    keep.t = 0;
+    keepNow();
+  }, 300);
 };
+// 刚改完就关页面或刷新，也要留住
+addEventListener("pagehide", () => {
+  if (keep.t) keepNow();
+});
 async function start() {
-  const tid = new URLSearchParams(location.search).get("ticket");
+  const at = new URLSearchParams(location.search),
+    tid = at.get("ticket");
   const [r, fams, t] = await Promise.all([api("/api/yati/papers"), families(), tid ? api(`/api/tickets/${encodeURIComponent(tid)}`).catch(() => null) : null]);
-  Object.assign(U, { me: r.me, papers: r.papers, today: r.today, fams, ticket: t?.item && t.item.status === "making" ? { id: t.item.id, exam_name: t.item.exam_name } : null });
-  const raw = localStorage.getItem(draftKey());
+  const { me, papers, today, tpls } = r,
+    item = t?.item?.status === "making" ? t.item : null;
+  Object.assign(U, {
+    me,
+    papers,
+    today,
+    tpls,
+    fams,
+    ticket: item && { id: item.id, exam_name: item.exam_name, say: item.cover_spec?.main || "", small: item.cover_spec?.sub || "" },
+  });
+  const raw = localStorage.getItem(draftKey()),
+    to = at.get("view");
   try {
-    await boot(JSON.parse(raw) || {});
+    await boot(JSON.parse(raw) || {}, to);
   } catch (e) {
     // 草稿打不开也不能挡住整个页面。留一份底，方便以后找回
     if (!raw) throw e;
     console.error(e);
     localStorage.setItem(draftKey() + ":bad", raw);
-    U.doc = U.docId = U.last = null;
-    await boot({});
+    U.doc = U.docId = null;
+    await boot({}, to);
     toast("上次做到一半的内容打不开了，请重新挑一版。存过的都在“做好的图”里。");
   }
 }
-/** old 是上次留下的草稿 */
-async function boot(old) {
-  const fit = U.ticket && U.papers.find((p) => p.exam && (U.ticket.exam_name.includes(p.exam) || p.exam.includes(U.ticket.exam_name))),
-    want = (old.doc && old.paper) || fit?.id || old.paper || U.papers[0]?.id;
+/** old 是上次留下的草稿；to 是从选题单点进来时要去的那一页 */
+async function boot(old, to) {
+  const { ticket } = U,
+    fit = ticket && U.papers.find((p) => p.exam && (ticket.exam_name.includes(p.exam) || p.exam.includes(ticket.exam_name))),
+    want = (old.doc?.paper && old.paper) || fit?.id || old.paper || U.papers[0]?.id;
+  U.exam = ticket?.exam_name || old.exam || "";
+  U.inn = {};
+  for (const k of TYPES) if (Array.isArray(old.inn?.[k]?.bs)) U.inn[k] = old.inn[k];
+  U.cov = { big: "", key: "", small: "考前最后看一遍", pal: 0, mix: true, off: 0, say: 0 };
+  if (old.cov) Object.assign(U.cov, old.cov);
+  else if (ticket?.say) Object.assign(U.cov, { big: ticket.say, small: ticket.small, say: null });
+  U.type = TYPES.includes(old.type) ? old.type : "押题";
   if (U.papers.some((p) => p.id === want)) {
-    setPaper((await api(`/api/yati/papers/${want}`)).paper);
+    setPaper((await api(`/api/yati/papers/${want}`)).paper, true);
     if (old.paper === want && old.h && old.cur) {
       const { qs, notes } = U.cur;
       U.h = { ...U.h, ...old.h };
@@ -1821,12 +2347,21 @@ async function boot(old) {
       if (U.h.mode === "auto" && !old.doc && U.cur.order.some(usedBy)) drawQs();
     }
   }
+  if (old.exam && !ticket) U.exam = old.exam;
+  syncExam();
   await shown();
-  U.last = old.last?.doc ? old.last : null;
-  if (!old.doc) return shell();
-  U.exam = U.ticket?.exam_name || old.exam || U.exam;
+  // 以前的草稿只有押题一种，last 直接就是那一套
+  U.last = {};
+  for (const l of old.last?.doc ? [old.last] : Object.values(old.last || {})) if (l?.doc) U.last[sideOf(l.doc)] = l;
+  const side = old.doc ? sideOf(old.doc) : null;
+  U.view = ["cover", "inner"].includes(to) ? to : ["cover", "inner"].includes(old.view) ? old.view : side || "cover";
+  if (side && side !== U.view) {
+    U.last[side] = { doc: old.doc, id: old.docId };
+    return shell();
+  }
+  if (!side) return shell();
   await docFonts(old.doc);
-  if (!pagesOf(old.doc).pages.length) throw Error("草稿里没有题目");
+  if (!pagesOf(old.doc).pages.length) throw Error("草稿里没有内容");
   openDoc(old.doc, old.docId, old.dirty);
 }
 start().catch((e) => {

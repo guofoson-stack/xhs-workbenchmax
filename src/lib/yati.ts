@@ -5,7 +5,7 @@ import { all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { yatiNoteSystem } from "@/lib/prompts";
 import { HttpError, type User } from "@/lib/session";
 
-/** 押题图：试卷、批注、做好的图 */
+/** 做图：押题用的试卷和批注，做好的首图和次图 */
 
 export interface Question {
   src: number; // 在整份卷子里的顺序，从 1 开始
@@ -103,8 +103,8 @@ export function usedOf(paperId: string) {
 
 /** 今天每一版都有谁用过，提醒别人换一版 */
 export const stylesToday = () =>
-  all<{ style: number; doc: string; uid: string | null; who: string | null }>(
-    "select d.style, d.id as doc, d.created_by as uid, u.name as who from yati_docs d left join users u on u.id = d.created_by where date(d.updated_at) = date('now','localtime')",
+  all<{ kind: string; type: string; style: number; doc: string; uid: string | null; who: string | null }>(
+    "select d.kind, d.type, d.style, d.id as doc, d.created_by as uid, u.name as who from yati_docs d left join users u on u.id = d.created_by where d.kind <> 'tpl' and date(d.updated_at) = date('now','localtime')",
   );
 
 /* ================= 做好的图 ================= */
@@ -121,23 +121,43 @@ interface DocDb {
 const DOC_SQL = "select d.id, d.paper_id, d.exam, d.doc, d.created_by, u.name as who, d.updated_at as at from yati_docs d left join users u on u.id = d.created_by";
 export const PAGE = 24;
 
+const toDoc = (d: DocDb, me: User) => ({
+  id: d.id,
+  paper_id: d.paper_id,
+  exam: d.exam,
+  who: d.who ?? "以前的同事",
+  mine: d.created_by === me.id,
+  at: d.at,
+  can_delete: mayRemove(d, me),
+  doc: parseJsonCol(d.doc, {}),
+});
+
+/** 存成模板的首图，全组都能用 */
+export const listTemplates = (me: User) => all<DocDb>(`${DOC_SQL} where d.kind = 'tpl' order by d.updated_at desc limit 40`).map((d) => toDoc(d, me));
+
 export function listDocs(me: User, skip: number) {
-  const rows = all<DocDb>(`${DOC_SQL} order by d.updated_at desc, d.id limit ? offset ?`, PAGE + 1, skip);
+  const rows = all<DocDb>(`${DOC_SQL} where d.kind <> 'tpl' order by d.updated_at desc, d.id limit ? offset ?`, PAGE + 1, skip);
   return {
     more: rows.length > PAGE,
-    docs: rows.slice(0, PAGE).map((d) => ({ id: d.id, paper_id: d.paper_id, exam: d.exam, who: d.who ?? "以前的同事", mine: d.created_by === me.id, at: d.at, can_delete: mayRemove(d, me), doc: parseJsonCol(d.doc, {}) })),
+    docs: rows.slice(0, PAGE).map((d) => toDoc(d, me)),
   };
 }
 
+const KINDS = ["hand", "cover", "inner", "tpl"];
+const TYPES = ["首图", "押题", "考情", "范文", "笔记", "经验"];
+
 export function saveDoc(b: Record<string, unknown>, me: User) {
+  const kind = KINDS.includes(String(b.kind)) ? String(b.kind) : "hand";
+  const type = TYPES.includes(String(b.type)) ? String(b.type) : "押题";
   const paperId = text(b.paper_id, 60);
   const srcs = Array.isArray(b.srcs) ? [...new Set(b.srcs.map(Number))].filter((n) => Number.isInteger(n) && n > 0) : [];
   const known = new Set(Array.isArray(b.known) ? b.known.map(Number) : []);
   const doc = JSON.stringify(b.doc ?? null);
   const style = Math.trunc(Number(b.style)) || 0;
-  if (!srcs.length || !b.doc || typeof b.doc !== "object") throw new HttpError(400, "图上还没有题目");
+  if (!b.doc || typeof b.doc !== "object") throw new HttpError(400, "图上还没有内容");
+  if (kind === "hand" && !srcs.length) throw new HttpError(400, "图上还没有题目");
   if (doc.length > 12_000_000) throw new HttpError(400, "图上贴的图片太大了，删掉几张再存");
-  const old = b.id ? get<{ id: string; created_by: string | null }>("select id, created_by from yati_docs where id = ?", String(b.id)) : undefined;
+  const old = b.id ? get<{ id: string; created_by: string | null }>("select id, created_by from yati_docs where id = ? and kind = ?", String(b.id), kind) : undefined;
   const mine = old?.created_by === me.id ? old : undefined; // 改别人的图，存成自己的一份
 
   return tx(() => {
@@ -151,7 +171,7 @@ export function saveDoc(b: Record<string, unknown>, me: User) {
       return { id: mine.id };
     }
     const id = newId();
-    run("insert into yati_docs (id, paper_id, exam, style, srcs, doc, created_by) values (?,?,?,?,?,?,?)", id, paperId, exam, style, JSON.stringify(srcs), doc, me.id);
+    run("insert into yati_docs (id, paper_id, exam, style, srcs, doc, kind, type, created_by) values (?,?,?,?,?,?,?,?,?)", id, paperId, exam, style, JSON.stringify(srcs), doc, kind, type, me.id);
     return { id };
   });
 }

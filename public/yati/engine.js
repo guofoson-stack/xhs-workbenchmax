@@ -3,7 +3,9 @@ export const W = 1080,
   H = 1440;
 export const SERIF = "'WB Serif'",
   SANS = "'WB Sans'",
-  KAI = "'WB Kai'";
+  KAI = "'WB Kai'",
+  KL = "'WB Kuaile'",
+  HY = "'WB Huangyou'";
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 /* 量文字用的看不见的盒子 */
 const box = document.createElement("div"),
@@ -11,12 +13,15 @@ const box = document.createElement("div"),
 clip.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden";
 clip.append(box);
 document.body.append(clip);
+/** 一段网页内容画出来有多大 */
+export const size = (html) => {
+  box.innerHTML = html;
+  const r = box.firstChild.getBoundingClientRect();
+  return { w: r.width, h: r.height };
+};
 /** 一行字放进 max 宽里能用的最大字号，不小于 min */
 export const fit = (t, css, max, s, min) => {
-  const w = (s) => {
-    box.innerHTML = `<div style="display:inline-block;white-space:nowrap;${css};font-size:${s}px">${esc(t)}</div>`;
-    return box.firstChild.getBoundingClientRect().width;
-  };
+  const w = (s) => size(`<div style="display:inline-block;white-space:nowrap;${css};font-size:${s}px">${esc(t)}</div>`).w;
   while (s > min && w(s) > max) s -= 1;
   return s;
 };
@@ -39,20 +44,22 @@ export const STICK = [
   ["五角星", "0 0 100 96", solid("m50 4 14 30 33 4-24 23 6 33-29-16-29 16 6-33L3 38l33-4z"), 150, 144],
   ["感叹号", "0 0 70 100", solid("M22 4h26l-6 58H28zM35 74a11 11 0 1 1 0 22 11 11 0 0 1 0-22z"), 110, 157],
 ];
+const SHAPES = [...STICK, ["引号", "0 0 96 70", solid("M0 70V38C0 14 14 2 40 0v18c-12 2-18 8-18 18h18v34zM56 70V38C56 14 70 2 96 0v18c-12 2-18 8-18 18h18v34z")]];
 export const elHtml = (e) => {
   const n = (k) => Number(e[k]) || 0,
     c = (k) => esc(e[k] || ""),
     at = (css) =>
-      `<div data-e="${c("id")}" style="position:absolute;left:${n("x")}px;top:${n("y")}px;width:${n("w")}px;${e.h ? `height:${n("h")}px;` : ""}transform:rotate(${n("rot")}deg);box-sizing:border-box;${css}">`;
+      `<div data-e="${c("id")}" style="position:absolute;left:${n("x")}px;top:${n("y")}px;width:${n("w")}px;${e.h ? `height:${n("h")}px;` : ""}transform:rotate(${n("rot")}deg);opacity:${n("op") || 1};box-sizing:border-box;${css}">`;
   if (e.k === "t")
     return (
       at(
         `font-family:${c("ff")};font-size:${n("fs")}px;font-weight:${n("fw")};line-height:${n("lh")};color:${c("color")};text-align:${c("al")};white-space:pre-wrap;overflow-wrap:anywhere;${e.bg ? `background:${c("bg")};` : ""}padding:${n("pad")}px;border-radius:${n("rad")}px;${e.st ? `-webkit-text-stroke:${Math.round(e.fs * 0.14)}px ${c("st")};paint-order:stroke fill;` : ""}${e.sh ? "text-shadow:0 6px 0 rgba(0,0,0,.22);" : ""}`,
       ) + `<span data-t="1">${rich(e.text, e.hl ? HL[e.hl](c("hc")) : "")}</span></div>`
     );
-  if (e.k === "r") return at(`background:${c("bg")};border-radius:${n("rad")}px`) + "</div>";
+  if (e.k === "r")
+    return at(`background:${c("bg")};border-radius:${n("rad")}px;${e.bd ? `border:7px solid ${c("bd")};` : ""}${e.sh ? "box-shadow:0 14px 34px rgba(0,0,0,.16);" : ""}`) + "</div>";
   if (e.k === "s") {
-    const s = STICK[e.s] || STICK[0];
+    const s = SHAPES[e.s] || SHAPES[0];
     return at(`color:${c("color")}`) + `<svg width="100%" height="100%" viewBox="${s[1]}" preserveAspectRatio="none" style="display:block;overflow:visible">${s[2]}</svg></div>`;
   }
   return (
@@ -88,7 +95,7 @@ const got = new Set();
 export async function fonts(text, fam) {
   const jobs = [];
   for (const f of fam)
-    for (const w of f.includes("Hand") ? [400] : [400, 700]) {
+    for (const w of /Hand|Kuaile|Huangyou/.test(f) ? [400] : [400, 700]) {
       const need = [...new Set(text + "0123456789（）、.一二三")].filter((c) => !got.has(f + w + c));
       if (!need.length) continue;
       jobs.push(

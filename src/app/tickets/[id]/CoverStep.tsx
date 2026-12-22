@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { coverUrl } from "@/components/VersionCard";
 import { fileUrl } from "@/lib/ticketTypes";
@@ -104,7 +105,7 @@ export default function CoverStep({ t, locked, busy, act, go }: StepProps) {
 
         <div className="grid items-start gap-4 md:grid-cols-2">
           <section className="card space-y-3">
-            <h2 className="text-base font-bold">第二步：去稿定做图</h2>
+            <h2 className="text-base font-bold">第二步：做图</h2>
             <div className="flex gap-3">
               {t.bench && (
                 <div className="w-28 shrink-0 overflow-hidden rounded-lg border border-line">
@@ -129,7 +130,12 @@ export default function CoverStep({ t, locked, busy, act, go }: StepProps) {
               </dl>
             </div>
             <div className="flex flex-wrap gap-2">
-              <button className="btn" disabled={!spec.main} onClick={() => copy(copyText, "ok")}>
+              {!off && (
+                <Link className="btn" href={`/yati?ticket=${t.id}&view=cover`}>
+                  在工作台里做
+                </Link>
+              )}
+              <button className="btn-ghost" disabled={!spec.main} onClick={() => copy(copyText, "ok")}>
                 {copied ? "已复制" : "复制文案"}
               </button>
               <a className="btn-ghost" href={t.design_url} target="_blank" rel="noreferrer">

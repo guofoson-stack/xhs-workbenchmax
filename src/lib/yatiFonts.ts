@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-/** 押题图要用的字体：印刷体直接用依赖包里切好的，手写体由 scripts/fonts.mjs 切。装不上的字体不列出来，页面会用别的代替 */
+/** 做图要用的字体：印刷体直接用依赖包里切好的，手写体由 scripts/fonts.mjs 切。装不上的字体不列出来，页面会用别的代替 */
 const ROOT = process.cwd();
 const MODULES = path.join(/*turbopackIgnore: true*/ ROOT, "node_modules");
 const CACHE = path.join(/*turbopackIgnore: true*/ MODULES, ".cache", "yati-fonts");
@@ -12,6 +12,8 @@ const PRINT = [
   { fam: "WB Sans", pkg: "@fontsource-variable/noto-sans-sc", css: "index.css", weight: "100 900" },
   { fam: "WB Kai", pkg: "@hanzi.pro/webfonts-lxgw-wenkai", css: "swap/400.css", weight: "400" },
   { fam: "WB Kai", pkg: "@hanzi.pro/webfonts-lxgw-wenkai", css: "swap/500.css", weight: "700" },
+  { fam: "WB Kuaile", pkg: "@fontsource/zcool-kuaile", css: "400.css", weight: "400" },
+  { fam: "WB Huangyou", pkg: "@fontsource/zcool-qingke-huangyou", css: "400.css", weight: "400" },
 ];
 
 const read = (...p: string[]) => fs.readFileSync(path.join(/*turbopackIgnore: true*/ ROOT, ...p), "utf8");
