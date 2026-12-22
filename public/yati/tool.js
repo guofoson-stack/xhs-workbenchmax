@@ -57,12 +57,13 @@ async function api(url, json, method) {
 
 /* ---------- 小工具 ---------- */
 let tt;
-const toast = (t) => {
+/** 底下的提示。stay 为 true 时一直留着，直到下一句来换掉 */
+const toast = (t, stay) => {
   const e = $("#toast");
   e.textContent = t;
   e.hidden = false;
   clearTimeout(tt);
-  tt = setTimeout(() => (e.hidden = true), 4200);
+  if (!stay) tt = setTimeout(() => (e.hidden = true), 4200);
 };
 const th = (html) => `<div class="th"><div class="pg">${html}</div></div>`;
 const scale = () => document.querySelectorAll(".th").forEach((t) => t.style.setProperty("--k", t.clientWidth / W));
@@ -101,18 +102,21 @@ const usedBy = (s) => {
   return u && (u.uid === U.me.id ? "你" : u.who);
 };
 const styleBy = (i) => U.today.find((t) => t.style === i && t.uid !== U.me.id)?.who;
+/** 返回 true 表示和刚才不一样了 */
 async function refreshUsed() {
-  if (!U.paper) return;
+  if (!U.paper) return false;
   const p = U.paper;
   try {
     const r = await api(`/api/yati/papers/${p.id}?used=1`);
-    if (U.paper === p) {
+    if (U.paper === p && ser4([U.used, U.today]) !== ser4([r.used, r.today])) {
       U.used = r.used;
       U.today = r.today;
+      return true;
     }
   } catch {
     /* 查不到就先用上次的，存的时候还会再核对 */
   }
+  return false;
 }
 function setPaper(p) {
   AI.run?.abort();
@@ -182,7 +186,7 @@ const docFonts = async (d) => {
 
 /* ---------- 上传试卷 ---------- */
 async function readFile(f) {
-  toast("正在读取文件");
+  toast("正在读取文件", true);
   try {
     let lines;
     const n = f.name;
@@ -232,7 +236,7 @@ const shell = () => {
 function paperBox() {
   const p = U.paper,
     one = U.papers.find((x) => x.id === p?.id);
-  return `<div><label for="paper">带答案的试卷</label>${U.papers.length ? `<select id="paper">${p ? "" : '<option value="">选一份传过的</option>'}${U.papers.map((x) => `<option value="${x.id}" ${x.id === p?.id ? "selected" : ""}>${esc(x.title)}${x.who ? `（${esc(x.who)}传的）` : ""}</option>`).join("")}</select>` : ""}<div class="row" style="margin-top:8px"><button data-a="file" ${p ? "" : 'class="go"'}>上传试卷 PDF 或 Word</button>${one?.can_delete ? '<button data-a="delpaper" class="txt">删掉这份</button>' : ""}<input type="file" id="file" accept=".pdf,.docx,.txt"></div>`;
+  return `<div><label for="paper">带答案的试卷</label>${U.papers.length ? `<select id="paper">${p ? "" : '<option value="">选一份传过的</option>'}${U.papers.map((x) => `<option value="${x.id}" ${x.id === p?.id ? "selected" : ""}>${esc(x.title)}${x.who ? `（${esc(x.who)}传的）` : ""}</option>`).join("")}</select>` : ""}<div class="row" style="margin-top:8px"><button data-a="file" ${p ? "" : 'class="go"'}>上传试卷 PDF 或 Word</button>${one?.can_delete ? '<button data-a="delpaper" class="txt">删掉这份</button>' : ""}</div>`;
 }
 function leftBox() {
   const p = U.paper;
@@ -623,7 +627,7 @@ function right() {
     v.ink,
   )}</select></div>
 <div><span class="lb">题号</span><div class="seg"><button data-a="num" data-v="orig" aria-pressed="${d.num === "orig"}">按原卷</button><button data-a="num" data-v="seq" aria-pressed="${d.num === "seq"}">从 1 开始</button></div></div>
-<div><h2>加东西</h2><div class="seg"><button data-a="addt">文字</button><button data-a="addr">色块</button><button data-a="pic">图片</button><input type="file" id="pic" accept="image/*">${STICK.map((s, i) => `<button data-a="adds" data-v="${i}">${s[0]}</button>`).join("")}</div></div>
+<div><h2>加东西</h2><div class="seg"><button data-a="addt">文字</button><button data-a="addr">色块</button><button data-a="pic">图片</button>${STICK.map((s, i) => `<button data-a="adds" data-v="${i}">${s[0]}</button>`).join("")}</div></div>
 <div><h2>检查</h2><ul class="chk" id="chk"></ul></div>
 <div class="row">${U.ticket ? '<button class="go" data-a="put">放进这篇的次图</button>' : ""}<button class="${U.ticket ? "" : "go"}" data-a="save">存好</button><button data-a="png">下载这张</button><button data-a="zip">下载全套</button><p class="mut">放进选题单和下载时会自动存一份，这些题就算用过了。</p></div>`;
   checks();
@@ -850,7 +854,7 @@ const once = (f) => async () => {
 };
 async function savePng(all) {
   if (!(await ready())) return;
-  toast("正在出图");
+  toast("正在出图", true);
   const n = pagesOf(U.doc).pages.length;
   if (!all) {
     download(await render(U.page), nameOf(U.page));
@@ -873,7 +877,7 @@ async function putTicket() {
   const old = was.filter((id) => item.images.some((x) => x.id === id)),
     ids = [];
   for (let i = 0; i < n; i++) {
-    toast(`正在放第 ${i + 1} 张，共 ${n} 张`);
+    toast(`正在放第 ${i + 1} 张，共 ${n} 张`, true);
     const f = new FormData();
     f.append("kind", "inner");
     if (old[i]) f.append("image_id", old[i]);
@@ -1656,12 +1660,17 @@ addEventListener("resize", () => {
   scale();
   place();
 });
-addEventListener("focus", () => {
-  if (U.me)
-    refreshUsed().then(() => {
-      refreshLeft();
-      if (U.doc && U.view !== "done") checks();
-    });
+/* 从别处回到这个页面时，看看同事又用了哪些题。点进来的那一下也会触发，
+   所以要等鼠标松开、点击生效以后再换左边的内容，不然按钮会在按下时被换掉，点了没反应 */
+let down = false;
+addEventListener("pointerdown", () => (down = true), true);
+for (const k of ["pointerup", "pointercancel"]) addEventListener(k, () => (down = false), true);
+addEventListener("focus", async () => {
+  if (!U.me || !(await refreshUsed())) return;
+  while (down) await new Promise((r) => setTimeout(r, 100));
+  await tick();
+  refreshLeft();
+  if (U.doc && U.view !== "done") checks();
 });
 
 /* ---------- 刷新后接着做：没存的草稿留在这台电脑的浏览器里，按账号分开 ---------- */
