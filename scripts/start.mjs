@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +27,37 @@ const fail = (s) => {
   process.exit(1);
 };
 
+function portBusy() {
+  return new Promise((done) => {
+    const c = net.connect({ port: PORT, host: "127.0.0.1" });
+    c.once("connect", () => (c.destroy(), done(true)));
+    c.once("error", () => done(false));
+    c.setTimeout(2000, () => (c.destroy(), done(true)));
+  });
+}
+
+/** 占着这个端口的工作台进程。只认自己启动的 next 服务，别的程序占着端口不去动它 */
+function oldServers() {
+  const run = (cmd, args) => spawnSync(cmd, args, { encoding: "utf8", windowsHide: true }).stdout ?? "";
+  if (isWin) {
+    // 每行：协议 本机地址 对方地址 状态 进程号；对方地址是 0 端口的就是在监听的
+    const pids = run("netstat", ["-ano", "-p", "TCP"])
+      .split(/\r?\n/)
+      .map((l) => l.trim().split(/\s+/))
+      .filter((c) => c[1]?.endsWith(`:${PORT}`) && c[2]?.endsWith(":0"))
+      .map((c) => Number(c.at(-1)));
+    return [...new Set(pids)].filter((pid) => {
+      const line = pid > 0 ? run("powershell", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]) : "";
+      return /next[\\/]dist[\\/]bin[\\/]next/.test(line) && line.includes(`-p ${PORT}`);
+    });
+  }
+  return (run("lsof", ["-ti", `tcp:${PORT}`, "-sTCP:LISTEN"]) || run("fuser", [`${PORT}/tcp`]))
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(Number)
+    .filter((pid) => /next-server|next[\\/]dist[\\/]bin[\\/]next/.test(run("ps", ["-o", "command=", "-p", String(pid)])));
+}
+
 say("========================================");
 say("        小红书爆款工作台 · 启动中");
 say("========================================\n");
@@ -34,6 +66,18 @@ say("========================================\n");
 const [maj, min] = process.versions.node.split(".").map(Number);
 if (maj < 22 || (maj === 22 && min < 13)) {
   fail(`Node.js 版本太旧（当前 ${process.versions.node}），请到 https://nodejs.org/zh-cn 下载安装最新的 LTS 版本后再双击启动。`);
+}
+
+// 上一个工作台还开着就先停掉。它不停，新版本的页面文件它读不到，打开只有文字没有样式，也点不动
+if (await portBusy()) {
+  say("⏹  上一个工作台还开着，正在关掉它…");
+  for (const pid of oldServers()) {
+    if (isWin) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+    else process.kill(pid);
+  }
+  for (let i = 0; i < 20 && (await portBusy()); i++) await new Promise((r) => setTimeout(r, 500));
+  if (await portBusy()) fail(`上一个工作台还开着，没能自动关掉。先把其他黑色窗口都关了，再双击启动；还不行就重启一下电脑。（${PORT} 端口被占用）`);
+  say("   关好了\n");
 }
 
 // 2. 把旧版放在程序文件夹里的配置（.env.local）和数据（data）搬到固定位置，只搬一次
@@ -140,6 +184,7 @@ const server = spawn(process.execPath, [NEXT, "start", "-H", "0.0.0.0", "-p", St
     WORKBENCH_SECRET: SECRET,
   },
 });
+server.on("exit", (code) => fail(`工作台停了（代码 ${code}）。如果你又开了一个新窗口，用新窗口就行，这个可以关掉；不是的话重新双击启动。`));
 server.stdout.on("data", () => {}); // Next 自己的启动信息不显示，免得看花眼
 
 const lanIps = Object.values(os.networkInterfaces())
@@ -159,7 +204,18 @@ async function waitReady() {
   return false;
 }
 
-if (!(await waitReady())) fail(`启动失败：${PORT} 端口可能被占用了。关掉其他已经打开的工作台窗口再试。`);
+if (!(await waitReady())) fail("启动失败，30 秒还没准备好。关掉这个窗口再双击一次。");
+
+// 打开页面看看样式和脚本拿不拿得到，拿不到就下次重新构建，不让人对着没样式的页面发愣
+const page = await fetch(`http://127.0.0.1:${PORT}/login`).then((r) => r.text(), () => "");
+const files = [...new Set(page.match(/\/_next\/static\/[^"\\ ]+\.(?:css|js)/g) ?? [])];
+const got = await Promise.all(files.map((f) => fetch(`http://127.0.0.1:${PORT}${f}`).then((r) => r.ok, () => false)));
+if (!files.length || got.includes(false)) {
+  fs.rmSync(stampFile, { force: true });
+  server.removeAllListeners("exit");
+  server.kill();
+  fail("页面文件不完整。关掉这个窗口再双击一次，会自动重新构建。");
+}
 
 say("\n✅ 工作台已启动！\n");
 say(`   本机打开：  http://localhost:${PORT}`);
@@ -174,5 +230,3 @@ say("\n   ⚠️  这个窗口不要关，关掉工作台就停了。\n");
 const url = `http://localhost:${PORT}`;
 if (isWin) spawn("cmd", ["/c", "start", "", url], { detached: true, stdio: "ignore" }).unref();
 else if (process.platform === "darwin") spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
-
-server.on("exit", (code) => fail(`工作台意外停止了（代码 ${code}），重新双击启动即可。`));
