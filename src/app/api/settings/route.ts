@@ -41,6 +41,13 @@ export async function POST(req: Request) {
   for (const k of ["benchDays", "benchHeat", "recapDays"] as const) {
     if (b[k] !== undefined && Number(b[k]) >= 0) patch[k] = Math.round(Number(b[k]));
   }
+  for (const [k, max] of [["perDay", 30], ["gapDays", 60]] as const) {
+    if (Number(b[k]) >= 1) patch[k] = Math.min(max, Math.round(Number(b[k])));
+  }
+  if (b.imgType === "PNG" || b.imgType === "JPG") patch.imgType = b.imgType;
+  if (b.imgQuality === "高" || b.imgQuality === "标准") patch.imgQuality = b.imgQuality;
+  for (const k of ["needCheck", "aiMark"] as const) if (typeof b[k] === "boolean") patch[k] = b[k];
+  if (Array.isArray(b.offCombos)) patch.offCombos = [...new Set(b.offCombos.map(String))].filter((x) => /^[A-Z]\d[A-D]$/.test(x));
   if (patch.designUrl && !/^https?:\/\//.test(patch.designUrl)) patch.designUrl = "https://" + patch.designUrl;
   if (typeof b.xhsSearch === "boolean") patch.xhsSearch = b.xhsSearch;
   for (const k of SECRET_KEYS) {

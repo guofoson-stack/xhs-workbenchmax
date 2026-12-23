@@ -133,25 +133,6 @@ export function findHits(text: string, rules: Rule[]): Hit[] {
   return out;
 }
 
-export function replacementOf(h: Hit): string | null {
-  const r = h.rule.replace;
-  if (r === undefined) return null;
-  if (typeof r === "string") return r;
-  return r[h.text] ?? null;
-}
-
-/** 把能自动替换的都换掉，返回新文本和替换了几处 */
-export function autoReplace(text: string, rules: Rule[]) {
-  const hits = findHits(text, rules).filter((h) => replacementOf(h) !== null);
-  let out = "";
-  let last = 0;
-  for (const h of hits) {
-    out += text.slice(last, h.start) + replacementOf(h);
-    last = h.end;
-  }
-  return { text: out + text.slice(last), count: hits.length };
-}
-
 /** 写给模型的「不要用这些词」 */
 export function avoidList(rules: Rule[]) {
   const byCat = new Map<string, string[]>();

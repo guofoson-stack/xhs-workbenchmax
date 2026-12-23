@@ -1,6 +1,6 @@
 import "server-only";
 import { chatJson } from "@/lib/ai";
-import { paperSystem, researchSystem, supplementSystem } from "@/lib/prompts";
+import { paperSystem, researchSystem } from "@/lib/prompts";
 import { webFetch, webSearch, type SearchResult } from "@/lib/search";
 import { xhsResearch } from "@/lib/xhsResearch";
 import { todayStr, type ExamInfo, type FactRow, type PaperRow, type SubjectRow, type TimelineRow } from "@/lib/examInfo";
@@ -318,66 +318,5 @@ export async function researchPapers(name: string): Promise<PaperResult> {
       .filter(Boolean) as NonNullable<ExamInfo["sources"]>,
     searched: ordered.length,
     fetched: fulltext.size,
-  };
-}
-
-/* ---------------- 粘贴资料补充 ---------------- */
-
-const URL_RE = /https?:\/\/[^\s<>"'，。）)]+/g;
-
-/**
- * 同事贴进来的经验帖、大纲、真题回忆、公告片段（或链接）合并进现有考情，返回合并后的完整考情给人确认。
- * 贴的是链接就先抓网页正文（小红书抓不到，要复制正文贴进来）。
- */
-export async function supplementInfo(name: string, info: ExamInfo, text: string): Promise<{ info: ExamInfo; fetched: number; failed: string[] }> {
-  const urls = [...new Set(text.match(URL_RE) ?? [])].slice(0, 3);
-  const failed: string[] = [];
-  const pages: string[] = [];
-  await Promise.all(
-    urls.map(async (u) => {
-      if (/xiaohongshu|xhslink|rednote/.test(u)) return failed.push(u + "（小红书要登录才能看，请直接复制正文贴进来）");
-      try {
-        const p = await webFetch(u);
-        if (p.content) pages.push(`【网页】${p.title}\n${u}\n${p.content.slice(0, 9000)}`);
-        else failed.push(u);
-      } catch {
-        failed.push(u);
-      }
-    })
-  );
-  const pasted = text.replace(URL_RE, "").trim();
-  if (!pasted && !pages.length) throw new Error(failed.length ? `链接没抓到内容：${failed.join("、")}` : "请先贴入资料");
-
-  const { sources, ...rest } = info;
-  const out = await chatJson<RawRows & { cycle?: string; stage_hint?: string; tips?: unknown[]; missing?: unknown[]; warnings?: string; confidence?: string }>(
-    [
-      { role: "system", content: await supplementSystem() },
-      {
-        role: "user",
-        content: `【考试】${name}\n【今天】${todayStr()}\n\n【现有考情】\n${JSON.stringify(rest)}\n\n【新贴进来的资料】\n${[pasted && "【同事粘贴】\n" + pasted.slice(0, 12000), ...pages].filter(Boolean).join("\n\n")}`,
-      },
-    ],
-    { temperature: 0.1 }
-  );
-  const rows = cleanRows(out);
-  // 模型偶尔会漏抄：某一类整段丢了就保留原来的
-  const keep = <T,>(next: T[], prev: T[]) => (next.length >= Math.min(prev.length, 1) && next.length >= prev.length * 0.6 ? next : prev);
-  return {
-    info: {
-      cycle: str(out.cycle) || info.cycle,
-      stageHint: str(out.stage_hint) || info.stageHint,
-      timeline: keep(rows.timeline, info.timeline),
-      subjects: keep(rows.subjects, info.subjects),
-      // 题型按科目合并：新资料没提到的科目原样保留
-      papers: [...rows.papers, ...(info.papers ?? []).filter((old) => !rows.papers.some((n) => n.subject === old.subject))],
-      facts: keep(rows.facts, info.facts),
-      tips: keep((out.tips ?? []).map(str).filter(Boolean).slice(0, 8), info.tips),
-      missing: (out.missing ?? []).map(str).filter(Boolean),
-      warnings: str(out.warnings) || undefined,
-      confidence: str(out.confidence) || info.confidence,
-      sources: [...(sources ?? []), ...pages.map((p) => ({ title: p.split("\n")[0].replace("【网页】", ""), url: p.split("\n")[1], used_for: "同事补充" }))],
-    },
-    fetched: pages.length,
-    failed,
   };
 }

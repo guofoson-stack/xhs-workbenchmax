@@ -27,13 +27,9 @@ async function readPrompt(name: string) {
 }
 
 export const decomposeSystem = () => readPrompt("拆解提示词.md");
-export const generateSystem = () => readPrompt("生成提示词.md");
 export const researchSystem = () => readPrompt("考情研究提示词.md");
 export const paperSystem = () => readPrompt("题型题量提示词.md");
-export const supplementSystem = () => readPrompt("考情补充提示词.md");
-export const coverCopySystem = () => readPrompt("封面文案提示词.md");
 export const ticketCopySystem = () => readPrompt("文案提示词.md");
-export const yatiNoteSystem = () => readPrompt("押题批注提示词.md");
 
 export function decomposeUser(input: {
   title: string;
@@ -54,20 +50,3 @@ ${input.body}`;
 
 export const MODES = { imitate: "高度模仿", structure: "结构借鉴", free: "自由发挥" } as const;
 export type Mode = keyof typeof MODES;
-
-export function generateUser(input: { examBlock: string; scenes: string[]; sceneReason: string; sourcesBlock: string; mode: Mode; extra?: string; avoid?: string }) {
-  const today = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
-  return `【今天】${today}
-
-【目标考情】
-${input.examBlock}
-
-【这次的选题场景】${input.scenes[0]}（${input.sceneReason}）
-
-【本次模仿强度】${MODES[input.mode]}
-
-【每一版要模仿的爆款】
-${input.sourcesBlock}
-
-${input.avoid ? `【这些词会被小红书限流，标题、封面、正文、标签里都不要出现】\n${input.avoid}\n\n` : ""}${input.extra ? `【本次额外要求】\n${input.extra}\n\n` : ""}请按顺序输出每一版。`;
-}

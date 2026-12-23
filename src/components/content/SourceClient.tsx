@@ -239,9 +239,9 @@ function Row({ p, on, where, pick, save }: { p: PieceRow; on: boolean; where: bo
         ) : (
           <span>{KIND_LABEL[t]}</span>
         )}
-        {p.edited && <span className="tag tag-info ml-1 !py-0">改过</span>}
-        {p.off && <span className="tag tag-mute ml-1 !py-0">不用</span>}
-        {p.warn && <span className="tag tag-warn ml-1 !whitespace-normal !py-0">{p.warn}</span>}
+        {p.edited && <span className="tag t3 ml-1 !py-0">改过</span>}
+        {p.off && <span className="tag ml-1 !py-0">不用</span>}
+        {p.warn && <span className="tag t2 ml-1 !whitespace-normal !py-0">{p.warn}</span>}
         <span className="ml-auto flex">
           {p.warn && (
             <button className={small} onClick={() => save({ seen: true })}>

@@ -47,6 +47,7 @@ const toSource = (s: SourceDb, me: User): Source => ({
   checker: s.checker,
   checked_at: s.checked_at,
   cards: cardsOf(s),
+  used: get<{ n: number }>("select count(*) as n from uses u join tickets t on t.id = u.ticket_id where u.source_id = ? and t.status <> 'dropped'", s.id)?.n ?? 0,
   warns: s.warns,
   can_delete: mayDelete(s, me),
 });

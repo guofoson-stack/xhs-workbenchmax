@@ -19,6 +19,8 @@
     "subset-font": "^2.10.0"
   },
   "optionalDependencies": {
+    "@chinese-fonts/xiaolai": "^3.0.0",
+    "@chinese-fonts/yozai": "^3.0.0",
     "@fontpkg/bailubangbangshouxieti": "1.0.0",
     "@fontpkg/bailuqiaolishouxieti": "1.0.0",
     "@fontpkg/hetangyuese": "1.0.0",

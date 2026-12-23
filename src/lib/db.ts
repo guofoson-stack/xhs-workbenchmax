@@ -269,6 +269,31 @@ create table if not exists pieces (
   primary key (source_id, n)
 );
 
+-- 一篇笔记的次图用了哪几段：a 到 b 是内容库里的编号，img 是第几张图。用来让几个人的内容错开
+create table if not exists uses (
+  ticket_id text not null references tickets(id) on delete cascade,
+  img text not null,
+  source_id text not null,
+  mode text not null default 'F',
+  a integer not null,
+  b integer not null,
+  at text not null default (datetime('now','localtime')),
+  primary key (ticket_id, img, source_id, a)
+);
+create index if not exists uses_source_idx on uses(source_id, at);
+
+-- 地标照片：一个城市存一组，风景样式用。y 是裁成横幅时上下的位置，0 最上 1 最下
+create table if not exists photos (
+  id text primary key,
+  city text not null,
+  path text not null,
+  w integer not null,
+  h integer not null,
+  y real not null default 0.5,
+  created_by text,
+  created_at text not null default (datetime('now','localtime'))
+);
+
 -- 选题单经过：谁在什么时候做了什么
 create table if not exists ticket_logs (
   id integer primary key autoincrement,
@@ -343,6 +368,14 @@ function migrate(d: Database) {
   const docCols = colsOf("yati_docs");
   if (!docCols.has("kind")) d.exec("alter table yati_docs add column kind text not null default 'hand'");
   if (!docCols.has("type")) d.exec("alter table yati_docs add column type text not null default '押题'");
+  // 新流程：spec 是这篇怎么组装的（样式、排版、三版内容、改过的字），其余几列单独存，方便查谁用过哪一种
+  const ticketCols = colsOf("tickets");
+  const more: Record<string, string> = { kind: "text", spec: "text", sty: "text", lay: "text", cov: "integer", thumb: "text" };
+  for (const [c, t] of Object.entries(more)) if (!ticketCols.has(c)) d.exec(`alter table tickets add column ${c} ${t}`);
+  // 资料是哪一科，空着就按名字认
+  if (!colsOf("sources").has("subject")) d.exec("alter table sources add column subject text");
+  // 考试在哪个城市，用来带出地标照片
+  if (!colsOf("exams").has("city")) d.exec("alter table exams add column city text");
   // 视图每次启动重建，保证带上新字段
   d.exec("drop view if exists element_view;" + ELEMENT_VIEW);
   const cols = new Set(d.prepare("pragma table_info(exams)").all().map((r) => String(r.name)));

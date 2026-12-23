@@ -4,7 +4,7 @@ import type { Kind, Piece, Quiz, Shot } from "@/lib/reader/blocks";
 /** 内容库的类型（前后端共用，不能引用服务端模块） */
 
 export type SourceStatus = "check" | "ok";
-export const STATUS = { check: { text: "要核对", tone: "tag-warn" }, ok: { text: "可以用", tone: "tag-ok" } } as const;
+export const STATUS = { check: { text: "要核对", tone: "t2" }, ok: { text: "可以用", tone: "t4" } } as const;
 export type PieceImage = Shot & { path?: string };
 export type PieceBody = Pick<Piece, "s" | "lab" | "g" | "w" | "q" | "box"> & { im?: PieceImage[] };
 
@@ -26,6 +26,8 @@ export interface Source {
   checked_at: string | null;
   /** 大约能出几张图 */
   cards: number;
+  /** 已经做进笔记几张 */
+  used: number;
   /** 要留意的有几段 */
   warns: number;
   can_delete: boolean;

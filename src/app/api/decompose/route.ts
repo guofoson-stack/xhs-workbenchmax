@@ -10,6 +10,7 @@ export const maxDuration = 120;
 
 /** 拆解：接收笔记内容 + 封面图，返回 AI 拆出来的积木（还没入库，等人工确认） */
 export async function POST(req: Request) {
+  let coverPath: string | null = null;
   try {
     const form = await req.formData();
     const title = String(form.get("title") ?? "").trim();
@@ -30,7 +31,6 @@ export async function POST(req: Request) {
     });
 
     const file = form.get("cover");
-    let coverPath: string | null = null;
     const parts: ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] = [
       { type: "text", text: userText },
     ];
@@ -60,6 +60,8 @@ export async function POST(req: Request) {
     result.elements = (result.elements ?? []).map((e) => ({ ...e, rating: 3 }));
     return NextResponse.json({ result, coverPath });
   } catch (e) {
+    // AI 没拆成，封面还是存好了，页面上照样能入库
+    if (coverPath) return NextResponse.json({ result: null, coverPath, error: (e as Error).message });
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
 }

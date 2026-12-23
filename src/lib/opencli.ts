@@ -242,19 +242,3 @@ export async function xhsComments(url: string): Promise<XhsComment[]> {
     .map((r) => ({ author: s(r.author), text: s(r.text ?? r.content), likes: num(r.likes), time: s(r.time) }))
     .filter((c) => c.text);
 }
-
-/** 设置页「检测」：opencli doctor 的结果 + 能不能真的搜 */
-export async function opencliCheck(): Promise<{ ok: boolean; text: string }> {
-  try {
-    const r = await enqueue(() => exec(["doctor"], 60000));
-    const text = (r.out + "\n" + r.err)
-      .split("\n")
-      .filter((l) => l.trim() && !/Update available|Run: npm|所在位置|CategoryInfo|FullyQualifiedErrorId|~~~|& "node/.test(l))
-      .join("\n")
-      .trim();
-    const ok = /Extension:\s*connected/i.test(text) && !/\[FAIL\]/.test(text);
-    return { ok, text: text.slice(0, 2000) };
-  } catch (e) {
-    return { ok: false, text: (e as Error).message };
-  }
-}

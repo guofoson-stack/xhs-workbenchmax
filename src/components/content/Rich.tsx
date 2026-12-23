@@ -26,7 +26,7 @@ export function toHtml(s: string, im: PieceImage[] = [], scale = 1.45) {
 }
 
 /** 网页变回带记号的文字。只认自己放进去的那几种，其他一律当普通字 */
-function toMarks(root: Node): string {
+export function toMarks(root: Node): string {
   let out = "";
   const walk = (n: Node, mark: string) => {
     if (n.nodeType === Node.TEXT_NODE) {

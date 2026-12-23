@@ -36,6 +36,13 @@ export interface Settings {
   benchDays: number; // 合格对标：多少天以内发布的
   benchHeat: number; // 合格对标：赞 + 藏至少多少
   recapDays: number; // 发布几天后提醒回填数据
+  perDay: number; // 每人每天做几篇
+  gapDays: number; // 几天内不重复用同一段内容
+  imgType: "PNG" | "JPG"; // 出图格式
+  imgQuality: "高" | "标准"; // 出图质量
+  needCheck: boolean; // 新资料要有人核对过才能拿来做图
+  aiMark: boolean; // 代码读不懂的格式允许用 AI 标行
+  offCombos: string[]; // 关掉的样式和排版搭配，比如 H2C
   designUrl: string; // 做封面页「打开稿定」的链接，可以换成团队模板的地址
 }
 
@@ -61,6 +68,13 @@ const DEFAULTS: Settings = {
   benchDays: 90,
   benchHeat: 100,
   recapDays: 3,
+  perDay: 8,
+  gapDays: 7,
+  imgType: "PNG",
+  imgQuality: "高",
+  needCheck: true,
+  aiMark: true,
+  offCombos: ["H2C", "H2D", "H6C"],
   designUrl: "https://www.gaoding.com",
 };
 
@@ -95,6 +109,13 @@ export function readSettings(): Settings {
     benchDays: count(saved.benchDays, DEFAULTS.benchDays),
     benchHeat: count(saved.benchHeat, DEFAULTS.benchHeat),
     recapDays: count(saved.recapDays, DEFAULTS.recapDays),
+    perDay: Math.max(1, count(saved.perDay, DEFAULTS.perDay)),
+    gapDays: Math.max(1, count(saved.gapDays, DEFAULTS.gapDays)),
+    imgType: saved.imgType === "JPG" ? "JPG" : "PNG",
+    imgQuality: saved.imgQuality === "标准" ? "标准" : "高",
+    needCheck: saved.needCheck ?? DEFAULTS.needCheck,
+    aiMark: saved.aiMark ?? DEFAULTS.aiMark,
+    offCombos: Array.isArray(saved.offCombos) ? saved.offCombos.map(String) : DEFAULTS.offCombos,
     designUrl: saved.designUrl || DEFAULTS.designUrl,
   };
 }

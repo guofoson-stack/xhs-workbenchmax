@@ -3,13 +3,9 @@ import { useEffect, useState } from "react";
 
 export interface Me {
   user: { id: string; name: string; role: "admin" | "staff" };
-  task: { done: number; target: number; workday: boolean; counted: boolean };
-  team?: { size: number; done: number; members: number };
-  /** 员工：最近被退回的笔记 */
-  rejected: { id: string; title: string; review_note: string | null; created_at: string }[];
-  /** 管理员：全部待审核篇数；员工：自己待审核的篇数 */
+  /** 管理员：等着看的对标有几篇 */
   pending: number;
-  /** 管理员：等审核的选题单 */
+  /** 管理员：等审核的笔记 */
   ticketReview: number;
 }
 
@@ -25,7 +21,7 @@ export async function refreshMe() {
   return { me: cache, status: r.status };
 }
 
-/** 当前登录的人 + 今日任务。没登录时跳到登录页，并带上完整地址（书签采集的 #xhs= 数据也保留） */
+/** 当前登录的人。没登录时跳到登录页，并带上完整地址（书签采集的 #xhs= 数据也保留） */
 export function useMe() {
   const [me, setMe] = useState<Me | null>(cache);
   useEffect(() => {

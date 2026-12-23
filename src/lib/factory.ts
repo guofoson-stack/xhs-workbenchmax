@@ -1,0 +1,454 @@
+import "server-only";
+import { readSettings } from "@/lib/config";
+import { all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
+import { runChecks } from "@/lib/checks";
+import { bare, isShortFact, isShortQuiz, toFact } from "@/lib/draw/blocks";
+import { COVERS, COVER_COLORS, LAY, MAX_IMGS, STYS, TOPS, canTop, isKind, type KindName, type Lay, type Mode, type Sty, type Top } from "@/lib/draw/meta";
+import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
+import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
+import { againSpec, newSpec } from "@/lib/factoryPick";
+import type { ExamRow, Hit, Img, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use } from "@/lib/factoryTypes";
+import { SUBJECTS } from "@/lib/factoryTypes";
+import { allRules } from "@/lib/sensitiveStore";
+import { HttpError, type User } from "@/lib/session";
+import type { Kind, PieceBody, PieceRow } from "@/lib/sourceTypes";
+import { benchOf, canEdit, examOf, factsOf, log, ticketOf, type TicketDb } from "@/lib/tickets";
+
+/** 组装台的数据：内容库里有哪些段、谁用过哪些、一篇笔记现在什么样 */
+
+const dayAgo = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString("sv-SE");
+
+/* ================= 内容 ================= */
+
+interface SrcDb {
+  id: string;
+  name: string;
+  kind: "note" | "quiz";
+  subject: string | null;
+  rev: string;
+}
+export const subjectOf = (s: { subject: string | null; kind: string; name: string }): Subject =>
+  SUBJECTS.includes(s.subject as Subject) ? (s.subject as Subject) : s.kind === "quiz" || /时政|时事|热点/.test(s.name) ? "时政" : /判断|推理|数量|资料分析|言语|行测|职测|图形|逻辑/.test(s.name) ? "行测" : /公基|法律|常识|马克思|哲学|经济|公文|管理|历史|党/.test(s.name) ? "公基" : "其他";
+
+/** 印在图上的标题：资料名去掉页数和版本这类字 */
+const shortOf = (name: string) => {
+  const s = name.replace(/[（(【[].*?[)）\]】]/g, "").replace(/\d+\s*(页|题|道)|三色笔记|高频常识|高频考点|讲义|笔记|重点|20\d\d版?|\.pdf$/gi, "").replace(/非法$/, "常识").replace(/\s+/g, "").trim();
+  return (s || name).slice(0, 10) + "重点";
+};
+
+const FULL = 1000; // 一张图大约放得下多少字
+const STEM = /^\s*(\[[a-z]+\])*\s*(\d+[.、．]|【例)/;
+const weigh = (p: PieceRow) => {
+  const b = p.body;
+  if (p.t === "img") return 230;
+  const g = b.g ? b.g.reduce((n, r) => n + Math.max(24, r.reduce((m, c) => m + bare(c ?? "").length, 0) * 1.15), 0) : 0;
+  return Math.max(16, bare(b.s).length) + g + (b.im?.some((m) => m.y1 - m.y0 > 60) ? 200 : 0);
+};
+const clip = (s: string, n = 18) => {
+  const t = bare(s).replace(/^[（(]?[一二三四五六七八九十\d]+[)）、.．]\s*/, "").replace(/[：:。]$/, "").trim();
+  return [...t].length > n ? [...t].slice(0, n - 1).join("") + "…" : t;
+};
+
+/** 切成一段一段，每段大约排满一张图。从标题开始切，练习不拆开 */
+export function noteSegs(rows: PieceRow[]): Seg[] {
+  const l = rows.filter((p) => !p.off && p.t !== "h0" && p.t !== "q");
+  const out: Seg[] = [];
+  let from = 0;
+  let w = 0;
+  let quiz = false;
+  let head = "";
+  let headAt = 0;
+  const push = (to: number) => {
+    const part = l.slice(from, to);
+    if (!part.length) return;
+    const h = part.find((p) => /^h/.test(p.t) || p.t === "ex");
+    const own = h && part.indexOf(h) <= 2 ? clip(h.body.s) : "";
+    out.push({ a: part[0].n, b: part[part.length - 1].n, title: own || (head ? clip(head, 14) + "（接着）" : clip(part[0].body.s)) });
+  };
+  l.forEach((p, i) => {
+    const isHead = /^h/.test(p.t);
+    if (p.t === "ex") quiz = true;
+    else if (isHead) quiz = false;
+    const start = isHead || p.t === "ex" || (quiz ? STEM.test(p.body.s) : p.t !== "tip" && p.t !== "img");
+    const joint = i && /^h|ex/.test(l[i - 1].t); // 刚起了标题就别切
+    if (i > from && start && !joint && ((isHead && w >= FULL * 0.72) || w >= FULL * 1.05)) {
+      push(i);
+      from = i;
+      w = 0;
+      if (headAt < i) head = l.slice(0, i).findLast((x) => /^h/.test(x.t))?.body.s ?? "";
+      headAt = i;
+    }
+    w += weigh(p);
+  });
+  // 最后剩一小点就不单独成一张
+  if (w >= FULL * 0.45 || !out.length) push(l.length);
+  return out;
+}
+/** 时政：速记一段 24 条，题目一段 14 道 */
+function quizSegs(rows: PieceRow[], mode: "S" | "Q"): Seg[] {
+  const l = rows.map((p) => toFact(p)).filter((x) => x !== null).filter(mode === "S" ? isShortFact : isShortQuiz);
+  const n = mode === "S" ? 24 : 14;
+  const out: Seg[] = [];
+  for (let i = 0; i < l.length; i += n) {
+    const part = l.slice(i, i + n);
+    if (part.length < n / 2 && out.length) break;
+    const [x, y] = [part[0].d, part[part.length - 1].d];
+    out.push({ a: part[0].n, b: part[part.length - 1].n, title: x && y ? (x === y ? x : `${x} 到 ${y}`) : `第 ${i + 1} 到 ${i + part.length} 条` });
+  }
+  return out;
+}
+
+const segCache = new Map<string, { rev: string; F: Seg[]; S: Seg[]; Q: Seg[] }>();
+export const piecesOf = (id: string): PieceRow[] =>
+  all<{ n: number; page: number; type: Kind; body: string; orig: string | null; off: number; warn: string | null }>("select n, page, type, body, orig, off, warn from pieces where source_id = ? order by n", id).map((p) => ({
+    n: p.n,
+    page: p.page,
+    t: p.type,
+    body: JSON.parse(p.body) as PieceBody,
+    edited: !!p.orig,
+    off: !!p.off,
+    warn: p.warn,
+  }));
+
+/** 能拿来做图的资料。extra 是这篇已经用到的，后来改回没核对也还能显示 */
+export function rowsOf(extra: string[] = []): Row[] {
+  const check = readSettings().needCheck;
+  const srcs = all<SrcDb & { status: string }>(
+    `select s.id, s.name, s.kind, s.subject, s.status,
+       (select count(*) || '.' || coalesce(sum(length(p.body)), 0) || '.' || coalesce(sum(p.off * (p.n + 1)), 0) || '.' || coalesce(max(p.edited_at), '') from pieces p where p.source_id = s.id) as rev
+     from sources s where s.status <> 'loading' order by s.created_at, s.name`,
+  ).filter((s) => !check || s.status === "ok" || extra.includes(s.id));
+  return srcs.flatMap((s) => {
+    let c = segCache.get(s.id);
+    if (c?.rev !== s.rev) {
+      const rows = piecesOf(s.id);
+      const quiz = rows.some((r) => r.t === "q" && !r.off);
+      c = { rev: s.rev, F: s.kind === "quiz" ? [] : noteSegs(rows), S: quiz ? quizSegs(rows, "S") : [], Q: quiz ? quizSegs(rows, "Q") : [] };
+      segCache.set(s.id, c);
+    }
+    const base = { src: s.id, from: s.name, subject: subjectOf(s), rev: s.rev };
+    const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs }] : []);
+    const news = base.subject === "时政" ? "时政" : s.name.slice(0, 10);
+    return [...mk("F", shortOf(s.name).replace(/重点$/, ""), shortOf(s.name), c.F), ...mk("S", news + "速记", news === "时政" ? "时政速记" : news, c.S), ...mk("Q", news + "题", news === "时政" ? "时政必刷题" : news, c.Q)];
+  });
+}
+
+/* ================= 考试、照片、对标 ================= */
+
+/** 考试名里的城市：先认存过照片的，再按写法猜 */
+export function guessCity(name: string): string {
+  const known = all<{ city: string }>("select distinct city from photos union select distinct city from exams where city is not null").map((r) => r.city);
+  const hit = known.filter((c) => c && name.includes(c)).sort((a, b) => b.length - a.length)[0];
+  if (hit) return hit;
+  const s = name.replace(/^[\s\d年度届]+/, "");
+  const m = /^([\u4e00-\u9fa5]{2,4}?)(省|市|区|县|事业|公务|国企|银行|教师|社区|公安|辅警|三支|特岗|选调|招聘|军队|农商|卫健|医院)/.exec(s);
+  return m && !/^(全国|国家|中国|军队|联考|统考|中央)/.test(m[1]) ? m[1] : "";
+}
+const NEXT = /笔试/;
+export function examRow(e: { id: string; name: string; short_name: string | null; city: string | null; info: string | null; exam_time: string | null; features: string | null; researched_at: string | null; created_by: string | null }, photos: Map<string, number>, me: User): ExamRow {
+  const info = parseInfo(e.info);
+  const rows = info?.timeline.filter((r) => isCurrent(r.basis) && r.date && NEXT.test(r.event) && !/确认|成绩|准考证|大纲/.test(r.event)) ?? [];
+  const m = /(20\d\d)[年.\-/](\d{1,2})[月.\-/](\d{1,2})/.exec(e.exam_time ?? "");
+  const date = rows[0]?.date || (m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : "");
+  const city = e.city ?? guessCity(e.name);
+  const p = info && progressOf(info);
+  const facts = info
+    ? [
+        ...(p && p.label !== "时间待公布" ? [/^待开始$/.test(p.label) ? "" : p.label] : []),
+        ...info.subjects.slice(0, 3).map((s) => `考${s.name}${s.detail ? `，${s.detail}` : ""}`),
+        ...(info.papers ?? []).slice(0, 2).map((x) => `${x.subject}：${[x.duration, x.total, x.parts.map((y) => `${y.type}${y.count ? ` ${y.count} 题` : ""}`).join("、")].filter(Boolean).join("，")}`),
+        ...info.facts.slice(0, 3).map((f) => `${f.label}：${f.value}`),
+      ].filter(Boolean)
+        .map((x) => x.slice(0, 90))
+    : e.features
+      ? [e.features.slice(0, 120)]
+      : [];
+  return { id: e.id, name: e.name, short: e.short_name || e.name, city, date, photos: photos.get(city) ?? 0, facts, checked: !!e.researched_at, can_delete: me.role === "admin" || e.created_by === me.id };
+}
+export function examRows(me: User): ExamRow[] {
+  const photos = new Map(all<{ city: string; n: number }>("select city, count(*) as n from photos group by city").map((r) => [r.city, r.n]));
+  const today = todayStr();
+  return all<Parameters<typeof examRow>[0]>("select id, name, short_name, city, info, exam_time, features, researched_at, created_by from exams")
+    .map((e) => examRow(e, photos, me))
+    .sort((a, b) => Number(!!a.date && a.date < today) - Number(!!b.date && b.date < today) || Number(!a.date) - Number(!b.date) || a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+}
+export const photoRows = () => all<Photo & Record<string, unknown>>("select id, city, path, y from photos order by city, created_at");
+
+interface HitDb {
+  id: string;
+  title: string;
+  url: string | null;
+  scene: string | null;
+  summary: string | null;
+  cover_path: string | null;
+  cover_text: string | null;
+  likes: number | null;
+  collects: number | null;
+  comments: number | null;
+  image_count: number | null;
+  published_at: string | null;
+  created_at: string;
+  created_by: string | null;
+  review: string;
+}
+const HOW: [string, string][] = [["title", "标题"], ["cover", "首图"], ["structure", "正文"], ["hook", "开头"], ["cta", "结尾"]];
+export function hitRows(me: User, limit = 200): Hit[] {
+  const s = readSettings();
+  const since = dayAgo(s.benchDays);
+  const l = all<HitDb & Record<string, unknown>>(
+    "select id, title, url, scene, summary, cover_path, cover_text, likes, collects, comments, image_count, published_at, created_at, created_by, review from notes where review <> 'rejected' order by created_at desc limit 1000",
+  );
+  const els = all<{ note_id: string; type: string; template: string }>("select note_id, type, template from elements order by rating desc, created_at");
+  const by = new Map<string, Map<string, string>>();
+  for (const e of els) {
+    const m = by.get(e.note_id) ?? new Map<string, string>();
+    if (!m.has(e.type)) m.set(e.type, e.template);
+    by.set(e.note_id, m);
+  }
+  return l
+    .map((n): Hit => {
+      const day = (n.published_at || n.created_at).slice(0, 10);
+      const m = by.get(n.id);
+      const how = [...(n.image_count ? [`一共 ${n.image_count} 张图`] : []), ...HOW.filter(([k]) => m?.get(k)).map(([k, t]) => `${t}：${m!.get(k)}`), ...(n.summary ? [n.summary] : [])];
+      return {
+        id: n.id,
+        title: n.title,
+        kind: n.scene || "没分类",
+        likes: n.likes ?? 0,
+        collects: n.collects ?? 0,
+        comments: n.comments ?? 0,
+        day,
+        url: n.url,
+        cover: n.cover_path,
+        how: how.length ? how : ["还没拆解过，先看它的标题和首图。"],
+        fit: day >= since && (n.likes ?? 0) + (n.collects ?? 0) >= s.benchHeat && n.review !== "pending",
+        wait: n.review === "pending",
+        can_delete: me.role === "admin" || (n.created_by === me.id && n.review === "pending"),
+      };
+    })
+    .sort((a, b) => Number(b.fit) - Number(a.fit) || b.collects - a.collects)
+    .slice(0, limit);
+}
+
+/** 每种样式平均多少收藏 */
+export const styleAvg = () => Object.fromEntries(all<{ sty: string; n: number }>("select sty, round(avg(collects)) as n from tickets where status = 'published' and sty is not null and collects is not null group by sty").map((r) => [r.sty, r.n]));
+
+/** 做一篇要用的零件。except 是正在做的这篇，不算“用过” */
+export function kitOf(me: User, except = "", extra: string[] = []): Kit {
+  const s = readSettings();
+  return {
+    rows: rowsOf(extra),
+    uses: all<Use & { owner_id: string | null } & Record<string, unknown>>(
+      `select u.source_id as src, u.mode, u.a, u.b, coalesce(x.name, '同事') as who, t.owner_id, date(u.at) as day
+       from uses u join tickets t on t.id = u.ticket_id left join users x on x.id = t.owner_id
+       where t.status <> 'dropped' and u.ticket_id <> ? and u.at >= ?`,
+      except,
+      dayAgo(s.gapDays),
+    ).map(({ owner_id, ...u }) => ({ ...u, mine: owner_id === me.id })),
+    today: all<{ id: string; sty: string | null; lay: string | null; cov: number | null; who: string | null; owner_id: string | null }>(
+      `select t.id, t.sty, t.lay, t.cov, u.name as who, t.owner_id from tickets t left join users u on u.id = t.owner_id
+       where t.id <> ? and t.status <> 'dropped' and t.sty is not null and (date(t.created_at) = date('now','localtime') or date(t.published_at) = date('now','localtime')) order by t.created_at desc`,
+      except,
+    ).map(({ owner_id, who, ...t }) => ({ ...t, who: who ?? "同事", mine: owner_id === me.id })),
+    photos: photoRows(),
+    exams: examRows(me).map(({ id, name, short, city }) => ({ id, name, short, city })),
+    hits: hitRows(me).filter((h) => !h.wait),
+    people: all<{ id: string; name: string }>("select id, name from users where active = 1 order by created_at"),
+    accounts: all<{ account: string }>("select account, max(created_at) as at from tickets where account is not null and account <> '' group by account order by at desc limit 30").map((r) => r.account),
+    off: s.offCombos,
+    avg: styleAvg(),
+    set: { type: s.imgType, quality: s.imgQuality, day: s.recapDays, ai: s.aiMark, gap: s.gapDays },
+    me: { id: me.id, name: me.name, admin: me.role === "admin" },
+  };
+}
+
+/* ================= 一篇笔记 ================= */
+
+type NoteDb = TicketDb & { kind: string | null; spec: string | null; sty: string | null; lay: string | null; cov: number | null; thumb: string | null; owner?: string | null };
+const LANE = { making: 1, review: 2, approved: 3, published: 4, dropped: 4 } as const;
+export const laneOf = (t: Pick<NoteDb, "status" | "owner_id">) => (t.status === "making" && !t.owner_id ? 0 : LANE[t.status]);
+const thumbs = (t: NoteDb) => {
+  const [c, i] = (t.thumb ?? "").split("|");
+  return { cover: c || t.cover_path, thumb: i || null };
+};
+const imgsOf = (s: Spec | null) => s?.vers[s.v]?.length ?? 0;
+
+/** 景1 到 景3 要用照片，这个城市还没有的话，在卡片上说一声 */
+function lackPhoto(t: NoteDb) {
+  if (!t.sty?.startsWith("T") || (t.status !== "making" && t.status !== "review")) return null;
+  const { city } = namesOf(t);
+  return get("select 1 from photos where city = ?", city) ? null : city || "这个城市";
+}
+
+export function cardOf(t: NoteDb, me: User): NoteCard {
+  const spec = parseJsonCol<Spec | null>(t.spec, null);
+  return {
+    id: t.id,
+    exam: t.exam_name,
+    who: t.owner_id ? (t.owner ?? "已停用的同事") : null,
+    mine: t.owner_id === me.id,
+    st: laneOf(t),
+    at: t.due_at ?? "",
+    sty: t.sty,
+    lay: t.lay,
+    ...thumbs(t),
+    count: imgsOf(spec),
+    back: t.status === "making" ? t.review_note : null,
+    title: t.title,
+    lack: lackPhoto(t),
+    late: (t.status === "making" || t.status === "approved") && !!t.due_at && t.due_at < new Date().toLocaleString("sv-SE").replace(" ", "T").slice(0, 16),
+  };
+}
+
+/** 图上写的考试名：有简称用简称 */
+export function namesOf(t: { exam_id: string | null; exam_name: string }) {
+  const e = t.exam_id ? get<{ name: string; short_name: string | null; city: string | null }>("select name, short_name, city from exams where id = ?", t.exam_id) : undefined;
+  return { ex: (e?.short_name || t.exam_name).slice(0, 24), city: (e && (e.city ?? guessCity(e.name))) || guessCity(t.exam_name) };
+}
+
+const noteDb = (id: string) => ticketOf(id) as NoteDb;
+export function noteOf(id: string, me: User): { note: NoteFull; kit: Kit } {
+  const t = noteDb(id);
+  const old = parseJsonCol<Spec | null>(t.spec, null);
+  const kit = kitOf(me, id, old?.vers.flat().map((i) => i.src) ?? []);
+  const { ex, city } = namesOf(t);
+  const kind: KindName = isKind(t.kind) ? t.kind : "重点笔记";
+  const edit = canEdit(t, me);
+  let spec = old;
+  if (!spec) {
+    spec = newSpec(kit, kind, ex, city);
+    // 旧版做好的首图接着用
+    if (own(t.cover_path, id)) spec.cov.own = t.cover_path!;
+    // 旧版留下来的、刚领的：第一次打开就配好一套
+    if (t.status === "making" && edit) saveSpec(id, spec);
+  }
+  const row = { ...t, sty: spec.sty, lay: spec.lay, owner: t.owner_id ? get<{ name: string }>("select name from users where id = ?", t.owner_id)?.name : null };
+  const n = imgsOf(spec) + 1;
+  const bench = benchOf(t);
+  const tags = parseJsonCol<string[]>(t.tags, []);
+  const exam = examOf(t.exam_id);
+  const info = exam ? parseInfo(exam.info) : null;
+  return {
+    kit,
+    note: {
+      ...cardOf(row, me),
+      exam_id: t.exam_id,
+      ex,
+      city,
+      owner_id: t.owner_id,
+      account: t.account ?? "",
+      due: t.due_at ?? "",
+      kind,
+      note_id: t.note_id,
+      spec,
+      titles: parseJsonCol<{ title: string }[]>(t.titles, []).map((x) => x.title),
+      title: t.title ?? "",
+      body: t.body ?? "",
+      tags,
+      link: t.post_url ?? "",
+      status: t.status,
+      images: [...(t.cover_path ? [t.cover_path] : []), ...all<{ path: string }>("select path from ticket_images where ticket_id = ? order by position", id).map((r) => r.path)],
+      can_edit: edit && t.status === "making",
+      can_review: me.role === "admin",
+      checks: checksOf(t, spec, n, bench, info?.timeline.map((r) => r.date).filter(Boolean) ?? [], !!exam, tags),
+    },
+  };
+}
+function checksOf(t: NoteDb, spec: Spec, count: number, bench: ReturnType<typeof benchOf>, dates: string[], linked: boolean, tags: string[]) {
+  const mine = all<{ exam_name: string; title: string | null; body: string | null }>("select exam_name, title, body from tickets where id <> ? and status in ('review','approved','published') and created_at >= ?", t.id, dayAgo(30));
+  return runChecks({
+    title: t.title ?? "",
+    body: t.body ?? "",
+    tags,
+    coverText: spec.cov.own ? "" : `${spec.cov.big} ${spec.cov.small}`,
+    imageCount: count,
+    rules: allRules(),
+    bench: bench ? { title: bench.title, body: bench.body ?? "" } : null,
+    // 正文初稿都从同几句来，只比标题
+    mine: mine.map((m) => ({ exam_name: m.exam_name, title: m.title ?? "", body: "", sameBench: false })),
+    facts: linked ? factsOf(t) : null,
+    dates,
+    from: [todayStr(), ...(t.due_at ? [t.due_at.slice(0, 10)] : [])],
+  });
+}
+
+/* ---------- 存 ---------- */
+const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
+const int = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.trunc(Number(v)) || 0));
+const own = (v: unknown, id: string) => typeof v === "string" && v.startsWith(`选题单/${id}/`) && !v.includes("..");
+
+/** 前端传来的一套组装方式，只留认识的 */
+export function cleanSpec(v: unknown, id: string): Spec {
+  const s = (v ?? {}) as Partial<Spec>;
+  const c = (s.cov ?? {}) as Partial<Spec["cov"]>;
+  const sty = STYS.includes(s.sty as Sty) ? (s.sty as Sty) : "M2";
+  const vers = (Array.isArray(s.vers) ? s.vers : []).slice(0, 3).map((l) =>
+    (Array.isArray(l) ? l : [])
+      .slice(0, MAX_IMGS)
+      .filter((i) => i && /^[\w-]{1,40}$/.test(String(i.src)) && ["F", "S", "Q"].includes(i.mode))
+      .map((i): Img => ({ id: str(i.id, 20).replace(/\W/g, "") || newId().slice(0, 8), src: String(i.src), mode: i.mode, a: int(i.a, 0, 1e6) })),
+  );
+  while (vers.length < 3) vers.push([]);
+  const ids = new Set(vers.flat().map((i) => i.id));
+  const ed: Spec["ed"] = {};
+  for (const [k, m] of Object.entries(s.ed ?? {})) if (ids.has(k) && m && typeof m === "object") ed[k] = Object.fromEntries(Object.entries(m).slice(0, 400).map(([a, b]) => [str(a, 30), str(b, 5000)]));
+  return {
+    sty,
+    lay: (LAY.find((l) => l[0] === s.lay)?.[0] ?? "B") as Lay,
+    top: (canTop(sty) && TOPS.some((t) => t[0] === s.top) ? s.top : "") as Top,
+    cov: { i: int(c.i, 0, COVERS.length - 1), pal: int(c.pal, 0, COVER_COLORS.length - 1), big: str(c.big, 80), small: str(c.small, 60), ...(own(c.own, id) && { own: c.own }) },
+    vers,
+    v: int(s.v, 0, 2),
+    ed,
+    tset: int(s.tset, 0, 9999),
+  };
+}
+
+/** 存组装方式，顺手记下用了哪几段。ends 是每张图实际排到第几段 */
+export function saveSpec(id: string, spec: Spec, ends: Record<string, number> = {}) {
+  const old = new Map(all<{ img: string; a: number; b: number }>("select img, a, b from uses where ticket_id = ?", id).map((u) => [u.img + "|" + u.a, u.b]));
+  const seg = new Map(rowsOf(spec.vers.flat().map((i) => i.src)).flatMap((r) => r.segs.map((s) => [r.key + s.a, s.b] as const)));
+  tx(() => {
+    run("update tickets set spec = ?, sty = ?, lay = ?, cov = ?, updated_at = datetime('now','localtime') where id = ?", JSON.stringify(spec), spec.sty, spec.lay, spec.cov.own ? null : spec.cov.i, id);
+    run("delete from uses where ticket_id = ?", id);
+    for (const i of spec.vers[spec.v]) {
+      const end = Number(ends[i.id]);
+      const b = Number.isFinite(end) && end >= i.a ? Math.trunc(end) : (old.get(i.id + "|" + i.a) ?? seg.get(i.src + i.mode + i.a) ?? i.a);
+      if (get("select id from sources where id = ?", i.src)) run("insert or replace into uses (ticket_id, img, source_id, mode, a, b) values (?,?,?,?,?,?)", id, i.id, i.src, i.mode, i.a, b);
+    }
+  });
+}
+
+export const dueOf = (v: unknown) => (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(String(v ?? "")) ? String(v) : null);
+
+/** 新建一篇，或者照着一篇再来一篇 */
+export function createNote(b: Record<string, unknown>, me: User): string {
+  const from = b.again ? noteDb(String(b.again)) : null;
+  const exam = examOf(from ? from.exam_id : b.exam_id ? String(b.exam_id) : null);
+  const name = from?.exam_name ?? exam?.name ?? "";
+  if (!name) throw new HttpError(400, "先选一个考试。没有的话，到热点里录一个");
+  const kind: KindName = from ? (isKind(from.kind) ? from.kind : "重点笔记") : isKind(b.kind) ? b.kind : "重点笔记";
+  // 只有管理员能派给别人或者先不定人
+  const owner = me.role !== "admin" || b.owner_id === undefined ? me.id : b.owner_id ? String(b.owner_id) : null;
+  if (owner && !get("select id from users where id = ? and active = 1", owner)) throw new HttpError(400, "这个人不在团队里");
+  const bench = from ? from.note_id : b.note_id ? String(b.note_id) : null;
+  const note = bench && get("select id from notes where id = ? and review <> 'rejected'", bench) ? bench : null;
+  const { ex, city } = namesOf({ exam_id: exam?.id ?? null, exam_name: name });
+  const kit = kitOf(me);
+  const old = from && parseJsonCol<Spec | null>(from.spec, null);
+  const spec = old ? againSpec(kit, old, kind, ex, city) : newSpec(kit, kind, ex, city);
+  const id = newId();
+  const n = imgsOf(spec) + 1;
+  const titles = draftTitles(ex, kind, spec.tset);
+  const used = new Set(all<{ title: string }>("select title from tickets where title is not null and status <> 'dropped' and created_at >= ?", dayAgo(30)).map((t) => t.title));
+  const title = titles.find((t) => !used.has(t)) ?? titles[0];
+  tx(() => {
+    run(
+      "insert into tickets (id, exam_id, exam_name, owner_id, account, due_at, note_id, kind, titles, title, body, tags, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      id, exam?.id ?? null, name, owner, from ? from.account : null, from ? from.due_at : dueOf(b.due), note, kind, JSON.stringify(titles.map((t) => ({ title: t }))), title, draftBody(ex, kind, n, spec.tset), JSON.stringify(draftTags(ex, kind)), me.id,
+    );
+    log(id, me, from ? "照着上一篇再来一篇" : "新建了这篇笔记");
+  });
+  saveSpec(id, spec);
+  return id;
+}

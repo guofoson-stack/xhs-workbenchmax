@@ -72,7 +72,7 @@ export default function ContentPage() {
                   {s.cards} 张
                 </td>
                 <td className={`${CELL} sm:!text-right`} data-l="已经用了">
-                  0 张
+                  {s.used} 张
                 </td>
                 <td className={`${CELL} sm:!text-right`}>
                   <Link href={`/content/${s.id}`} className="btn-ghost">

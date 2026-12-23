@@ -1,0 +1,238 @@
+import { bare, type Block, type Fact } from "./blocks";
+import { esc } from "./chrome";
+
+/** 文字怎么摆：四种知识点排版，加上时政速记和时政题。只拼网页，不改字，也不换顺序 */
+
+const NUM = "一二三四五六七八九十";
+const TH = "\u2009";
+/** 中文和数字字母之间留一点空 */
+const sp = (s: string) => s.replace(/([\u4e00-\u9fff]) *(?=[A-Za-z0-9])/g, "$1" + TH).replace(/([A-Za-z0-9%]) *(?=[\u4e00-\u9fff])/g, "$1" + TH);
+const plainText = (s: string) => esc(sp(bare(s)));
+const TOKEN = /(\[\/\]|\[(?:[kgaw][du]?|[du])\]|\[i\d+\]|\n)/;
+
+/** 带记号的文字变成网页。小图按正文的大小放 */
+const txt = (s: string, b?: Pick<Block, "im">) => {
+  let open = false;
+  return (
+    sp(s)
+      .replace(/（）/g, "（　）")
+      .replace(/\(\)/g, "(　)")
+      .split(TOKEN)
+      .map((t) => {
+        if (t === "\n") return "<br>";
+        const shut = open ? "</b>" : "";
+        if (t === "[/]") return (open = false), shut;
+        const m = /^\[([kgaw]?)([du]?)\]$/.exec(t);
+        if (m && (m[1] || m[2])) return (open = true), `${shut}<b class="${m[1]}${m[2] ? ` s${m[2]}` : ""}" data-m="${m[1]}${m[2]}">`;
+        const i = /^\[i(\d+)\]$/.exec(t);
+        if (i) {
+          const p = b?.im?.[+i[1]];
+          return p?.src ? `<img class="fi" data-i="${i[1]}" src="${esc(p.src)}" style="width:${Math.round(p.w * 2)}px;aspect-ratio:${p.w}/${p.h}">` : "";
+        }
+        return esc(t);
+      })
+      .join("") + (open ? "</b>" : "")
+  );
+};
+const at = (k: string | number) => ` data-k="${k}"`;
+
+/* ---------- 表格 ---------- */
+const wide = (w: number[], k = 13) => (w[0] >= k ? w : [k, ...w.slice(1).map((x) => (x * (100 - k)) / (100 - w[0]))]);
+/** 字多的列不能太窄 */
+const fair = (b: Block) => {
+  const w = (b.w ?? []).map((x, i) => (Math.max(...b.g!.map((r) => bare(r[i] || "").length)) > 8 ? Math.max(x, 18) : x));
+  const sum = w.reduce((p, c) => p + c, 0);
+  return w.map((x) => (x * 100) / sum);
+};
+const grid = (b: Block, W: number) => {
+  const row = (r: (string | null)[], i: number) =>
+    r
+      .map((x, j) => {
+        if (x === null) return "";
+        let n = 1;
+        while (r[j + n] === null) n++;
+        const tag = i ? "td" : "th";
+        return `<${tag}${n > 1 ? ` colspan="${n}"` : ""}${j ? "" : ' class="f"'}${at(`${b.n}.${i}.${j}`)}>${txt(x, b)}</${tag}>`;
+      })
+      .join("");
+  return `<table class="t${b.g![0].length}"><colgroup>${wide(fair(b), W)
+    .map((x) => `<col style="width:${x}%">`)
+    .join("")}</colgroup>${b.g!.map((r, i) => `<tr>${row(r, i)}</tr>`).join("")}</table>`;
+};
+
+/* ---------- 一块 ---------- */
+const MK = /^((?:\[[kgaw]\])?)(\d+[.、]|[（(]\d+[)）]|[①-⑳]|◆|※)/;
+export const isAnswer = (b: Block) => b.t === "p" && /^(\[\w\])?※?(【(解析|答案)】|正确答案)/.test(b.s);
+const para = (b: Block, hang?: number) => {
+  const x = hang && b.s.match(MK);
+  const c = isAnswer(b) ? "an" : "";
+  if (!x) return `<p class="${c}"${at(b.n)}>${txt(b.s, b)}</p>`;
+  return `<p class="hg ${c}"${at(b.n)}><i>${x[1] ? `<b class="${x[1][1]}" data-m="${x[1][1]}">${esc(x[2])}</b>` : esc(x[2])}</i><span>${txt(x[1] + b.s.slice(x[0].length), b)}</span></p>`;
+};
+const cols = (o: string[]) => {
+  const w = Math.max(...o.map((x) => x.length));
+  return o.join("").length + o.length * 2 <= 26 ? (w > 5 ? "au" : "") : w <= 12 ? "two" : "one";
+};
+interface Fit {
+  /** 图最宽多少、放大几倍、大图多宽 */
+  iw?: number;
+  k?: number;
+  full?: number;
+  /** 序号悬挂；表格第一列至少占百分之几 */
+  hang?: number;
+  w?: number;
+}
+export const one = (b: Block, o: Fit): string => {
+  if (b.t === "h1" || b.t === "h2" || b.t === "h3") return `<div class="${b.t}"><span${at(b.n)}>${txt(b.s, b)}</span></div>`;
+  if (b.t === "ex") return `<div class="ex2"><span${at(b.n)}>${txt(b.s, b)}</span></div>`;
+  if (b.t === "tb") return grid(b, o.w || 13);
+  if (b.t === "tip") return `<div class="tp"><i>${esc(b.lab || "提示")}</i><span${at(b.n)}>${txt(b.s, b)}</span></div>`;
+  if (b.t === "img") {
+    const p = b.im?.[0];
+    if (!p?.src) return "";
+    const w = p.w > 420 ? (o.full ?? 1000) : Math.min(o.iw ?? 640, p.w * (o.k ?? 1.6));
+    return `<div class="im"><img src="${esc(p.src)}" style="width:${Math.round(w)}px;aspect-ratio:${p.w}/${p.h}"></div>`;
+  }
+  if (b.t === "op") return `<div class="ops ${cols(b.o!.map((x) => bare(x.s)))}">${b.o!.map((x) => `<span${at(x.n)}>${txt(x.s)}</span>`).join("")}</div>`;
+  return para(b, o.hang);
+};
+const size = (b: Block) => (b.t === "img" ? 160 : bare(b.s || (b.o ? b.o.map((x) => x.s) : (b.g ?? []).flat()).join("")).length);
+const big = (b: Block) => b.t === "img" && (b.im?.[0]?.w ?? 0) > 420;
+
+/* ---------- 四种排版 ---------- */
+export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
+  /** 讲义：最像原文件 */
+  A: (l) => l.map((b) => one(b, { iw: 640, k: 1.6 })).join(""),
+  /** 紧凑：小标题和正文接在一行，连着的短点也接着排，不各占一行 */
+  B: (l) => {
+    let o = "";
+    let head: Block | null = null;
+    let run: Block[] = [];
+    const out = () => {
+      if (head || run.length) o += `<p class="rn">${head ? `<b class="rh"${at(head.n)}>${txt(head.s, head)}</b>` : ""}${run.map((x) => `<span${at(x.n)}>${txt(x.s, x)}</span>`).join("")}</p>`;
+      head = null;
+      run = [];
+    };
+    for (const b of l) {
+      if (b.t === "h3" || b.t === "ex") {
+        out();
+        head = b;
+      } else if (b.t === "p" && !isAnswer(b)) {
+        const short = bare(b.s).length <= 46 && MK.test(b.s) && !b.s.includes("\n");
+        if (!(head && !run.length) && !(short && run.length && bare(run.map((x) => x.s).join("")).length < 130)) out();
+        run.push(b);
+      } else {
+        out();
+        o += one(b, { iw: 560, k: 1.5 });
+      }
+    }
+    out();
+    return o;
+  },
+  /** 双栏：标题、三列以上的表和大图通栏，其余分两栏排平 */
+  C: (l) => {
+    let o = "";
+    let buf: Block[] = [];
+    const out = () => {
+      if (buf.length) o += `<div class="${buf.reduce((s, b) => s + size(b), 0) > 130 && buf.length > 2 ? "c2" : "c1"}">${buf.map((b) => one(b, { iw: 540, k: 1.55, hang: 1, w: 24 })).join("")}</div>`;
+      buf = [];
+    };
+    for (const b of l)
+      if (b.t === "h1" || (b.t === "tb" && b.g![0].length > 2) || big(b)) {
+        const h = b.t === "tb" && /^h/.test(buf[buf.length - 1]?.t ?? "") ? buf.pop() : null;
+        out();
+        o += (h ? one(h, {}) : "") + one(b, {});
+      } else buf.push(b);
+    out();
+    return o;
+  },
+  /** 左边小标题，右边正文 */
+  D: (l) => {
+    let o = "";
+    let head: Block | null = null;
+    let buf: Block[] = [];
+    const out = () => {
+      if (head || buf.length) o += `<div class="rw"><div class="lh">${head ? `<span${at(head.n)}>${txt(head.s, head)}</span>` : ""}</div><div>${buf.map((b) => one(b, { iw: 560, k: 1.5, hang: 1, w: 18, full: 880 })).join("")}</div></div>`;
+      head = null;
+      buf = [];
+    };
+    l.forEach((b, i) => {
+      const nx = l[i + 1]?.t ?? "";
+      if (b.t === "h1" || (b.t === "h2" && nx === "h3")) {
+        out();
+        if (/^h/.test(nx)) o += one(b, {});
+        else head = b;
+      } else if (/^h|ex/.test(b.t)) {
+        out();
+        head = b;
+      } else buf.push(b);
+    });
+    out();
+    return o;
+  },
+};
+/** 讲义批注：提示和解析用手写字写在页边，跟在它说的那几段旁边 */
+export const margin = (l: Block[], f: "A" | "B" | "C" | "D") => {
+  let o = "";
+  let buf: Block[] = [];
+  const flat = () => {
+    if (buf.length) o += FORM[f](buf);
+    buf = [];
+  };
+  for (const b of l) {
+    const n = size(b);
+    if (b.t !== "tip" && !isAnswer(b)) {
+      if (/^h[12]$/.test(b.t)) flat();
+      buf.push(b);
+      continue;
+    }
+    let c = 0;
+    let i = buf.length;
+    while (i && c < n * 2.2 + 30 && !/^h[12]$/.test(buf[i - 1].t)) {
+      i--;
+      c += buf[i].t === "img" ? 90 : buf[i].t === "tb" ? 200 : size(buf[i]);
+    }
+    if (n > 120 || c < n * 1.3) {
+      buf.push(b);
+      continue;
+    }
+    const side = buf.splice(i);
+    flat();
+    o += `<div class="sc"><div>${FORM[f](side)}</div><aside>${one(b, {})}</aside></div>`;
+  }
+  flat();
+  return o;
+};
+
+/* ---------- 时政 ---------- */
+export type News = { t: "h1"; s: string } | ({ t: "S" | "Q" } & Fact);
+/** 一条里标红不超过四成五，太长的不标 */
+const red = (s: string) => {
+  const n = bare(s).length;
+  let c = 0;
+  return sp(s)
+    .split(/(\[k\][^[]*\[\/\])/)
+    .map((x) => {
+      const t = /^\[k\]([^[]*)\[\/\]$/.exec(x)?.[1];
+      if (t === undefined) return esc(bare(x));
+      if (t.length > 18 || (c && c + t.length > n * 0.45)) return esc(t);
+      c += t.length;
+      return `<b class="k" data-m="k">${esc(t)}</b>`;
+    })
+    .join("");
+};
+export const news = (l: News[]) => {
+  let n = 0;
+  let h = 0;
+  return l
+    .map((b) => {
+      if (b.t === "h1") return `<div class="h1"><span>${/月$/.test(b.s) ? "" : NUM[h++] + "、"}${sp(esc(b.s))}</span></div>`;
+      const day = b.d ? `<b class="dy">${sp(b.d)}</b>` : "";
+      n++;
+      if (b.t === "S") return `<div class="e"><i>${n}</i><span>${day}<span${at(b.n + ".f")}>${red(b.f)}</span>${b.x ? `<em${at(b.n + ".x")}>${plainText(b.x)}</em>` : ""}</span></div>`;
+      const stem = plainText(b.s).replace("（　）", `（<b class="an">${b.a}</b>）`);
+      const opts = b.o.map((o, j) => `<span class="${b.a.includes("ABCDE"[j]) ? "ok" : ""}"><i>${"ABCDE"[j]}</i><span${at(`${b.n}.o${j}`)}>${plainText(o)}</span></span>`).join("");
+      return `<div class="q${b.x ? "" : " no"}"><div class="ql"><div class="st"><i>${n}</i><span>${day}<span${at(b.n + ".s")}>${stem}</span></span></div><div class="op ${cols(b.o)}">${opts}</div></div><div class="ans"><span${at(b.n + ".x")}>${plainText(b.x)}</span></div></div>`;
+    })
+    .join("");
+};
