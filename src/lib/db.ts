@@ -226,6 +226,49 @@ create table if not exists yati_docs (
 );
 create index if not exists yati_docs_paper_idx on yati_docs(paper_id);
 
+-- 内容库：一份资料拆成一段一段，全组共用。status：loading 还在传 / check 要核对 / ok 可以用。fp 是内容的指纹，同一份传两次只留一份
+create table if not exists sources (
+  id text primary key,
+  name text not null,
+  format text not null default 'PDF',
+  kind text not null default 'note',
+  pages integer not null,
+  status text not null default 'loading',
+  fp text not null unique,
+  total integer not null default 0,
+  missing text,
+  blank text,
+  created_by text,
+  created_at text not null default (datetime('now','localtime')),
+  checked_by text,
+  checked_at text
+);
+
+-- 原文件每一页的图，核对时对着看。w、h 是原文件一页的大小，段落的位置按它算
+create table if not exists source_pages (
+  source_id text not null references sources(id) on delete cascade,
+  page integer not null,
+  path text not null,
+  w real not null,
+  h real not null,
+  primary key (source_id, page)
+);
+
+-- 拆出来的一段。body 是内容（JSON），orig 是改过之前的样子，没改过是空的。off 是不拿去做图
+create table if not exists pieces (
+  source_id text not null references sources(id) on delete cascade,
+  n integer not null,
+  page integer not null,
+  type text not null,
+  body text not null,
+  orig text,
+  off integer not null default 0,
+  warn text,
+  edited_by text,
+  edited_at text,
+  primary key (source_id, n)
+);
+
 -- 选题单经过：谁在什么时候做了什么
 create table if not exists ticket_logs (
   id integer primary key autoincrement,

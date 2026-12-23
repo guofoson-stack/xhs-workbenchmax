@@ -27,7 +27,7 @@ export default function MaterialsPage() {
   return (
     <div className="space-y-4">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="h1">素材库</h1>
+        <h2 className="text-lg font-bold">旧资料页</h2>
         <button className="btn" onClick={() => setInto("pack")}>
           导入资料包
         </button>

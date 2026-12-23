@@ -1,0 +1,220 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
+import { textOf } from "@/lib/reader/blocks";
+import { HttpError, type User } from "@/lib/session";
+import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
+
+/** 内容库：资料拆成一段一段，核对过全组都能用 */
+
+const MAX_PAGES = 400;
+const MAX_PIECES = 12000;
+
+interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "cards"> {
+  blank: string | null;
+  missing: string | null;
+  created_by: string | null;
+  chars: number;
+  pics: number;
+  qs: number;
+}
+const SQL = `select s.*, u.name as who, c.name as checker,
+  (select count(*) from pieces p where p.source_id = s.id and p.warn is not null and p.off = 0) as warns,
+  (select coalesce(sum(length(p.body)), 0) from pieces p where p.source_id = s.id and p.off = 0 and p.type <> 'img') as chars,
+  (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'img') as pics,
+  (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'q') as qs
+  from sources s left join users u on u.id = s.created_by left join users c on c.id = s.checked_by`;
+
+const mayDelete = (s: { created_by: string | null }, me: User) => me.role === "admin" || s.created_by === me.id;
+
+/** 大约能出几张：题一张 6 到 7 道，知识点一张五六百字，图占四分之一张 */
+const cardsOf = (s: SourceDb) => Math.max(1, Math.round(s.kind === "quiz" ? s.qs / 6.6 : s.total / 580 + s.pics / 4));
+
+const toSource = (s: SourceDb, me: User): Source => ({
+  id: s.id,
+  name: s.name,
+  format: s.format,
+  kind: s.kind,
+  pages: s.pages,
+  status: s.status,
+  total: s.total,
+  missing: s.missing ?? "",
+  blank: parseJsonCol<number[]>(s.blank, []),
+  who: s.who,
+  created_at: s.created_at,
+  checker: s.checker,
+  checked_at: s.checked_at,
+  cards: cardsOf(s),
+  warns: s.warns,
+  can_delete: mayDelete(s, me),
+});
+
+const imagesOf = (id: string) => path.join(/*turbopackIgnore: true*/ COVER_DIR, "资料", id);
+
+export async function removeSource(id: string) {
+  run("delete from sources where id = ?", id);
+  if (/^[\w-]{10,}$/.test(id)) await fs.rm(imagesOf(id), { recursive: true, force: true });
+}
+
+export async function listSources(me: User): Promise<Source[]> {
+  // 传到一半关掉网页的，过两小时清掉
+  for (const s of all<{ id: string }>("select id from sources where status = 'loading' and created_at < datetime('now','localtime','-2 hours')")) await removeSource(s.id);
+  return all<SourceDb>(`${SQL} where s.status <> 'loading' order by s.created_at desc, s.name`).map((s) => toSource(s, me));
+}
+
+export function sourceDb(id: string) {
+  const s = get<SourceDb>(`${SQL} where s.id = ?`, id);
+  if (!s) throw new HttpError(404, "这份资料不在了，可能被删掉了");
+  return s;
+}
+
+interface PieceDb {
+  n: number;
+  page: number;
+  type: Kind;
+  body: string;
+  orig: string | null;
+  off: number;
+  warn: string | null;
+}
+const toPiece = (p: PieceDb): PieceRow => ({ n: p.n, page: p.page, t: p.type, body: JSON.parse(p.body) as PieceBody, edited: !!p.orig, off: !!p.off, warn: p.warn });
+
+export function sourceOf(id: string, me: User): SourceDetail {
+  const s = sourceDb(id);
+  return {
+    source: toSource(s, me),
+    pages: all<SourcePage & Record<string, unknown>>("select page, path, w, h from source_pages where source_id = ? order by page", id),
+    pieces: all<PieceDb & Record<string, unknown>>("select n, page, type, body, orig, off, warn from pieces where source_id = ? order by n", id).map(toPiece),
+  };
+}
+
+/* ---------- 传上来 ---------- */
+const str = (v: unknown, max = 20000) => (typeof v === "string" ? v.slice(0, max) : "");
+const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : 0);
+const boxOf = (v: unknown) => {
+  const b = (v ?? {}) as Record<string, unknown>;
+  return { x0: num(b.x0), y0: num(b.y0), x1: num(b.x1), y1: num(b.y1) };
+};
+
+function cleanBody(v: unknown): PieceBody {
+  const b = (v ?? {}) as Record<string, unknown>;
+  const q = b.q as Record<string, unknown> | undefined;
+  return {
+    s: str(b.s),
+    box: boxOf(b.box),
+    ...(b.lab ? { lab: str(b.lab, 12) } : {}),
+    ...(Array.isArray(b.g) ? { g: b.g.slice(0, 400).map((r) => (Array.isArray(r) ? r.slice(0, 20).map((c) => (c === null ? null : str(c, 5000))) : [])), w: (Array.isArray(b.w) ? b.w : []).slice(0, 20).map(num) } : {}),
+    ...(q ? { q: { n: Math.trunc(num(q.n)), s: str(q.s, 5000), o: (Array.isArray(q.o) ? q.o : []).slice(0, 5).map((x) => str(x, 2000)), a: str(q.a, 5), e: str(q.e), x: str(q.x) } } : {}),
+    ...(Array.isArray(b.im) && b.im.length ? { im: b.im.slice(0, 200).map((x) => ({ ...boxOf(x), page: Math.trunc(num(x?.page)), ...(typeof x?.path === "string" && x.path.startsWith("资料/") && !x.path.includes("..") ? { path: x.path as string } : {}) })) } : {}),
+  };
+}
+
+const isKind = (v: unknown): v is Kind => typeof v === "string" && v in KIND_LABEL;
+
+/** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份 */
+export async function createSource(b: Record<string, unknown>, me: User) {
+  const list = Array.isArray(b.pieces) ? (b.pieces as Record<string, unknown>[]) : [];
+  const pages = Math.trunc(num(b.pages));
+  if (!list.length || pages < 1) throw new HttpError(400, "这份资料里没有读到内容");
+  if (pages > MAX_PAGES || list.length > MAX_PIECES) throw new HttpError(400, `一份最多 ${MAX_PAGES} 页，拆成几份再传`);
+  const rows = list.filter((p) => isKind(p.t)).map((p) => ({ t: p.t as Kind, page: Math.trunc(num(p.page)), body: cleanBody(p), off: p.off ? 1 : 0, warn: str(p.warn, 200) || null }));
+  const fp = createHash("sha1").update(pages + "|" + rows.map((r) => textOf(r.body)).join("|").replace(/\s/g, "")).digest("hex");
+  const old = get<{ id: string; name: string; status: string; created_by: string | null }>("select id, name, status, created_by from sources where fp = ?", fp);
+  if (old && old.status !== "loading") return { id: old.id, name: old.name, existed: true };
+  if (old) await removeSource(old.id); // 上次传到一半断了，重新来
+  const id = newId();
+  const name = str(b.name, 60).trim() || "没起名字的资料";
+  tx(() => {
+    run(
+      "insert into sources (id, name, format, kind, pages, fp, total, missing, blank, created_by) values (?,?,?,?,?,?,?,?,?,?)",
+      id, name, "PDF", b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, JSON.stringify((Array.isArray(b.blank) ? b.blank : []).slice(0, MAX_PAGES).map(num)), me.id,
+    );
+    rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", id, n, r.page, r.t, JSON.stringify(r.body), r.off, r.warn));
+  });
+  return { id, name, existed: false };
+}
+
+/** 正在传的那一份，只有传的人能接着传 */
+export function uploading(id: string, me: User) {
+  const s = get<{ status: string; created_by: string | null; pages: number }>("select status, created_by, pages from sources where id = ?", id);
+  if (!s) throw new HttpError(404, "这份资料不在了，重新传一次");
+  if (s.status !== "loading" || s.created_by !== me.id) throw new HttpError(409, "这份资料已经传完了");
+  return s;
+}
+
+export function addPage(id: string, page: SourcePage, shots: { n: number; i: number; path: string }[]) {
+  tx(() => {
+    run("insert or replace into source_pages (source_id, page, path, w, h) values (?,?,?,?,?)", id, page.page, page.path, page.w, page.h);
+    const by = new Map<number, typeof shots>();
+    for (const s of shots) by.set(s.n, [...(by.get(s.n) ?? []), s]);
+    for (const [n, list] of by) {
+      const p = get<{ body: string }>("select body from pieces where source_id = ? and n = ?", id, n);
+      if (!p) continue;
+      const body = JSON.parse(p.body) as PieceBody;
+      for (const s of list) if (body.im?.[s.i]) body.im[s.i].path = s.path;
+      run("update pieces set body = ? where source_id = ? and n = ?", JSON.stringify(body), id, n);
+    }
+  });
+}
+
+export function finishUpload(id: string, me: User) {
+  const s = uploading(id, me);
+  const n = get<{ n: number }>("select count(*) as n from source_pages where source_id = ?", id)!.n;
+  if (n < s.pages) throw new HttpError(409, `还差 ${s.pages - n} 页没传完`);
+  run("update sources set status = 'check' where id = ?", id);
+}
+
+/* ---------- 核对和修改 ---------- */
+export function patchSource(id: string, b: Record<string, unknown>, me: User) {
+  const s = sourceDb(id);
+  if (typeof b.name === "string") {
+    const name = b.name.trim().slice(0, 60);
+    if (!name) throw new HttpError(400, "名字不能空着");
+    run("update sources set name = ? where id = ?", name, id);
+  }
+  if (b.status === "ready") finishUpload(id, me);
+  else if (b.status === "ok" || b.status === "check") {
+    if ((s.status as string) === "loading") throw new HttpError(409, "这份资料还没传完");
+    if (b.status === "ok") run("update sources set status = 'ok', checked_by = ?, checked_at = datetime('now','localtime') where id = ?", me.id, id);
+    else run("update sources set status = 'check', checked_by = null, checked_at = null where id = ?", id);
+  }
+}
+
+/** 改一段：文字、是标题还是正文、用不用。第一次改之前的样子会留着，随时能还原 */
+export function patchPiece(id: string, n: number, b: Record<string, unknown>, me: User): PieceRow {
+  sourceDb(id);
+  const find = () => get<PieceDb & Record<string, unknown>>("select n, page, type, body, orig, off, warn from pieces where source_id = ? and n = ?", id, n);
+  const p = find();
+  if (!p) throw new HttpError(404, "这一段不在了，刷新一下");
+  const old = JSON.parse(p.body) as PieceBody;
+  const orig = p.orig ?? JSON.stringify({ t: p.type, body: old });
+  const save = (type: Kind, body: PieceBody, keep: string | null) =>
+    run("update pieces set type = ?, body = ?, orig = ?, edited_by = ?, edited_at = datetime('now','localtime') where source_id = ? and n = ?", type, JSON.stringify(body), keep, me.id, id, n);
+  if (b.undo) {
+    if (p.orig) {
+      const o = JSON.parse(p.orig) as { t: Kind; body: PieceBody };
+      save(o.t, o.body, null);
+    }
+  } else if (b.body || b.t) {
+    // 位置和图不能改，只收文字
+    const next = b.body ? { ...cleanBody(b.body), box: old.box, im: old.im, w: old.w, lab: old.lab } : old;
+    if (b.body) {
+      if (!!old.g !== !!next.g || (old.g && (next.g!.length !== old.g.length || next.g!.some((r, i) => r.length !== old.g![i].length)))) throw new HttpError(400, "表格的行列对不上，刷新一下再改");
+      if (!!old.q !== !!next.q || (old.q && next.q!.o.length !== old.q.o.length)) throw new HttpError(400, "选项数对不上，刷新一下再改");
+      if (next.q && (!/^[A-E]+$/.test(next.q.a) || [...next.q.a].some((c) => c.charCodeAt(0) - 65 >= next.q!.o.length))) throw new HttpError(400, "答案要写选项的字母，比如 B 或者 ACD");
+      if (next.q) next.q.n = old.q!.n;
+      if (!next.g && !next.q && p.type !== "img" && !next.s.trim()) throw new HttpError(400, "这一段不能清空，不想用就点“不用”");
+    }
+    const t = b.t === undefined ? p.type : (b.t as Kind);
+    if (t !== p.type && !(t in TEXT_KINDS && p.type in TEXT_KINDS)) throw new HttpError(400, "这一段不能换成这种");
+    const same = JSON.stringify({ t, body: next }) === orig;
+    if (JSON.stringify(next) !== p.body || t !== p.type) save(t, next, same ? null : orig);
+  }
+  if (typeof b.off === "boolean") run("update pieces set off = ? where source_id = ? and n = ?", b.off ? 1 : 0, id, n);
+  if (b.seen) run("update pieces set warn = null where source_id = ? and n = ?", id, n);
+  return toPiece(find()!);
+}
+
+export { mayDelete };

@@ -9,7 +9,7 @@ const MAIN = [
   { href: "/", label: "今日" },
   { href: "/topics", label: "热点" },
   { href: "/yati", label: "做图" },
-  { href: "/materials", label: "素材库" },
+  { href: "/content", label: "素材库" },
   { href: "/recap", label: "复盘" },
 ];
 const ADMIN = [
@@ -40,8 +40,8 @@ export default function Nav() {
   }
 
   const t = me?.task;
-  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/tickets") : href === "/materials" ? inMaterials(path) : path.startsWith(href));
-  const count = (href: string) => (!isAdmin || !me ? 0 : href === "/" ? me.ticketReview : href === "/materials" ? me.pending : 0);
+  const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/tickets") : href === "/content" ? inMaterials(path) : path.startsWith(href));
+  const count = (href: string) => (!isAdmin || !me ? 0 : href === "/" ? me.ticketReview : href === "/content" ? me.pending : 0);
   return (
     <header className="sticky top-0 z-20 flex shrink-0 items-center gap-2 border-b border-line bg-white px-3 py-2 md:h-screen md:w-44 md:flex-col md:items-stretch md:gap-0 md:border-b-0 md:border-r md:px-3 md:py-5">
       <Link href="/" className="shrink-0 px-2 font-bold leading-snug md:mb-[18px] md:px-3.5">

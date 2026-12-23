@@ -91,3 +91,36 @@ body {
   outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
+
+/* 内容库里拆出来的文字：颜色和原文件的重点对应 */
+.rich {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rich [data-m^="k"] {
+  color: #c0272d;
+}
+.rich [data-m^="g"] {
+  color: #1f5fa8;
+}
+.rich [data-m^="a"] {
+  background: #f8e3c2;
+}
+.rich [data-m^="w"] {
+  background: #e3dcec;
+}
+.rich [data-m$="d"] {
+  font-size: 0.72em;
+  vertical-align: sub;
+  line-height: 0;
+}
+.rich [data-m$="u"] {
+  font-size: 0.72em;
+  vertical-align: super;
+  line-height: 0;
+}
+.rich img {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+}

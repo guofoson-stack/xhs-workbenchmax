@@ -338,7 +338,7 @@ function sniff(b: Buffer): "png" | "jpg" | "webp" | null {
 }
 
 /** 存到 data/covers/<dir>/，返回相对路径 */
-export async function saveImage(dir: `选题单/${string}` | "素材", file: File) {
+export async function saveImage(dir: `选题单/${string}` | `资料/${string}` | "素材", file: File) {
   if (file.size > MAX_FILE_MB * 1024 * 1024) throw new HttpError(400, `图片超过 ${MAX_FILE_MB}MB，导出时选小一点`);
   const buf = Buffer.from(await file.arrayBuffer());
   const ext = sniff(buf);
@@ -359,7 +359,7 @@ export async function copyImage(rel: string, ticketId: string) {
 }
 
 export async function removeImage(rel: string | null) {
-  if (!rel?.startsWith("选题单/") && !rel?.startsWith("素材/")) return;
+  if (!rel?.startsWith("选题单/") && !rel?.startsWith("素材/") && !rel?.startsWith("资料/")) return;
   const file = path.resolve(/*turbopackIgnore: true*/ COVER_DIR, rel);
   if (file.startsWith(path.resolve(COVER_DIR) + path.sep)) await fs.rm(file, { force: true });
 }
