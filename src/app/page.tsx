@@ -74,7 +74,7 @@ export default function TodayPage() {
                 <span>{c.length}</span>
               </h2>
               {c.map((x) => (
-                <button key={x.id} className={`tk ${x.mine ? "mine" : ""}`} onClick={() => (x.mine ? router.push(`/note/${x.id}?s=${x.st > 1 ? 9 : 7}`) : setSee(x))}>
+                <button key={x.id} className={`tk ${x.mine ? "mine" : ""}`} onClick={() => (x.mine ? router.push(`/note/${x.id}?s=${x.st > 1 ? 8 : 6}`) : setSee(x))}>
                   {(x.cover || x.thumb) && (
                     <span className="im">
                       {x.cover && <Pic path={x.cover} label="首图" />}
@@ -202,7 +202,7 @@ function See({ c, admin, onClose, reload }: { c: NoteCard; admin: boolean; onClo
             <span className="mut">{LANES[c.st]}。{admin ? "" : "别人的笔记你能看，不能改。"}</span>
           )}
           {(admin || c.st > 1) && (
-            <button className="gh" onClick={() => router.push(`/note/${c.id}?s=${c.st > 1 ? 9 : 7}`)}>
+            <button className="gh" onClick={() => router.push(`/note/${c.id}?s=${c.st > 1 ? 8 : 6}`)}>
               打开整篇
             </button>
           )}

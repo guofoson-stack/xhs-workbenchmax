@@ -710,3 +710,10 @@ td:first-child{font-weight:700;text-align:left}
 .hot [data-k]:hover{background-color:#1f5fa82e!important}
 .hot [data-k]:focus{background-color:#1f5fa81f!important;box-shadow:0 0 0 3px #1f5fa8!important}
 .hot [data-on]{box-shadow:0 0 0 2px #1f5fa8!important}
+
+/* 考试名太长：考试名一行，标题一行 */
+.v11 .tt.two{height:calc(76px + var(--more));line-height:1;display:flex;align-items:center;justify-content:center;font-size:50px}
+.v11 .tt.two>span{display:flex;flex-direction:column;align-items:center;gap:10px}
+.v11 .tt.two b{margin:0}
+.H2.v11 .tt.two b{font-size:64px}
+.T3.v11 .bt.two{flex-direction:column;height:140px;gap:8px;line-height:1.15;font-size:44px}

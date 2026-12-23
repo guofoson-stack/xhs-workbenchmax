@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { refreshMe } from "@/components/useMe";
-import { Ask, Dlg, Field, Tag, md, toast, useAct } from "@/components/wb/ui";
+import { Ask, Dlg, Field, Tag, toast, useAct } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import { fixCount, draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { COVERS, COVER_COLORS, KINDS, LAY, MAX_IMGS, STY, TOPS, canTop, layName, needPhoto, styName, type KindName } from "@/lib/draw/meta";
@@ -15,7 +15,7 @@ import { copyBody, copyText, pack, saveFinal } from "./out";
 import Pick, { usedTag } from "./Pick";
 import { Cover, Shot } from "./Shot";
 
-/** 9 步，每一步左边的面板 */
+/** 8 步，每一步左边的面板 */
 
 /* ---------- 1 新建笔记 ---------- */
 function Begin({ api: n, note, kit, list }: StepProps) {
@@ -122,74 +122,7 @@ function Begin({ api: n, note, kit, list }: StepProps) {
   );
 }
 
-/* ---------- 2 找对标 ---------- */
-function Bench({ api: n, note, kit }: StepProps) {
-  const [act, busy, err] = useAct();
-  const [all, setAll] = useState(false);
-  const now = kit.hits.find((h) => h.id === note.note_id);
-  const good = kit.hits.filter((h) => h.fit || h.id === note.note_id);
-  const l = all ? kit.hits : (good.length ? good : kit.hits).slice(0, 8);
-  const pick = (id: string) =>
-    act(async () => {
-      await n.flush();
-      n.put(await api(`/api/wb/notes/${note.id}`, { method: "PATCH", json: { note_id: id === note.note_id ? null : id } }));
-    });
-  return (
-    <>
-      <div className="card">
-        <h2>选一篇当参考</h2>
-        {err && <p className="bad">{err}</p>}
-        <div style={{ marginTop: 8 }}>
-          {l.map((h) => (
-            <button key={h.id} className="hit" aria-pressed={h.id === note.note_id} disabled={busy} onClick={() => pick(h.id)}>
-              <span className="dot" />
-              <span>
-                <b>{h.title}</b>
-                <br />
-                <Tag t="t3">{h.kind}</Tag> <span className="mut">{md(h.day)}</span> {!h.fit && <Tag t="t2">热度不够或者太久了</Tag>}
-              </span>
-              <span className="nb">
-                收藏
-                <br />
-                <b>{h.collects}</b>
-              </span>
-            </button>
-          ))}
-          {!kit.hits.length && (
-            <p className="mut">
-              还没有对标。可以先跳过这一步，也可以去素材库的爆款对标里加一篇。{" "}
-              <Link href="/hits" className="lk">
-                去加一篇
-              </Link>
-            </p>
-          )}
-        </div>
-        {kit.hits.length > l.length && (
-          <button className="gh sm" onClick={() => setAll(true)}>
-            看全部 {kit.hits.length} 篇
-          </button>
-        )}
-      </div>
-      {now && (
-        <div className="card" style={{ marginTop: 14 }}>
-          <h2>它是怎么写的</h2>
-          <ol className="dl">
-            {now.how.map((x, i) => (
-              <li key={i}>{x}</li>
-            ))}
-          </ol>
-          {now.url && (
-            <a className="lk" href={now.url} target="_blank" rel="noreferrer">
-              打开原笔记
-            </a>
-          )}
-        </div>
-      )}
-    </>
-  );
-}
-
-/* ---------- 3 定首图 ---------- */
+/* ---------- 2 定首图 ---------- */
 function CoverStep({ api: n, note, kit, setBig }: StepProps) {
   const c = note.spec.cov;
   const [act, busy, err] = useAct();
@@ -274,7 +207,7 @@ function CoverStep({ api: n, note, kit, setBig }: StepProps) {
   );
 }
 
-/* ---------- 4 选样式 ---------- */
+/* ---------- 3 选样式 ---------- */
 const sampleOf = (list: Img[], big: number) => list[big]?.mode === "F" ? list[big] : (list.find((i) => i.mode === "F") ?? list[0]);
 function StyleStep({ api: n, note, kit, list, look, big, setBig }: StepProps) {
   const s = note.spec;
@@ -288,7 +221,8 @@ function StyleStep({ api: n, note, kit, list, look, big, setBig }: StepProps) {
     <>
       <h2>选次图的样式</h2>
       <p className="mut">选一种，整篇的抬头、字体和颜色都跟着它。</p>
-      {STY.map((g) => (
+      {!note.city && !needPhoto(s.sty) && <p className="mut">这是全国性的考试，没有地标，所以不出地标风景这一组。</p>}
+      {STY.filter((g) => note.city || needPhoto(s.sty) || !needPhoto(g.list[0][0])).map((g) => (
         <div key={g.group}>
           <h3 style={{ marginTop: 18 }}>{g.group}</h3>
           <div className="pk">
@@ -329,7 +263,7 @@ function StyleStep({ api: n, note, kit, list, look, big, setBig }: StepProps) {
             <img key={p.id} className="ban3" src={fileUrl(p.path)} alt={`${p.city}地标`} style={{ objectPosition: `50% ${p.y * 100}%` }} />
           ))}
           <p className="mut">
-            {photos.length ? `${note.city}，照片库里有 ${photos.length} 张，一张图换一张。` : `${note.city ? `${note.city}还没有地标照片` : "还不知道这个考试在哪个城市"}，图上先空着。传一张，或者换别的样式。`}{" "}
+            {photos.length ? `${note.city}，照片库里有 ${photos.length} 张，一张图换一张。` : `${note.city ? `${note.city}还没有地标照片` : "全国性的考试没有地标"}，图上先空着。传一张，或者换别的样式。`}{" "}
             <Link href={`/photos${note.city ? `?city=${encodeURIComponent(note.city)}` : ""}`} className="lk">
               去地标照片
             </Link>
@@ -340,7 +274,7 @@ function StyleStep({ api: n, note, kit, list, look, big, setBig }: StepProps) {
   );
 }
 
-/* ---------- 5 选内容 ---------- */
+/* ---------- 4 选内容 ---------- */
 const sameRow = (r: Row) => (i: Img) => i.src === r.src && i.mode === r.mode;
 /** 图加进来时放在同一科后面，新的一科按顺序放 */
 const insert = (l: Img[], i: Img, rows: Row[]) => {
@@ -453,7 +387,7 @@ function Content({ api: n, note, kit, list, setBig }: StepProps) {
   );
 }
 
-/* ---------- 6 选排版 ---------- */
+/* ---------- 5 选排版 ---------- */
 function LayStep({ api: n, note, kit, list, look, big, setBig }: StepProps) {
   const s = note.spec;
   const img = sampleOf(list, big);
@@ -506,7 +440,7 @@ function LayStep({ api: n, note, kit, list, look, big, setBig }: StepProps) {
   );
 }
 
-/* ---------- 7 看成品 ---------- */
+/* ---------- 6 看成品 ---------- */
 function Final(p: StepProps) {
   const { api: n, note, kit, list, look, go, open } = p;
   const s = note.spec;
@@ -584,7 +518,7 @@ function Final(p: StepProps) {
           </button>
           <figcaption>首图</figcaption>
           <div className="row">
-            <button className="gh sm" disabled={!can} onClick={() => go(2)}>
+            <button className="gh sm" disabled={!can} onClick={() => go(1)}>
               换首图
             </button>
           </div>
@@ -651,7 +585,7 @@ function Final(p: StepProps) {
   );
 }
 
-/* ---------- 8 标题正文 ---------- */
+/* ---------- 7 标题正文 ---------- */
 function Words({ api: n, note, list }: StepProps) {
   const [act, busy, err] = useAct();
   const [tag, setTag] = useState("");
@@ -757,7 +691,7 @@ function Words({ api: n, note, list }: StepProps) {
   );
 }
 
-/* ---------- 9 审核发布 ---------- */
+/* ---------- 8 审核发布 ---------- */
 export function Reject({ id, onDone, onClose }: { id: string; onDone: (j: never) => void; onClose: () => void }) {
   const [t, setT] = useState("");
   const [act, busy, err] = useAct();
@@ -806,10 +740,10 @@ function Publish({ api: n, note, kit, list, again, go }: StepProps) {
       refreshMe();
     });
   const lack: [string, number][] = [];
-  if (!list.length) lack.push(["还没有次图", 4]);
-  if (!len) lack.push(["标题还没写", 7]);
-  if (len > MAX_TITLE) lack.push([`标题 ${len} 个字，超过 ${MAX_TITLE} 个要改短`, 7]);
-  if (!note.body.trim()) lack.push(["正文还没写", 7]);
+  if (!list.length) lack.push(["还没有次图", 3]);
+  if (!len) lack.push(["标题还没写", 6]);
+  if (len > MAX_TITLE) lack.push([`标题 ${len} 个字，超过 ${MAX_TITLE} 个要改短`, 6]);
+  if (!note.body.trim()) lack.push(["正文还没写", 6]);
   const o = outOf(kit);
   const box = (x: ReactNode) => (
     <div className="card st">
@@ -963,9 +897,9 @@ function Publish({ api: n, note, kit, list, again, go }: StepProps) {
           下载图片包
         </button>
       </div>
-      <p className="mut">再来一篇会换样式、换首图、换内容，考试和对标不变。</p>
+      <p className="mut">再来一篇会换样式、换首图、换内容，考试不变。</p>
     </>,
   );
 }
 
-export const STEP = [Begin, Bench, CoverStep, StyleStep, Content, LayStep, Final, Words, Publish];
+export const STEP = [Begin, CoverStep, StyleStep, Content, LayStep, Final, Words, Publish];

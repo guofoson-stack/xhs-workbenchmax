@@ -6,6 +6,7 @@ import { bare, isShortFact, isShortQuiz, toFact } from "@/lib/draw/blocks";
 import { COVERS, COVER_COLORS, LAY, MAX_IMGS, STYS, TOPS, canTop, isKind, type KindName, type Lay, type Mode, type Sty, type Top } from "@/lib/draw/meta";
 import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
+import { shortExam } from "@/lib/examName";
 import { againSpec, newSpec } from "@/lib/factoryPick";
 import type { ExamRow, Hit, Img, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use } from "@/lib/factoryTypes";
 import { SUBJECTS } from "@/lib/factoryTypes";
@@ -32,7 +33,7 @@ export const subjectOf = (s: { subject: string | null; kind: string; name: strin
 
 /** 印在图上的标题：资料名去掉页数和版本这类字 */
 const shortOf = (name: string) => {
-  const s = name.replace(/[（(【[].*?[)）\]】]/g, "").replace(/\d+\s*(页|题|道)|三色笔记|高频常识|高频考点|讲义|笔记|重点|20\d\d版?|\.pdf$/gi, "").replace(/非法$/, "常识").replace(/\s+/g, "").trim();
+  const s = name.replace(/[（(【[].*?[)）\]】]/g, "").replace(/[《》“”"_-]/g, "").replace(/\d+\s*(页|题|道)|三色笔记|三色|新版|完整版|电子版|背诵版|高频常识|高频考点|讲义|笔记|重点|20\d\d版?|\.pdf$/gi, "").replace(/非法$/, "常识").replace(/\s+/g, "").trim();
   return (s || name).slice(0, 10) + "重点";
 };
 
@@ -163,7 +164,7 @@ export function examRow(e: { id: string; name: string; short_name: string | null
     : e.features
       ? [e.features.slice(0, 120)]
       : [];
-  return { id: e.id, name: e.name, short: e.short_name || e.name, city, date, photos: photos.get(city) ?? 0, facts, checked: !!e.researched_at, can_delete: me.role === "admin" || e.created_by === me.id };
+  return { id: e.id, name: e.name, short: e.short_name || shortExam(e.name), city, date, photos: photos.get(city) ?? 0, facts, checked: !!e.researched_at, can_delete: me.role === "admin" || e.created_by === me.id };
 }
 export function examRows(me: User): ExamRow[] {
   const photos = new Map(all<{ city: string; n: number }>("select city, count(*) as n from photos group by city").map((r) => [r.city, r.n]));
@@ -303,7 +304,7 @@ export function cardOf(t: NoteDb, me: User): NoteCard {
 /** 图上写的考试名：有简称用简称 */
 export function namesOf(t: { exam_id: string | null; exam_name: string }) {
   const e = t.exam_id ? get<{ name: string; short_name: string | null; city: string | null }>("select name, short_name, city from exams where id = ?", t.exam_id) : undefined;
-  return { ex: (e?.short_name || t.exam_name).slice(0, 24), city: (e && (e.city ?? guessCity(e.name))) || guessCity(t.exam_name) };
+  return { ex: (e?.short_name || shortExam(t.exam_name)).slice(0, 24), city: e ? (e.city ?? guessCity(e.name)) : guessCity(t.exam_name) };
 }
 
 const noteDb = (id: string) => ticketOf(id) as NoteDb;

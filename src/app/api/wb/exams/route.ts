@@ -23,15 +23,15 @@ export async function POST(req: Request) {
     const me = await requireUser();
     const b = await req.json();
     const name = String(b.name ?? "").trim().slice(0, 40);
-    const city = String(b.city ?? "").trim().replace(/市$/, "").slice(0, 12);
+    const city = String(b.city ?? "").trim().replace(/市$/, "").slice(0, 12); // 空着就是全国性的考试
+    const short = String(b.short ?? "").trim().slice(0, 24);
     const date = String(b.date ?? "");
     if (!name) throw new HttpError(400, "考试名要填");
-    if (!city) throw new HttpError(400, "城市要填，用来带出地标照片");
     if (date && !/^20\d\d-\d\d-\d\d$/.test(date)) throw new HttpError(400, "笔试日期不对");
     if (get("select id from exams where name = ? or short_name = ?", name, name)) throw new HttpError(400, "这个考试已经有了");
     const id = newId();
     const info = { ...emptyInfo(), timeline: date ? [{ date, event: "笔试", basis: "本届" }] : [] };
-    run("insert into exams (id, name, category, city, info, created_by) values (?,?,?,?,?,?)", id, name, kindOf(name), city, JSON.stringify(info), me.id);
+    run("insert into exams (id, name, short_name, category, city, info, created_by) values (?,?,?,?,?,?,?)", id, name, short || null, kindOf(name), city, JSON.stringify(info), me.id);
     return NextResponse.json({ id });
   } catch (e) {
     return errorResponse(e);

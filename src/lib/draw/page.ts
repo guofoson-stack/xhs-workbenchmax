@@ -41,6 +41,28 @@ const inkNews = (s: Sty): Mark[] => (s.startsWith("M") ? [] : s === "H2" ? [[".o
 const over = (b: HTMLElement) => b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 2;
 const free = (b: HTMLElement) => Math.max(0, b.getBoundingClientRect().bottom - Math.max(0, ...[...b.children].map((e) => e.getBoundingClientRect().bottom)));
 
+const WIDE = 1130;
+/** 考试名和标题各占一行，绝不折行：先一起缩小，缩得太多就分成上下两行 */
+function fitTitle(e: HTMLElement, sty: Sty) {
+  const [x, t] = ["X", "T"].map((k) => [...e.querySelectorAll<HTMLElement>(`[data-k=${k}]`)].find((n) => n.offsetWidth));
+  if (!x || !t) return;
+  for (const n of [x, t, x.parentElement!]) n.style.whiteSpace = "nowrap";
+  const wide = (row: HTMLElement[]) => row[row.length - 1].getBoundingClientRect().right - row[0].getBoundingClientRect().left;
+  const fit = (row: HTMLElement[]) => {
+    const w = wide(row);
+    if (w > WIDE) row.map((n) => [n, parseFloat(getComputedStyle(n).fontSize)] as const).forEach(([n, f]) => (n.style.fontSize = `${Math.floor((f * WIDE) / w)}px`));
+  };
+  const [a, b] = [x, t].map((n) => n.getBoundingClientRect());
+  const stacked = b.top > a.top + a.height / 2;
+  if (stacked) return [[x], [t]].forEach(fit);
+  if (wide([x, t]) <= WIDE * 1.3) return fit([x, t]);
+  const box = x.closest<HTMLElement>(".tt, .bt")!;
+  // 横线纸和方格纸多出来的一行要正好是两格，后面的字才还落在线上
+  box.style.setProperty("--more", `${(LINE[sty] ?? 34) * 2}px`);
+  box.classList.add("two");
+  [[x], [t]].forEach(fit);
+}
+
 /** 空的页：抬头、顶部、纸 */
 function blank(a: Ask) {
   const { sty, ctx, title } = a;
@@ -51,15 +73,7 @@ function blank(a: Ask) {
     ? `<div class="in">${memoHead(sty, ctx, title, "知识点整理")}<div class="bd"></div>${memoFoot(sty)}</div>`
     : `${sty.startsWith("H") ? topOf(sty, a.top, ctx) : banner(sty, ctx, title)}<div class="sheet"><div class="in"><div class="tt"><span><span data-k="X">${esc(ctx.ex)}</span><b data-k="T">${esc(title)}</b></span></div><div class="bd"></div></div></div>`;
   stage().replaceChildren(e);
-  // 考试名太长就把标题缩小，保证一行放得下
-  const [x, t] = ["X", "T"].map((k) => [...e.querySelectorAll<HTMLElement>(`[data-k=${k}]`)].find((n) => n.offsetWidth));
-  if (x && t) {
-    const rows = Math.abs(x.getBoundingClientRect().top - t.getBoundingClientRect().top) > 40 ? [[x], [t]] : [[x, t]];
-    for (const row of rows) {
-      const w = row[row.length - 1].getBoundingClientRect().right - row[0].getBoundingClientRect().left;
-      if (w > 1130) row.map((n) => [n, parseFloat(getComputedStyle(n).fontSize)] as const).forEach(([n, f]) => (n.style.fontSize = `${Math.floor((f * 1130) / w)}px`));
-    }
-  }
+  fitTitle(e, sty);
   return [e, e.querySelector<HTMLElement>(".bd")!] as const;
 }
 

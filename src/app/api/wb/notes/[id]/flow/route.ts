@@ -35,7 +35,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const spec = parseJsonCol<Spec | null>(t.spec, null);
         const want = spec?.vers[spec.v]?.length ?? 0;
         const have = get<{ n: number }>("select count(*) as n from ticket_images where ticket_id = ?", id)!.n;
-        if (!want) throw new HttpError(400, "还没有次图，先到第 5 步选内容");
+        if (!want) throw new HttpError(400, "还没有次图，先到第 4 步选内容");
         if (!t.cover_path || have !== want) throw new HttpError(409, "图没有传全，再点一次提交");
         if (!t.title?.trim()) throw new HttpError(400, "还没写标题");
         if ([...t.title].length > MAX_TITLE) throw new HttpError(400, `标题超过 ${MAX_TITLE} 个字，小红书发不出去，先改短`);

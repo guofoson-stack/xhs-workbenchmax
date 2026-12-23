@@ -39,7 +39,7 @@ export default function NewNote({ exam, hit, onClose }: { exam?: string; hit?: {
         <Wait />
       ) : !d.exams.length ? (
         <div className="st">
-          <p>还没有考试。先录一个，写上考试名、城市和笔试日期。</p>
+          <p>还没有考试。先录一个，写上考试名和笔试日期。</p>
           <button className="btn" onClick={() => setAdd(true)}>
             录一个考试
           </button>

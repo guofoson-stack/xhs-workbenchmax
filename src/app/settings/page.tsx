@@ -205,7 +205,7 @@ function Words({ onClose }: { onClose: () => void }) {
         )
       ) : (
         <div className="st">
-          <p className="mut">第 8 步“发之前查一遍”用的词。已经有一份常见的，发现新的限流词加在下面。</p>
+          <p className="mut">第 7 步“发之前查一遍”用的词。已经有一份常见的，发现新的限流词加在下面。</p>
           <Field label="自己加的，一行一个。要写替换成什么，就写成：词|类别|替换成">
             <textarea rows={7} value={t ?? d.custom ?? ""} onChange={(e) => setT(e.target.value)} placeholder="上岸率|承诺夸大" />
           </Field>

@@ -4,7 +4,7 @@ import type { Check, TicketStatus } from "@/lib/ticketTypes";
 /** 组装台前后端共用的类型 */
 
 export const LANES = ["待做", "制作中", "待审核", "待发布", "已发布"] as const;
-export const STEPS = ["新建笔记", "找对标", "定首图", "选样式", "选内容", "选排版", "看成品", "标题正文", "审核发布"] as const;
+export const STEPS = ["新建笔记", "定首图", "选样式", "选内容", "选排版", "看成品", "标题正文", "审核发布"] as const;
 export type Subject = "公基" | "行测" | "时政" | "其他";
 export const SUBJECTS: Subject[] = ["公基", "行测", "时政", "其他"];
 

@@ -36,7 +36,7 @@ export type Open = { t: "zoom"; i: number } | { t: "edit"; i: number } | null;
 export const nameOf = (kit: Kit, i: Img) => rowOf(kit.rows, i)?.name ?? (i.src ? "资料不在了" : "旧版做的图");
 export const segName = (kit: Kit, i: Img) => segOf(kit.rows, i)?.title ?? "";
 
-/** 组装台：一篇笔记从第 1 步做到第 9 步 */
+/** 组装台：一篇笔记从第 1 步做到第 8 步 */
 export default function Note({ id }: { id: string }) {
   const router = useRouter();
   const q = useSearchParams();
@@ -47,11 +47,11 @@ export default function Note({ id }: { id: string }) {
   const note = n.s?.note;
   const kit = n.s?.kit;
   const at = Number(q.get("s") ?? NaN);
-  const step = at >= 1 && at <= 9 ? at - 1 : note && note.st > 1 ? 8 : 0;
+  const step = at >= 1 && at <= 8 ? at - 1 : note && note.st > 1 ? 7 : 0;
   useBusy(!!n.lost);
   // 右边大图：选样式、内容、排版和写标题时先看第 1 张次图，其他步骤看首图；点过小图就按点的来
   const [seen, setSeen] = useState<{ step: number; i: number } | null>(null);
-  const big = seen?.step === step ? seen.i : step > 2 && step !== 8 ? 0 : -1;
+  const big = seen?.step === step ? seen.i : step > 1 && step !== 7 ? 0 : -1;
   const setBig = useCallback((i: number) => setSeen({ step, i }), [step]);
 
   const go = useCallback(
@@ -113,11 +113,10 @@ export default function Note({ id }: { id: string }) {
       await n.flush().catch(() => {});
       const { id: next } = await api<{ id: string }>("/api/wb/notes", { json: { again: id } });
       toast("新的一篇开好了：样式、首图和内容都换了");
-      router.push(`/note/${next}?s=7`);
+      router.push(`/note/${next}?s=6`);
     });
   const small = [
     note.kind,
-    kit.hits.find((h) => h.id === note.note_id) ? `藏 ${kit.hits.find((h) => h.id === note.note_id)!.collects}` : "还没选",
     spec.cov.own ? "自己传的" : COVERS[spec.cov.i],
     styNo(spec.sty) + (spec.top ? " 换了顶部" : ""),
     `${list.length} 张`,
@@ -126,7 +125,7 @@ export default function Note({ id }: { id: string }) {
     `${[...(note.title ?? "")].length} 个字`,
     LANES[note.st],
   ];
-  const wide = step === 6;
+  const wide = step === 5;
   const P = STEP[step];
   const props: StepProps = { api: n, note, kit, list, look, go, big: Math.min(big, list.length - 1), setBig, open, again };
   const saved = note.st > 1;
@@ -177,8 +176,8 @@ export default function Note({ id }: { id: string }) {
       </nav>
       <div className={wide ? "" : "work"}>
         <section>
-          {/* 第 9 步的按钮按状态来，不跟着锁 */}
-          <fieldset disabled={!note.can_edit && step < 8 && step !== 6}>
+          {/* 第 8 步的按钮按状态来，不跟着锁 */}
+          <fieldset disabled={!note.can_edit && step < 7 && step !== 5}>
             <P {...props} />
           </fieldset>
           <div className="next">
@@ -187,7 +186,7 @@ export default function Note({ id }: { id: string }) {
                 上一步
               </button>
             )}
-            {step < 8 && (
+            {step < 7 && (
               <button className="btn" onClick={() => go(step + 1)}>
                 下一步：{STEPS[step + 1]}
               </button>
@@ -206,7 +205,7 @@ const NONE: Img[] = [];
 /** 不能改的时候说清楚为什么，给一个能点的办法 */
 function Gate({ note, n, step }: { note: NoteFull; n: NoteApi; step: number }) {
   const [act, busy, err] = useAct();
-  if (note.can_edit && note.owner_id) return note.back && step < 8 ? <p className="warn">被退回了，要改：{note.back}</p> : null;
+  if (note.can_edit && note.owner_id) return note.back && step < 7 ? <p className="warn">被退回了，要改：{note.back}</p> : null;
   const flow = (action: string, say: string) =>
     act(async () => {
       n.put(await api(`/api/wb/notes/${note.id}/flow`, { json: { action } }));
@@ -222,7 +221,7 @@ function Gate({ note, n, step }: { note: NoteFull; n: NoteApi; step: number }) {
         </button>
       </div>
     );
-  if (step === 8) return null;
+  if (step === 7) return null;
   const mine = note.mine || note.can_review;
   return (
     <div className="warn">

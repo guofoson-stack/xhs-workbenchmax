@@ -91,9 +91,9 @@ export default function HotPage() {
                   <li key={f}>{f}</li>
                 ))}
                 {!e.checked && <li className="w">科目和题型还没查过，发之前按官方公告核对</li>}
-                <li className={e.photos ? "" : "w"}>
+                <li className={e.photos || !e.city ? "" : "w"}>
                   {!e.city ? (
-                    "还不知道是哪个城市"
+                    "全国性的考试，不用地标照片"
                   ) : e.photos ? (
                     `${e.city}的地标照片有 ${e.photos} 张`
                   ) : (
@@ -112,7 +112,7 @@ export default function HotPage() {
               </button>
               <div className="row">
                 <button className="gh sm" onClick={() => setDlg({ t: "edit" })}>
-                  改城市和日期
+                  改名字、城市和日期
                 </button>
                 <button
                   className="gh sm"

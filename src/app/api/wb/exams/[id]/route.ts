@@ -20,7 +20,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     await requireUser();
     const e = examDb((await ctx.params).id);
     const b = await req.json();
-    if (b.city !== undefined) run("update exams set city = ? where id = ?", String(b.city).trim().replace(/市$/, "").slice(0, 12) || null, e.id);
+    if (b.city !== undefined) run("update exams set city = ? where id = ?", String(b.city).trim().replace(/市$/, "").slice(0, 12), e.id);
     if (b.short !== undefined) run("update exams set short_name = ? where id = ?", String(b.short).trim().slice(0, 24) || null, e.id);
     if (b.date !== undefined) {
       if (b.date && !/^20\d\d-\d\d-\d\d$/.test(b.date)) throw new HttpError(400, "笔试日期不对");
