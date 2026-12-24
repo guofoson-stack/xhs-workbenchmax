@@ -113,8 +113,25 @@ export function parseKey(lines, i = 0) {
       x.a = [...x.e.matchAll(/(?:答案(?:为|是|选)?\s*[:：]?|故(?:本题)?(?:应)?选(?:择)?|本题(?:应)?选(?:择)?|因此选(?:择)?)\s*([A-E]{1,5})(?![A-Za-z])/g)].at(-1)?.[1] || "";
   return { tab, ex: ex.filter((x) => x.a || x.e) };
 }
+/** 大题标题后面的括号太长，折成了两三行的，接回一行：“一、判断题（本大题共 20 小题……正确” “的选 A）” */
+const whole = (l) => {
+  const out = [];
+  const open = (t) => (t.match(/[（(]/g) || []).length > (t.match(/[)）]/g) || []).length;
+  for (let i = 0; i < l.length; i++) {
+    let t = l[i].trim();
+    if (/^[一二三四五六七八九十]+\s*、\s*[^，。？！：（(]{2,14}\s*[（(]/.test(t) && open(t)) {
+      let k = i + 1,
+        s = t;
+      while (k < l.length && k <= i + 3 && open(s) && !/^(\d{1,3}\s*[.．、]|[A-E]\s*[.．、]|[一二三四五六七八九十]+\s*、)/.test(l[k].trim())) s += l[k++].trim();
+      if (!open(s)) [t, i] = [s, k - 1];
+    }
+    out.push(t);
+  }
+  return out;
+};
 /** key：题目和答案分成两个文件时，另一个文件里读出来的答案 */
-export function parsePaper(lines, key) {
+export function parsePaper(raw, key) {
+  const lines = whole(raw);
   const SEC = /^[一二三四五六七八九十]+\s*、\s*([^，。？！：]{2,14}?)\s*([（(].*[）)])?$/,
     OPT = /^[A-E]\s*[.．、]/,
     ANS = /^(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\s*[:：])\s*([A-E]{1,5}|正确|错误|√|×)/;
