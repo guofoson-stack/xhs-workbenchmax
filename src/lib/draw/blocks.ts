@@ -86,7 +86,7 @@ export function toFact(p: PieceRow, ed: Edits = {}): Fact | null {
   if (p.off || !q) return null;
   const at = (k: string, v: string) => ed[`${p.n}.${k}`] ?? v;
   const m = /^(\d{4}年\d{1,2}月)(\d{1,2}日)[，,]?/.exec(q.s);
-  const s = (m ? q.s.slice(m[0].length) : q.s).replace("（多选）", "");
+  const s = (m ? q.s.slice(m[0].length) : q.s).replace(q.a.length > 1 ? "" : "（多选）", "");
   const blanks = (s.match(/（\s*）/g) ?? []).length;
   let f = "";
   if (q.a.length === 1 && blanks && !/(正确的|错误的|不属于|表述|说法|不包括|不正确|不是|下列)/.test(s)) {
@@ -101,5 +101,12 @@ export function toFact(p: PieceRow, ed: Edits = {}): Fact | null {
 export const isShortFact = (x: Fact) => !!x.f && bare(x.f).length <= 78;
 /** 一道题占多少地方：题干加选项的字数，题号和行距按 20 个字算 */
 export const quizSize = (x: Fact) => bare(x.s).length + x.o.join("").length + 20;
-/** 能上题目图的：多选和长一点的也收，太长的、答案填不回去的不收 */
-export const isShortQuiz = (x: Fact) => bare(x.s).length <= 130 && (x.s.match(/（　）/g) ?? []).length === 1 && !!x.a && x.o.join("").length <= 96;
+/** 一道题大约排几行，切段用：题干和解析一行 44 个字，选项怎么分行和 forms.ts 一样，题和题之间算半行 */
+export const quizLines = (x: Fact) => {
+  const o = x.o.map((v) => bare(v).length);
+  const per = o.reduce((n, v) => n + v, 0) <= 30 ? 4 : Math.max(...o) <= 12 ? 2 : 1;
+  const text = (s: string) => Math.ceil(bare(s).length / 44);
+  return text(x.s) + (per > 1 ? Math.ceil(x.o.length / per) : x.o.reduce((n, o) => n + text(o), 0)) + text(x.x) + 0.5;
+};
+/** 能上题目图的：有答案、有选项，不超过半页。漏一道买家都会看出来，所以多选、长题、几个空的都收 */
+export const isShortQuiz = (x: Fact) => !!x.a && x.o.length > 1 && quizSize(x) <= 520;

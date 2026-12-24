@@ -20,6 +20,7 @@ export default function SourceClient({ id }: { id: string }) {
   const [only, setOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
+  const [redo, setRedo] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(new Map<number, { left: number; saved: PieceRow }>());
@@ -83,8 +84,51 @@ export default function SourceClient({ id }: { id: string }) {
     setBusy(false);
   }
 
+  /** 用新的读法重新读一遍。原文件留着的直接读，没留的让人再选一次 */
+  async function again(file?: File) {
+    setErr("");
+    setRedo("正在打开");
+    try {
+      const f = file ?? new File([await (await fetch(fileUrl(s.file))).blob()], `${s.name}.pdf`, { type: "application/pdf" });
+      const { uploadPdf } = await import("@/lib/reader/upload");
+      const r = await uploadPdf(f, s.name, setRedo, () => false);
+      if (r.id === id) await load();
+      else router.push(`/content/${r.id}`);
+      if (r.kept) setErr("旧的那份改过字，先留着，不要了就到素材库里删掉");
+      else if (file && !r.again && !r.existed && r.id !== id) setErr("这不是同一个文件，按新资料存了");
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setRedo("");
+  }
+
   return (
     <div>
+      {s.stale && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#fbf0dc] px-4 py-3 text-sm text-[#8a5200]">
+          <span>{redo || "这份是用旧的读法读的。新读法会把图片里的字认成文字，题目也读得更全。"}</span>
+          {!redo &&
+            (s.file ? (
+              <button className="btn-ghost" onClick={() => void again()}>
+                重新读一遍
+              </button>
+            ) : (
+              <label className="btn-ghost cursor-pointer">
+                选原来的 PDF，重新读
+                <input
+                  type="file"
+                  accept=".pdf"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void again(f);
+                  }}
+                />
+              </label>
+            ))}
+        </div>
+      )}
       <div className="mb-[18px] flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
         <div className="min-w-0">
           <Link href="/content" className="inline-flex min-h-8 items-center text-[15px] font-semibold text-brand hover:underline">

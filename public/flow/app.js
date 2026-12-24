@@ -52,7 +52,7 @@ let tc = null; const typesOf = (x = X()) => {
 };
 const typeOf = (k) => (N().offs?.[Dt.parts(k)[1]] ? "" : Dt.catOf(k, X()));
 const exName = (id) => kit().exams.find((e) => e.id === id)?.name || "别的考试";
-const docs = (t, x = X()) => (isP(t) ? Dt.papers(t, x).map((p) => ({ id: p.id, n: p.title, c: p.order.length, lent: Dt.lent(p.id, x) && p.exam })) : [...new Map(Dt.rows(t, x).map((r) => [r.src, { id: r.src, n: r.from, lent: !!r.exam_id && r.exam_id !== x.id && exName(r.exam_id) }])).values()]);
+const docs = (t, x = X()) => (isP(t) ? Dt.papers(t, x).map((p) => ({ id: p.id, n: p.title, c: p.order.length, lent: Dt.lent(p.id, x) && p.exam })) : [...new Map(Dt.rows(t, x).map((r) => [r.src, { id: r.src, n: r.from, stale: r.stale, lent: !!r.exam_id && r.exam_id !== x.id && exName(r.exam_id) }])).values()]);
 const waits = (t, x = X()) => kit().wait.filter((w) => Dt.srcType(w, x) === t);
 let mc = null; const max = (t) => { const x = X(), o = JSON.stringify(N().offs || {}); if (mc?.k !== kit() || mc.x !== x || mc.o !== o) mc = { k: kit(), x, o, m: {} }; return (mc.m[t] ??= Dt.room(t, x, N().offs)); };
 /** 想放几张。没定过的：公基行测各 2 张、时政 1 张、押题卷 2 张，考试自己的资料 1 张，别的 0 张 */
@@ -84,7 +84,9 @@ const fit = () => {
   if (!n.sty) n.sty = free(styList()); if (!n.pap) n.pap = free(PAP);
   /* 顶部：新笔记轮着配一种，免得篇篇一样；已经出过图的旧笔记还是原来的小笔栏 */ if (n.top == null) n.top = n.vers || n.far > 4 ? "" : TOPS[Dt.hash(note().id) % TOPS.length][0];
   if (!n.vers) { n.vers = [[], [], []]; n.v = 0; n.at = 0; }
-  n.vers = n.vers.map((l) => l.filter((k) => typeOf(k)));
+  /* 资料换成新读法那一份了：没动手改过的图，跟着换成新的 */
+  const swapped = (k) => { const r = !isY(k) && Dt.rowOf(k); return !!r && r.past && !n.sc[pkey(k, n)] && kit().rows.some((q) => !q.past && q.from === r.from); };
+  n.vers = n.vers.map((l) => l.filter((k) => typeOf(k) && !swapped(k)));
   for (let v = 0; v < n.vers.length; v++) for (const t of typesOf(x)) n.vers[v] = setCat(n.vers[v], t, v, n);
   n.at = Math.max(0, Math.min(n.at, n.vers[n.v].length - 1));
 };
@@ -223,7 +225,7 @@ const v2 = () => {
   const n = N(), x = X(), ts = typesOf(x);
   const li = (t) => {
     const d = docs(t), w = waits(t), m = max(t), c = d.length ? cnt(t) : 0, name = esc(tn(t)), many = d.length > 1, us = d.length ? [...new Set(isP(t) ? Dt.papers(t, x, n.offs).flatMap((p) => p.order.map((q) => q.who)) : Dt.rows(t, x, n.offs).flatMap((r) => r.segs.map((s) => Dt.usedBy(`${r.mode}~${r.src}~${s.a}`))))].filter(Boolean) : [];
-    const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.lent ? ` <span class="tag">从${esc(y.lent)}拿来的</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("还回去", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
+    const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.stale ? ' <span class="tag t2">旧读法读的，同一个文件再传一次就换成新的</span>' : ""}${y.lent ? ` <span class="tag">从${esc(y.lent)}拿来的</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("还回去", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
     return `<li class="li ${c ? "on" : ""}"><b>${name}</b><div class="src">${d.length ? `${d.map(file).join("")}<span class="mut">${many ? "打勾的才会抽，" : ""}最多 ${m} 张</span> ${us.length ? `<span class="tag t2">${us.map(esc).join("、")}用过一部分，先抽没用过的</span>` : ""}` : `<span class="mut">${wish(t) ? `想放 ${wish(t)} 张，还没有资料` : "还没有资料"}</span>`}${w.map((q) => `<br><span class="tag t2">还没核对</span> ${esc(q.name)} <a class="lk" href="/content/${esc(q.id)}" target="_blank">打开看看</a> ${btn("没问题，能用了", "okdoc", q.id, "lk")}${ops("src", q.id, q.name)}`).join("")}</div>${d.length ? `<div class="num">${btn("−", "num", t + ",-1", "", `aria-label="${name}少一张" ${c ? "" : "disabled"}`)}<output>${c}</output>${btn("+", "num", t + ",1", "", `aria-label="${name}多一张" ${c >= m || total() >= MAX ? "disabled" : ""}`)}</div>` : upb(t, "传" + name, "gh")}</li>`;
   };
   return `<div class="hd"><h2>要放哪些内容，各几张？</h2><p>资料只分两种：所有考试通用的，和这个考试自己的。不想放的调成 0 张。同一个考试的下一篇会照这次的来。</p></div><div class="two"><div>
@@ -395,10 +397,10 @@ const linesOf = async (u) => { if (u.lines) return u.lines; if (/\.docx$/i.test(
 /** 知识点：读字、分段，存进内容库 */
 const saveSrc = async (u) => {
   const x = X(), name = u.n.replace(/\.(pdf|docx)$/i, "").slice(0, 60), more = { label: u.lb, exam_id: u.sc === "o" ? x.id : "" }, say = (t) => { if (u.why !== t) { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; else if (S.step === 4) draw(); } };
-  const r = u.word || /\.docx$/i.test(u.n) ? await B.saveWord(u.word || (u.word = await B.readWord(u.f)), name, more) : await B.savePdf(u.f, name, say, more); u.src = r.id; u.old = 0; u.fix = 0; let pre = "";
+  const r = u.word || /\.docx$/i.test(u.n) ? await B.saveWord(u.word || (u.word = await B.readWord(u.f)), name, more) : await B.savePdf(u.f, name, say, more); u.src = r.id; u.old = 0; u.fix = 0; let pre = r.again ? "用新的读法重新读了，旧的那份已经换掉。" : r.kept ? "用新的读法重新读了。旧的那份你们改过字，先留着，不要了就删掉。" : "";
   /* 以前传过的不动它原来的名字和归属。是别的考试的，就拿过来用 */
   if (r.existed) { u.fix = 1; pre = "以前传过，直接用那份。"; if (r.exam_id && r.exam_id !== x.id) { await B.api("/api/wb/lends", { json: { exam_id: x.id, ref: r.id, on: true } }); pre = `${exName(r.exam_id)}传过这份，直接拿过来用了。`; } }
-  await B.reload(); const s = (await B.api("/api/sources")).sources.find((q) => q.id === r.id); if (s && r.existed) { u.lb = s.label; u.sc = s.exam_id ? "o" : "c"; }
+  await B.reload(); const s = (await B.api("/api/sources")).sources.find((q) => q.id === r.id); if (s && (r.existed || r.again || r.kept)) { u.lb = s.label; u.sc = s.exam_id ? "o" : "c"; }
   u.st = "ok"; u.ask = 0; u.why = `${pre}${u.sc === "c" ? "所有考试通用" : "只给这个考试"}，叫“${u.lb}”。大约能出 ${s?.cards ?? "几"} 张图${s?.warns ? `，有 ${s.warns} 处要留意` : ""}${u.word?.skip ? `，里面的 ${u.word.skip} 张图片没有收进来` : ""}。`; took(uType(u));
   if (u.oldp) { const id = u.oldp; u.oldp = ""; await B.api("/api/wb/papers/" + id, { method: "DELETE" }).then(() => { Dt.forget(id); return B.reload(); }, () => {}); }
 };

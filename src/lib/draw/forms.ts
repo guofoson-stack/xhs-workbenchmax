@@ -233,7 +233,9 @@ export const news = (l: News[]) => {
       const day = b.d ? `<b class="dy">${sp(b.d)}</b>` : "";
       n++;
       if (b.t === "S") return `<div class="e"><i>${n}</i><span>${day}<span${at(b.n + ".f")}>${red(b.f)}</span>${b.x ? `<em${at(b.n + ".x")}>${plainText(b.x)}</em>` : ""}</span></div>`;
-      const stem = plainText(b.s).replace("（　）", `（<b class="an">${b.a}</b>）`);
+      // 只有一个空的把答案填进去；几个空的、没有空的，看标红的选项
+      const one = (b.s.match(/（　）/g) ?? []).length === 1;
+      const stem = one ? plainText(b.s).replace("（　）", `（<b class="an">${b.a}</b>）`) : plainText(b.s);
       const opts = b.o.map((o, j) => `<span class="${b.a.includes("ABCDE"[j]) ? "ok" : ""}"><i>${"ABCDE"[j]}</i><span${at(`${b.n}.o${j}`)}>${plainText(o)}</span></span>`).join("");
       return `<div class="q${b.x ? "" : " no"}"><div class="ql"><div class="st"><i>${n}</i><span>${day}<span${at(b.n + ".s")}>${stem}</span></span></div><div class="op ${cols(b.o)}${b.o.join("").length <= 30 ? " r4" : ""}">${opts}</div></div><div class="ans"><span${at(b.n + ".x")}>${plainText(b.x)}</span></div></div>`;
     })

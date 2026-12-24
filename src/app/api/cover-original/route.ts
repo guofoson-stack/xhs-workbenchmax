@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { COVER_DIR } from "@/lib/db";
 
-const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
+const MIME: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", pdf: "application/pdf" };
 
 /** 查看入库笔记的原封面（存在 data/covers 里） */
 export async function GET(req: Request) {

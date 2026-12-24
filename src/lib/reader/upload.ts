@@ -105,8 +105,19 @@ export async function eyeLines(file: File, say: (s: string) => void): Promise<st
   }
 }
 
+/** 文件指纹：认是不是同一个文件。局域网里用的是 http，浏览器自带的加密用不了，所以自己算 */
+async function hashOf(file: File) {
+  const b = new Uint8Array(await file.arrayBuffer());
+  let [x, y] = [0xdeadbeef, 0x41c6ce57];
+  for (let i = 0; i < b.length; i++) {
+    x = Math.imul(x ^ b[i], 2654435761);
+    y = Math.imul(y ^ b[i], 1597334677);
+  }
+  return `${b.length}-${(x >>> 0).toString(36)}${(y >>> 0).toString(36)}`;
+}
+
 /** 读一份 PDF 并存进内容库。读文字、认图、拆段都在这台电脑的浏览器里做，不联网 */
-export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean, more: Record<string, string> = {}): Promise<{ id: string; name: string; existed: boolean }> {
+export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean, more: Record<string, string> = {}): Promise<{ id: string; name: string; existed: boolean; again?: boolean; kept?: boolean }> {
   const pdf = await loadPdf(file);
   const { doc, task } = pdf;
   const halt = () => {
@@ -115,10 +126,13 @@ export async function uploadPdf(file: File, name: string, say: (s: string) => vo
   let id = "";
   let done = false;
   try {
+    const hash = await hashOf(file);
+    const { old } = await api<{ old: { id: string; name: string; existed: boolean } | null }>(`/api/sources?${new URLSearchParams({ hash, name, pages: String(doc.numPages) })}`);
+    if (old) return old;
     const { pages, ocr } = await scans(pdf, file, say, halt);
     const r = read(pages);
     say("正在保存");
-    const made = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, kind: r.kind, pages: pages.length, total: r.total, missing: r.missing, blank: r.blank, ocr, pieces: r.pieces, ...more } });
+    const made = await api<{ id: string; name: string; existed: boolean; again?: boolean; kept?: boolean }>("/api/sources", { json: { name, kind: r.kind, pages: pages.length, total: r.total, missing: r.missing, blank: r.blank, ocr, hash, pieces: r.pieces, ...more } });
     if (made.existed) return made;
     id = made.id;
     const shots: { n: number; i: number; at: Shot }[] = r.pieces.flatMap((p, n) => (p.im ?? []).map((at, i) => ({ n, i, at })));
@@ -153,6 +167,11 @@ export async function uploadPdf(file: File, name: string, say: (s: string) => vo
       await api(`/api/sources/${id}/pages`, { form });
       page.cleanup();
     }
+    halt();
+    // 原文件留一份，留不下也不影响用
+    const keep = new FormData();
+    keep.append("file", file, "file.pdf");
+    await api(`/api/sources/${id}`, { method: "PUT", form: keep }).catch(() => {});
     await api(`/api/sources/${id}`, { method: "PATCH", json: { status: "ready" } });
     done = true;
     return made;

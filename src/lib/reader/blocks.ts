@@ -1,3 +1,4 @@
+import { ANS, ANSWER, JUDGE, isSection, judgeOf, keepGap, keysOf, noAds, saidOf } from "./quiz";
 import type { Box, Char, Fill, Scan } from "./scan";
 
 /**
@@ -36,6 +37,8 @@ export interface Piece {
   warn?: string;
   /** 目录、颜色说明这类，默认不拿去做图 */
   off?: boolean;
+  /** 去掉的广告，对字数的时候要算上 */
+  cut?: string;
 }
 export interface Read {
   kind: "note" | "quiz";
@@ -51,12 +54,12 @@ const IMG = "\uFFFC";
 const MARK = /^(\d+[.、．]|[（(]\d+[)）]|[①-⑳]|[A-E][.、．]|【|※|◆|★|[（(][一二三四五六七八九十]+[）)]|[一二三四五六七八九十]+、|高频考点|随笔练习|正确答案)/;
 const OPTION = /^[A-E][.、．]/;
 const END = /[。：；？！:;?!）)]$/;
-/** 答案的几种写法：【答案】、【参考答案】、参考答案：、正确答案：、答案： */
-const ANS = "(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\\s*[:：])";
 const EX = /^(随笔|随堂|课后|课堂|巩固|真题|强化)?(练习|演练)题?$/;
 
 export const plain = (s: string) => s.replace(/\[\/?[kgaw]?[du]?\]/g, "").replace(/\[i\d+\]/g, "");
-const squeeze = (s: string) => s.replace(/\s/g, "");
+/** 有的 PDF 里夹着看不见的控制符，印出来是个方框 */
+const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const squeeze = (s: string) => s.replace(/\s/g, "").replace(CTRL, "");
 /** 只去掉中文旁边多余的空格 */
 const tidy = (s: string) => {
   const M = "(?:\\[\\/?[kgaw]?[du]?\\])*";
@@ -219,7 +222,7 @@ class Text {
         continue;
       }
       this.mark(!c.c.trim() ? this.cur : flat ? c.mark.replace(/[kgaw]/g, "") : c.mark);
-      this.s += c.c;
+      this.s += c.c.replace(CTRL, "");
     }
     return this;
   }
@@ -691,8 +694,8 @@ export function read(all: Scan[]): Read {
 
   const quiz = readQuiz(items, isHead, levelOf, left, S);
   const note = quiz ? null : readNote(items, isHead, levelOf, coloured, full, left, S);
-  const pieces = quiz ?? note!.pieces;
-  for (const p of pieces) p.warn = p.warn || eyed(p, pages[p.page - 1]) || check(p);
+  const pieces = quiz?.pieces ?? note!.pieces;
+  for (const p of pieces) p.warn = [p.warn, eyed(p, pages[p.page - 1])].filter(Boolean).join("。") || check(p);
 
   /* 对一遍：原文每个字都要在内容里 */
   const have = new Map<string, number>();
@@ -701,13 +704,15 @@ export function read(all: Scan[]): Read {
   };
   kept.forEach((cs) => put(cs.map((c) => c.c).join(""), 1));
   const total = [...have.values()].reduce((a, b) => a + b, 0);
-  pieces.forEach((p) => put(textOf(p), -1));
+  pieces.forEach((p) => put(textOf(p) + plain(p.cut ?? ""), -1));
+  put(quiz?.extra ?? "", -1); // 集中放的答案已经配到每道题上了
   put(note?.again ?? "", -1); // 跨页的表，表头印了两遍只留一遍
   // 题目的答案统一记成“【答案】”，原文写的“参考答案：”多出来的那几个字不算漏
   if (quiz) for (const m of kept.map((cs) => cs.map((c) => c.c).join("")).join("").match(/(?:参考|正确)?答案\s*[:：]/g) ?? []) put(m.replace("答案", ""), -1);
   const shot = pieces.flatMap((p) => p.im ?? []);
   // 截成图的字也算在内
   kept.forEach((cs, n) => put(cs.filter((c) => shot.some((b) => b.page === n + 1 && inside((c.x + c.x1) / 2, c.y - c.size * 0.35, b, 0))).map((c) => c.c).join(""), -1));
+  if (quiz) for (const c of ".．、。") have.delete(c); // 题号、选项后面的点，各家写法不一样
   const missing = [...have].filter(([, v]) => v > 0).map(([c, v]) => c.repeat(v)).join("");
   return { kind: quiz ? "quiz" : "note", pieces, total, missing, blank: pages.flatMap((p, n) => (p.chars.some((c) => c.c.trim()) ? [] : [n + 1])) };
 }
@@ -850,31 +855,43 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
   return { pieces, again };
 }
 
-/** 整份都是题的资料：题号、选项、答案、解析、【拓展】。不是这种就返回 null */
-function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): Piece[] | null {
+/** 整份都是题的资料：题号、选项、答案、解析、【拓展】。答案跟在题后面、填在括号里、集中放在最后的都认。不是这种就返回 null */
+function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): { pieces: Piece[]; extra: string } | null {
+  const HAS = new RegExp(ANS);
   const all = items.flat().flatMap((i) => (i.line ? [i.line] : []));
-  const answers = all.filter((l) => new RegExp(ANS).test(l.text)).length;
-  if (answers < 10) return null;
-  const parts: { head?: Line; ls: Line[]; no: number; pics?: Shot[] }[] = [];
+  const answers = all.filter((l) => HAS.test(l.text)).length;
+  // 答案集中放在后面的：先把答案那几行拿出来
+  const keys = answers < 5 || all.filter((l) => new RegExp(`^\\d{1,3}\\s*[.．、:：]?\\s*${ANS}`).test(l.text)).length > answers * 0.7 ? keysOf(all.map((l) => l.text)) : { sets: [], used: new Set<number>() };
+  const keyed = keys.sets.reduce((n, k) => n + k.size, 0) >= 5;
+  // 目录（后面一串点）不是题
+  const skip = new Set([...(keyed ? [...keys.used].map((i) => all[i]) : []), ...all.filter((l) => /[.．·…]{8,}\s*\d{0,3}\s*$/.test(l.text))]);
+  const parts: { head?: Line; ls: Line[]; no: number; pics?: Shot[]; sec: number }[] = [];
+  let sec = -1;
   for (const it of items.flatMap((page, i) => page.map((x) => ({ ...x, n: i + 1 })))) {
     if (it.img && parts.length) (parts[parts.length - 1].pics ??= []).push({ ...it.img, page: it.n });
-    if (!it.line) continue;
+    if (!it.line || skip.has(it.line)) continue;
     const l = it.line;
-    const m = /^(\d{1,3})[.．、]/.exec(l.text);
+    const m = /^(\d{1,3})\s*[.．、]/.exec(l.text);
     const cur = parts[parts.length - 1];
     const no = m ? +m[1] : 0;
-    // 题号接着上一题的。中间缺一两道（贴成图没认出来的）也接得上，前提是上一题已经写完答案
+    const ended = !!cur?.no && cur.ls.some((x) => HAS.test(x.text) || (OPTION.test(x.text) && (keyed || !answers)));
+    const like = /^\d{1,3}\s*[.．、]\s*\D|^\d{1,3}\s*[.．、]\s*\d{1,4}\s*[年月日]/.test(l.text);
+    // 题号接着上一题的。中间缺一两道（贴成图没认出来的）也接得上，前提是上一题已经写完答案。写完了又从 1 开始的是新的一节
     const next = (v: number) => {
       const last = parts.findLast((p) => p.no)?.no ?? 0;
-      return v === last + 1 || (v === 1 && (!cur || !!cur.head)) || (v > last && v <= last + 3 && !!cur?.no && cur.ls.some((x) => new RegExp(ANS).test(x.text)) && /^\d{1,3}[.．、]\s*\D|^\d{1,3}[.．、]\d{1,4}[年月日]/.test(l.text));
+      return v === last + 1 || (v === 1 && (!cur || !!cur.head || (last >= 3 && ended && like))) || (v > last && v <= last + 3 && ended && like);
     };
-    if (isHead(l)) parts.push({ head: l, ls: [], no: 0 });
-    else if (no && next(no)) parts.push({ ls: [l], no });
-    else if (cur && !cur.head) cur.ls.push(l);
-    else parts.push({ ls: [l], no: 0 });
+    if (isHead(l) || (ended && isSection(l.text))) parts.push({ head: l, ls: [], no: 0, sec });
+    else if (no && next(no)) {
+      if (no === 1) sec++;
+      parts.push({ ls: [l], no, sec });
+    } else if (cur && !cur.head) cur.ls.push(l);
+    else parts.push({ ls: [l], no: 0, sec });
   }
   const qs = parts.filter((p) => p.no);
-  if (qs.length < 10 || qs.length < answers * 0.9) return null;
+  // 题少的要整份基本都是题才算，免得把带几道练习的笔记当成题库
+  const inQs = qs.reduce((n, p) => n + p.ls.length, 0);
+  if (qs.length < 5 || qs.length < answers * 0.9 || (qs.length < 10 && inQs < (all.length - skip.size) * 0.75)) return null;
   const out: Piece[] = [];
   let bad = 0;
   let pics: Shot[] = [];
@@ -882,11 +899,26 @@ function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
     for (const b of pics) out.push({ t: "img", page: b.page, box: only(b), s: "", im: [b], warn: "题目里的图，出图时不会跟着题一起放" });
     pics = [];
   };
+  let head: Piece | undefined;
+  let count = 0;
+  let last = 0;
+  /** 上一部分的最后一题：有的卷子换了部分，题号接着往下排 */
+  let prev = 0;
+  const ads: { q: Piece; s: string }[] = [];
+  /** 标题写着几道题，就数一遍 */
+  const tally = () => {
+    const said = head ? saidOf(head.s) : 0;
+    if (head && said && count && said !== count) head.warn = `标题写着 ${said} 道题，读到 ${count} 道，对一下原文`;
+    count = 0;
+  };
   for (const p of parts) {
     pin();
     pics = p.pics ?? [];
     if (p.head) {
-      out.push({ t: levelOf(p.head), page: p.head.page, box: p.head.box, s: new Text().add(p.head.cs, p.head.page, true).end() });
+      if (saidOf(p.head.text) || count) tally();
+      out.push((head = { t: levelOf(p.head), page: p.head.page, box: p.head.box, s: new Text().add(p.head.cs, p.head.page, true).end() }));
+      if (last) prev = last;
+      last = 0;
       continue;
     }
     const t = new Text();
@@ -894,22 +926,49 @@ function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
       if (l.box.x0 > left + S * 1.2 || OPTION.test(l.text)) t.raw("\n");
       t.add(l.cs, l.page);
     }
-    const s = t.s + (/\[[kgaw]?[du]?\][^[]*$/.test(t.s) ? "[/]" : "");
+    let s = t.s + (/\[[kgaw]?[du]?\][^[]*$/.test(t.s) ? "[/]" : "");
     if (!p.no && p.ls.length === 1 && p.ls[0].text.length <= 24) {
       out.push({ t: "h2", page: p.ls[0].page, box: p.ls[0].box, s: plain(tidy(s.replace(/\n/g, ""))) });
       continue;
     }
     const base = { page: p.ls[0].page, box: p.ls.filter((l) => l.page === p.ls[0].page).map((l) => l.box).reduce(join), ...(t.im.length && { im: t.im }) };
-    const m = new RegExp(`^\\s*(\\d+)[.．、]([^]*?)(?=\\n?\\s*A[.．、])([^]*?)${ANS}\\s*([A-E]+)[。.．]?([^]*?)(?:【拓展】([^]*))?$`).exec(s);
-    const o = m ? m[3].split(/\s*(?<![A-Za-z])[A-E][.．、]/).slice(1) : [];
-    if (!p.no || !m || o.length < 2 || [...m[4]].some((c) => c.charCodeAt(0) - 65 >= o.length)) {
+    // 题后面没写答案的：到后面的答案表里找，或者看是不是已经填在括号里
+    if (p.no && !HAS.test(s)) {
+      const k = keyed ? (keys.sets.length > 1 ? keys.sets[p.sec] : keys.sets[0])?.get(p.no) : undefined;
+      if (k) s += `【答案】${k.a}。${k.e}`;
+      else {
+        const f = /[（(]\s*((?:\[[kgaw]?[du]?\])?\s*[A-E]{1,5}\s*(?:\[\/\])?)\s*[）)]/.exec(s.split(/\n?\s*A[.．、]/)[0]);
+        if (f) s = `${s.replace(f[0], "（）")}【答案】${plain(f[1]).trim()}`;
+      }
+    }
+    const m = new RegExp(`^\\s*(\\d+)\\s*[.．、]([^]*?)(?=\\n?\\s*A[.．、])([^]*?)${ANS}\\s*([A-E]+)[。.．]?([^]*?)(?:【拓展】([^]*))?$`).exec(s);
+    // 判断题：没有选项，答案写正确、错误
+    const j = m ? null : new RegExp(`^\\s*(\\d+)\\s*[.．、]([^]*?)${ANS}\\s*(${ANSWER})[。.．]?([^]*?)$`).exec(s);
+    const o = m ? m[3].split(/\s*(?<![A-Za-z])[A-E][.．、]/).slice(1) : j && judgeOf(j[3]) ? JUDGE : [];
+    const a = m ? m[4] : j ? judgeOf(j[3]) : "";
+    if (!p.no || !a || o.length < 2 || [...a].some((c) => c.charCodeAt(0) - 65 >= o.length)) {
       bad++;
+      if (p.no) [last, count] = [p.no, count + 1];
       out.push({ t: "p", ...base, s: tidy(s.replace(/\n/g, "")), warn: "这道题没拆对，要手动看一下" });
       continue;
     }
-    const one = (v = "") => tidy(v.replace(/\n/g, ""));
-    out.push({ t: "q", ...base, s: "", q: { n: +m[1], s: one(m[2]), o: o.map(one), a: m[4], e: one(m[5]), x: one(m[6]) }, ...(pics.length && { warn: "这道题带图，图没放进题里，用之前看一眼" }) });
+    let cut = "";
+    const one = (v = "") => {
+      const x = noAds(tidy(keepGap(v.replace(/\n/g, ""))));
+      cut += x.cut;
+      return x.s;
+    };
+    const q = { n: p.no, s: one(m ? m[2] : j![2]), o: o.map(one), a, e: one(m ? m[5] : j![4]), x: one(m?.[6]) };
+    const from = last || (p.no > prev ? prev : 0);
+    const warn = [p.no > from + 1 && `第 ${from + 1}${p.no > from + 2 ? ` 到 ${p.no - 1}` : ""} 题没读到，对一下原文`, pics.length && "这道题带图，图没放进题里，用之前看一眼"].filter(Boolean).join("。");
+    out.push({ t: "q", ...base, s: "", q, ...(cut && { cut }), ...(warn && { warn }) });
+    if (cut) ads.push({ q: out[out.length - 1], s: plain(cut) });
+    last = p.no;
+    count++;
   }
+  tally();
   pin();
-  return bad > qs.length * 0.1 ? null : out;
+  // 广告常常每道题后面都有一句，只在第一处说一次
+  if (ads.length) ads[0].q.warn = [ads[0].q.warn, `题里夹的广告去掉了 ${ads.length} 处，比如：${ads[0].s.slice(0, 40)}`].filter(Boolean).join("。");
+  return bad > qs.length * 0.1 ? null : { pieces: out, extra: [...skip].map((l) => l.text).join("") };
 }

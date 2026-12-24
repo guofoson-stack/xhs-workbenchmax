@@ -95,7 +95,7 @@ const Dt = (() => {
   /* ---------- 挑内容：先抽没人用过的，几版之间尽量不重 ---------- */
   const usedBy = (k) => { if (isY(k)) { const s = +parts(k)[2]; return paperOf(k)?.order.find((o) => o.src === s)?.who || ""; } const [m, s] = parts(k), g = segOf(k); if (!g) return ""; const u = B.kit().uses.find((q) => q.src === s && (q.mode === m || (q.mode !== "F" && m !== "F")) && Math.min(g.b, q.b) - Math.max(g.a, q.a) + 1 > (g.b - g.a + 1) / 3); return u ? (u.mine ? "你" : u.who) : ""; };
   /* off：这一篇里去掉勾的那几份，不从里面抽 */
-  const rows = (t, x, off) => B.kit().rows.filter((r) => srcType(r, x) === t && !off?.[r.src]);
+  const rows = (t, x, off) => B.kit().rows.filter((r) => !r.past && srcType(r, x) === t && !off?.[r.src]);
   const papers = (t, x, off) => B.kit().papers.filter((p) => p.kind === t && mineP(p, x) && !off?.[p.id]);
   /** 能抽的段，没用过的在前，几份资料轮着来 */
   const pool = (t, x, seed, off) => rows(t, x, off).flatMap((r) => r.segs.map((s) => `${r.mode}~${r.src}~${s.a}`).map((k) => ({ k, u: usedBy(k) ? 1 : 0, h: hash(k + seed) })).sort((a, b) => a.u - b.u || a.h - b.h).map((o, i) => ({ ...o, i }))).sort((a, b) => a.u - b.u || a.i - b.i || a.h - b.h).map((o) => o.k);

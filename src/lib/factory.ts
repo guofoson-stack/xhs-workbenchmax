@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { runChecks } from "@/lib/checks";
-import { bare, isShortFact, isShortQuiz, quizSize, toFact } from "@/lib/draw/blocks";
+import { bare, isShortFact, isShortQuiz, quizLines, toFact } from "@/lib/draw/blocks";
 import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Mode, type Sty } from "@/lib/draw/meta";
 import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
@@ -14,7 +14,7 @@ import { STEPS, SUBJECTS } from "@/lib/factoryTypes";
 import { listPapers } from "@/lib/papers";
 import { allRules } from "@/lib/sensitiveStore";
 import { HttpError, type User } from "@/lib/session";
-import type { Kind, PieceBody, PieceRow } from "@/lib/sourceTypes";
+import { READER, type Kind, type PieceBody, type PieceRow } from "@/lib/sourceTypes";
 import { benchOf, canEdit, examOf, factsOf, log, patchTicket, ticketOf, type TicketDb } from "@/lib/tickets";
 
 /** 组装台的数据：内容库里有哪些段、谁用过哪些、一篇笔记现在什么样 */
@@ -160,22 +160,38 @@ export function noteSegs(rows: PieceRow[]): Seg[] {
   }
   return out;
 }
-/** 时政：速记一段 24 条；题目按长短切，一段大约一张图，短题 14 道，长题少一些 */
-const QUIZ_FULL = 1260;
+/** 时政：速记一段 24 条；题目按排出来几行切，一段大约一张图，短题最多 14 道，长题少一些 */
+const QUIZ_FULL = 37.5;
 function quizSegs(rows: PieceRow[], mode: "S" | "Q"): Seg[] {
   const l = rows.map((p) => toFact(p)).filter((x) => x !== null).filter(mode === "S" ? isShortFact : isShortQuiz);
   const [most, full] = mode === "S" ? [24, Infinity] : [14, QUIZ_FULL];
-  const out: Seg[] = [];
+  const sum = (from: number, to: number) => l.slice(from, to).reduce((n, x) => n + quizLines(x), 0);
+  /** 每一段从第几条开始 */
+  const cuts: number[] = [];
   for (let i = 0; i < l.length; ) {
     let [n, w] = [0, 0];
-    while (n < most && i + n < l.length && (!n || w + quizSize(l[i + n]) <= full)) w += quizSize(l[i + n++]);
-    const part = l.slice(i, i + n);
-    if (out.length && n < most / 2 && (mode === "S" || w < full / 2)) break;
-    const [x, y] = [part[0].d, part[n - 1].d];
-    out.push({ a: part[0].n, b: part[n - 1].n, title: x && y ? (x === y ? x : `${x} 到 ${y}`) : `第 ${i + 1} 到 ${i + n} 条` });
+    while (n < most && i + n < l.length && (!n || w + quizLines(l[i + n]) <= full)) w += quizLines(l[i + n++]);
+    if (cuts.length && n < most / 2 && mode === "S") return done(i);
+    cuts.push(i);
     i += n;
   }
-  return out;
+  // 最后剩几道不够一张：和前一张匀一匀，不丢题，也不空半张
+  if (cuts.length > 1 && l.length - cuts[cuts.length - 1] < most / 2 && sum(cuts[cuts.length - 1], l.length) < full / 2) {
+    const from = cuts[cuts.length - 2];
+    const half = sum(from, l.length) / 2;
+    let k = l.length - 1;
+    while (k > from + 1 && sum(k, l.length) < half) k--;
+    cuts[cuts.length - 1] = k;
+  }
+  return done(l.length);
+
+  function done(end: number): Seg[] {
+    return cuts.map((from, i) => {
+      const to = cuts[i + 1] ?? end;
+      const [x, y] = [l[from].d, l[to - 1].d];
+      return { a: l[from].n, b: l[to - 1].n, title: x && y ? (x === y ? x : `${x} 到 ${y}`) : `第 ${from + 1} 到 ${to} 条` };
+    });
+  }
 }
 
 const segCache = new Map<string, { rev: string; F: Seg[]; S: Seg[]; Q: Seg[] }>();
@@ -224,11 +240,11 @@ export const piecesOf = (id: string): PieceRow[] =>
 /** 能拿来做图的资料。extra 是这篇已经用到的，后来改回没核对也还能显示 */
 export function rowsOf(extra: string[] = []): Row[] {
   const check = readSettings().needCheck;
-  const srcs = all<SrcDb & { status: string }>(
-    `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status,
+  const srcs = all<SrcDb & { status: string; past: number; ver: number; format: string }>(
+    `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status, s.past, s.ver, s.format,
        (select count(*) || '.' || coalesce(sum(length(p.body)), 0) || '.' || coalesce(sum(p.off * (p.n + 1)), 0) || '.' || coalesce(max(p.edited_at), '') from pieces p where p.source_id = s.id) as rev
      from sources s where s.status <> 'loading' order by s.created_at, s.name`,
-  ).filter((s) => !check || s.status === "ok" || extra.includes(s.id));
+  ).filter((s) => extra.includes(s.id) || (!s.past && (!check || s.status === "ok")));
   return srcs.flatMap((s) => {
     let c = segCache.get(s.id);
     if (c?.rev !== s.rev) {
@@ -238,7 +254,7 @@ export function rowsOf(extra: string[] = []): Row[] {
       segCache.set(s.id, c);
     }
     const label = labelOf(s);
-    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev };
+    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev, ...(s.past && { past: true }), ...(s.format !== "Word" && s.ver < READER && { stale: true }) };
     const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs }] : []);
     const isNews = label.includes("时政");
     const news = isNews ? label : s.name.slice(0, 10);
@@ -288,7 +304,7 @@ export function examRows(me: User): ExamRow[] {
 /** 还不能直接用的资料：没核对过的 */
 function waitRows(): Kit["wait"] {
   const check = readSettings().needCheck;
-  return all<Omit<SrcDb, "rev"> & { status: string }>("select id, name, kind, subject, area, label, exam_id, status from sources where status <> 'loading' order by created_at desc")
+  return all<Omit<SrcDb, "rev"> & { status: string }>("select id, name, kind, subject, area, label, exam_id, status from sources where status <> 'loading' and past = 0 order by created_at desc")
     .map((s) => ({ id: s.id, name: s.name, label: labelOf(s), exam_id: s.exam_id ?? "", ok: !check || s.status === "ok" }))
     .filter((s) => !s.ok);
 }

@@ -25,8 +25,8 @@ export interface Bridge {
   exam(id: string): Promise<void>;
   putImage(data: string): Promise<string>;
   readWord(f: File): Promise<Word>;
-  saveWord(w: Word, name: string, more: Record<string, string>): Promise<{ id: string; existed: boolean }>;
-  savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean }>;
+  saveWord(w: Word, name: string, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
+  savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
   /** 平常的读法读不出字的 PDF：看图认，返回一行行的文字 */
   eyeLines(f: File, say: (t: string) => void): Promise<string[]>;
   download(i: number): Promise<void>;

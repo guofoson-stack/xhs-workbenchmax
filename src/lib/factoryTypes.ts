@@ -91,6 +91,10 @@ export interface Row {
   /** 资料改过就会变，用来判断要不要重排 */
   rev: string;
   segs: Seg[];
+  /** 已经换成新读法那一份了，只给还在用它的老笔记看，不再抽 */
+  past?: boolean;
+  /** 旧读法读的 */
+  stale?: boolean;
 }
 export interface Photo {
   id: string;

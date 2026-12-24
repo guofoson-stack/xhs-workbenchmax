@@ -1,6 +1,6 @@
 import { NextResponse, connection } from "next/server";
 import { errorResponse, requireUser } from "@/lib/session";
-import { patchSource, sourceOf } from "@/lib/sources";
+import { keepFile, patchSource, sourceOf } from "@/lib/sources";
 import { toTrash } from "@/lib/trash";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -21,6 +21,18 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const me = await requireUser();
     const { id } = await ctx.params;
     patchSource(id, await req.json(), me);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
+
+/** 留一份原文件 */
+export async function PUT(req: Request, ctx: Ctx) {
+  try {
+    const me = await requireUser();
+    const file = (await req.formData()).get("file");
+    if (file instanceof File) await keepFile((await ctx.params).id, file, me);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);

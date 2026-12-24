@@ -415,6 +415,12 @@ function migrate(d: Database) {
   if (!colsOf("sources").has("exam_id")) d.exec("alter table sources add column exam_id text");
   // 哪几页是看图认出来的字
   if (!colsOf("sources").has("ocr")) d.exec("alter table sources add column ocr text");
+  // ver 是用第几版读法读的，hash 认是不是同一个文件，file 是留着的原文件，swap 是要换掉哪一份旧的，past 是已经被换掉的（老笔记还在用，先不删）
+  if (!colsOf("sources").has("ver")) d.exec("alter table sources add column ver integer not null default 0");
+  if (!colsOf("sources").has("hash")) d.exec("alter table sources add column hash text");
+  if (!colsOf("sources").has("file")) d.exec("alter table sources add column file text");
+  if (!colsOf("sources").has("swap")) d.exec("alter table sources add column swap text");
+  if (!colsOf("sources").has("past")) d.exec("alter table sources add column past integer not null default 0");
   // 押题卷 yt、历年真题 zt，给哪个考试用
   const paperCols = colsOf("papers");
   if (!paperCols.has("kind")) d.exec("alter table papers add column kind text not null default 'yt'");

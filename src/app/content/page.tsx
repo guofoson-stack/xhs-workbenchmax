@@ -101,6 +101,7 @@ export default function ContentPage() {
                   <Link href={`/content/${s.id}`} className="text-[15px] font-semibold text-brand hover:underline">
                     {s.name}
                   </Link>
+                  {s.stale && <span className="tag t2 ml-2">旧读法，{s.file ? "点开重新读" : "再传一次就更新"}</span>}
                 </td>
                 <td className={CELL} data-l="叫什么">
                   <input

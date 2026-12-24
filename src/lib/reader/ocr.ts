@@ -220,6 +220,14 @@ async function readLine(p: Pic, b: Rect, rec: Net, dict: string[]): Promise<Seen
   cs.forEach((c, i) => {
     if (/[a-e]/.test(c.c) && /[.．、]/.test(cs[i + 1]?.c ?? "") && (!i || c.x0 - cs[i - 1].x1 > h * 0.8 || !cs[i - 1].c.trim())) c.c = c.c.toUpperCase();
   });
+  // 常见的认错：干部认成千部，AI 认成 Al
+  cs.forEach((c, i) => {
+    if (c.c === "千" && cs[i + 1]?.c === "部" && !/[上数几一二三四五六七八九十\d]/.test(cs[i - 1]?.c ?? "")) c.c = "干";
+    if (c.c === "l" && cs[i - 1]?.c === "A" && !/[A-Za-z]/.test((cs[i - 2]?.c ?? "") + (cs[i + 1]?.c ?? ""))) c.c = "I";
+  });
+  // 两个字中间空出一大截的，补一个空格
+  if (pitch > h * 0.35)
+    for (let i = cs.length - 1; i > 0; i--) if (CJK.test(cs[i].c) && CJK.test(cs[i - 1].c) && at[i] - at[i - 1] > pitch * 1.4) cs.splice(i, 0, { c: " ", x0: cs[i - 1].x1, x1: cs[i].x0, sure: 1, red: false });
   return { ...b, cs, dark };
 }
 

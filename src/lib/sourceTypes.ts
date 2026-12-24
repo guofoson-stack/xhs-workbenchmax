@@ -3,6 +3,9 @@ import type { Kind, Piece, Quiz, Shot } from "@/lib/reader/blocks";
 
 /** 内容库的类型（前后端共用，不能引用服务端模块） */
 
+/** 读法改好一次就加 1。以前读的资料会提示重新读，同一个文件再传一次也会自动换成新的 */
+export const READER = 2;
+
 export type SourceStatus = "check" | "ok";
 export const STATUS = { check: { text: "要核对", tone: "t2" }, ok: { text: "可以用", tone: "t4" } } as const;
 /** pw、ph 是截下来那张图真正的宽高（像素）。截图会去掉四周的白边，所以和 x0 到 x1 那个框的比例不一定一样 */
@@ -39,6 +42,10 @@ export interface Source {
   /** 只给哪个考试用，空着是所有考试通用 */
   exam_id: string;
   exam: string;
+  /** 旧读法读的，换成新读法会更准 */
+  stale: boolean;
+  /** 留着的原文件，能直接重新读 */
+  file: string;
 }
 
 export interface PieceRow {

@@ -6,14 +6,14 @@ import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { labelOf } from "@/lib/factory";
 import { textOf } from "@/lib/reader/blocks";
 import { HttpError, type User } from "@/lib/session";
-import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
+import { KIND_LABEL, READER, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
 
 /** 内容库：资料拆成一段一段，核对过全组都能用 */
 
 const MAX_PAGES = 400;
 const MAX_PIECES = 12000;
 
-interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam"> {
+interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam" | "stale" | "file"> {
   subject: string | null;
   area: string | null;
   label: string | null;
@@ -21,6 +21,9 @@ interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delet
   exam: string | null;
   blank: string | null;
   ocr: string | null;
+  ver: number;
+  hash: string | null;
+  file: string | null;
   missing: string | null;
   created_by: string | null;
   chars: number;
@@ -61,6 +64,8 @@ const toSource = (s: SourceDb, me: User): Source => ({
   label: labelOf(s),
   exam_id: s.exam_id ?? "",
   exam: s.exam_id ? (s.exam ?? "已经删掉的考试") : "",
+  stale: s.format !== "Word" && s.ver < READER,
+  file: s.file ?? "",
 });
 
 export const imagesOf = (id: string) => path.join(/*turbopackIgnore: true*/ COVER_DIR, "资料", id);
@@ -73,7 +78,9 @@ export async function removeSource(id: string) {
 export async function listSources(me: User): Promise<Source[]> {
   // 传到一半关掉网页的，过两小时清掉
   for (const s of all<{ id: string }>("select id from sources where status = 'loading' and created_at < datetime('now','localtime','-2 hours')")) await removeSource(s.id);
-  return all<SourceDb>(`${SQL} where s.status <> 'loading' order by s.created_at desc, s.name`).map((s) => toSource(s, me));
+  // 被新读法换掉的，没有笔记再用了就清掉（回收站里的笔记还能找回，也算在用）
+  for (const s of all<{ id: string }>("select id from sources where past = 1 and not exists (select 1 from tickets t where t.spec like '%' || sources.id || '%')")) await removeSource(s.id);
+  return all<SourceDb>(`${SQL} where s.status <> 'loading' and s.past = 0 order by s.created_at desc, s.name`).map((s) => toSource(s, me));
 }
 
 export function sourceDb(id: string) {
@@ -136,7 +143,33 @@ const examIn = (v: unknown) => {
 const pageList = (v: unknown) => JSON.stringify((Array.isArray(v) ? v : []).slice(0, MAX_PAGES).map(num));
 const isKind = (v: unknown): v is Kind => typeof v === "string" && v in KIND_LABEL;
 
-/** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份 */
+interface Twin {
+  id: string;
+  name: string;
+  exam_id: string | null;
+  label: string | null;
+  ver: number;
+  hash: string | null;
+}
+/** 同一个文件以前传过没有。早先没记文件指纹，就看名字和页数 */
+export const twinOf = (hash: string, name: string, pages: number) =>
+  hash
+    ? get<Twin & Record<string, unknown>>(
+        "select id, name, exam_id, label, ver, hash from sources where status <> 'loading' and past = 0 and (hash = ? or (hash is null and format = 'PDF' and name = ? and pages = ?)) order by ver desc, created_at desc limit 1",
+        hash,
+        name.trim().slice(0, 60),
+        pages,
+      )
+    : undefined;
+/** 有人在里面手动改过字 */
+const fixed = (id: string) => !!get("select 1 from pieces where source_id = ? and orig is not null limit 1", id);
+/** 已经用现在的读法读过的，就不用再读一遍 */
+export function readBefore(hash: string, name: string, pages: number) {
+  const s = twinOf(hash, name, pages);
+  return s && s.ver >= READER ? { id: s.id, name: s.name, existed: true, exam_id: s.exam_id ?? "" } : null;
+}
+
+/** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份；以前是旧读法读的，传完就换成这份新的 */
 export async function createSource(b: Record<string, unknown>, me: User) {
   const list = Array.isArray(b.pieces) ? (b.pieces as Record<string, unknown>[]) : [];
   const pages = Math.trunc(num(b.pages));
@@ -145,18 +178,23 @@ export async function createSource(b: Record<string, unknown>, me: User) {
   const rows = list.filter((p) => isKind(p.t)).map((p) => ({ t: p.t as Kind, page: Math.trunc(num(p.page)), body: cleanBody(p), off: p.off ? 1 : 0, warn: str(p.warn, 200) || null }));
   const fp = createHash("sha1").update(pages + "|" + rows.map((r) => textOf(r.body)).join("|").replace(/\s/g, "")).digest("hex");
   const old = get<{ id: string; name: string; status: string; created_by: string | null; exam_id: string | null }>("select id, name, status, created_by, exam_id from sources where fp = ?", fp);
+  const hash = str(b.hash, 60);
+  if (old && old.status !== "loading") run("update sources set ver = ?, hash = coalesce(hash, ?), past = 0 where id = ?", READER, hash || null, old.id);
   if (old && old.status !== "loading") return { id: old.id, name: old.name, existed: true, exam_id: old.exam_id ?? "" };
   if (old) await removeSource(old.id); // 上次传到一半断了，重新来
   const id = newId();
-  const name = str(b.name, 60).trim() || "没起名字的资料";
+  const twin = twinOf(hash, str(b.name, 60), pages);
+  // 换掉旧的那份时，名字、叫什么、给谁用都照旧
+  const name = twin?.name ?? (str(b.name, 60).trim() || "没起名字的资料");
+  const exam = twin ? twin.exam_id : examIn(b.exam_id);
   tx(() => {
     run(
-      "insert into sources (id, name, format, label, exam_id, kind, pages, fp, total, missing, blank, ocr, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-      id, name, b.format === "Word" ? "Word" : "PDF", labelIn(b.label) || null, examIn(b.exam_id), b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, pageList(b.blank), pageList(b.ocr), me.id,
+      "insert into sources (id, name, format, label, exam_id, kind, pages, fp, total, missing, blank, ocr, ver, hash, swap, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      id, name, b.format === "Word" ? "Word" : "PDF", (twin ? twin.label : labelIn(b.label)) || null, exam, b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, pageList(b.blank), pageList(b.ocr), READER, hash || null, twin?.id ?? null, me.id,
     );
     rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", id, n, r.page, r.t, JSON.stringify(r.body), r.off, r.warn));
   });
-  return { id, name, existed: false, exam_id: examIn(b.exam_id) ?? "" };
+  return { id, name, existed: false, again: !!twin && !fixed(twin.id), kept: !!twin && fixed(twin.id), exam_id: exam ?? "" };
 }
 
 /** 正在传的那一份，只有传的人能接着传 */
@@ -187,7 +225,26 @@ export function finishUpload(id: string, me: User) {
   const n = get<{ n: number }>("select count(*) as n from source_pages where source_id = ?", id)!.n;
   // Word 没有整页的图，只存文字
   if (s.format !== "Word" && n < s.pages) throw new HttpError(409, `还差 ${s.pages - n} 页没传完`);
-  run("update sources set status = 'check' where id = ?", id);
+  tx(() => {
+    run("update sources set status = 'check' where id = ?", id);
+    const old = get<{ swap: string | null }>("select swap from sources where id = ?", id)?.swap;
+    if (!old) return;
+    run("update or ignore lends set ref = ? where ref = ?", id, old);
+    // 手动改过字的不能悄悄换掉，两份都留着，让人自己删
+    if (!fixed(old)) run("update sources set past = 1 where id = ?", old);
+    run("update sources set swap = null where id = ?", id);
+  });
+}
+
+/** 留一份原文件：以后读法改好了，点一下就能重新读，不用再找出来传 */
+export async function keepFile(id: string, file: File, me: User) {
+  uploading(id, me);
+  if (file.size > 80 * 1024 * 1024) return;
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (buf.toString("latin1", 0, 1024).indexOf("%PDF") < 0) throw new HttpError(400, "这个文件不是 PDF");
+  await fs.mkdir(imagesOf(id), { recursive: true });
+  await fs.writeFile(path.join(imagesOf(id), "原文件.pdf"), buf);
+  run("update sources set file = ? where id = ?", `资料/${id}/原文件.pdf`, id);
 }
 
 /* ---------- 核对和修改 ---------- */
