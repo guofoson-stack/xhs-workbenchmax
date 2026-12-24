@@ -31,7 +31,7 @@ let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.
 let sent = "", st0 = 0;
 const pack = () => {
   const n = N(), l = n.vers?.[n.v] || [], live = new Set((n.vers || []).flat()), sc = Object.fromEntries(Object.entries(n.sc).filter(([k]) => k.startsWith("cv:") || live.has(k.split("@")[0]))), ed = Object.fromEntries(Object.entries(n.ed).filter(([k]) => live.has(k)));
-  const o = { f: 3, ex: n.ex, far: n.far, pick: X() ? { ...n.pick, ...Object.fromEntries(typesOf().map((t) => [t, wish(t)])) } : n.pick, offs: n.offs || {}, sty: n.sty, pap: n.pap, vers: n.vers, v: n.v, at: n.at, cov: n.cov, sc, ed, pgx: n.pgx, phx: n.phx, seen: n.seen, tset: B.note()?.spec?.tset ?? n.tset, words: covWords(), names: l.map(nm) }, t = JSON.stringify(o);
+  const o = { f: 3, ex: n.ex, far: n.far, pick: X() ? { ...n.pick, ...Object.fromEntries(typesOf().map((t) => [t, wish(t)])) } : n.pick, offs: n.offs || {}, sty: n.sty, top: n.top, pap: n.pap, vers: n.vers, v: n.v, at: n.at, cov: n.cov, sc, ed, pgx: n.pgx, phx: n.phx, seen: n.seen, tset: B.note()?.spec?.tset ?? n.tset, words: covWords(), names: l.map(nm) }, t = JSON.stringify(o);
   o.pics = Object.fromEntries(Object.entries(PICS).filter(([id, p]) => p && t.includes(`"@${id}"`)));
   const x = X(), segs = l.filter((k) => !isY(k)).map((k) => { const [mode, src, a] = Dt.parts(k), u = Dt.pic(k, l, n, x, 0)?.used, g = Dt.rowOf(k)?.segs.find((s) => s.a === +a); return { img: k, src, mode, a: +a, b: u?.length ? Math.max(...u) : (g?.b ?? +a) }; }), by = {};
   for (const k of l) if (isY(k)) { const [, id, s] = Dt.parts(k); if (s[0] === "A") continue; const u = Dt.pic(k, l, n, x, 0)?.used || [+s]; (by[id] ||= new Set()); u.forEach((q) => by[id].add(q)); }
@@ -82,6 +82,7 @@ const fit = () => {
   const n = N(), x = X(); if (!can()) return;
   const free = (L) => (all(L).find((s) => !useSty(s[0]) && !kit().off.includes(s[0] + "B") && (s[0][0] !== "T" || !noPhoto())) || all(L)[0])[0];
   if (!n.sty) n.sty = free(styList()); if (!n.pap) n.pap = free(PAP);
+  /* 顶部：新笔记轮着配一种，免得篇篇一样；已经出过图的旧笔记还是原来的小笔栏 */ if (n.top == null) n.top = n.vers || n.far > 4 ? "" : TOPS[Dt.hash(note().id) % TOPS.length][0];
   if (!n.vers) { n.vers = [[], [], []]; n.v = 0; n.at = 0; }
   n.vers = n.vers.map((l) => l.filter((k) => typeOf(k)));
   for (let v = 0; v < n.vers.length; v++) for (const t of typesOf(x)) n.vers[v] = setCat(n.vers[v], t, v, n);
@@ -137,7 +138,7 @@ const covPic = (c, v = c.vid) => { const st = N().sc["cv:" + ckey(c, v)]; if (!s
 /** 首图上写了什么：查违禁词、让 AI 写文案都要看 */
 const covWords = () => { const c = N().cov; if (!c) return ""; const s = N().sc["cv:" + ckey(c)] || (c.own ? null : BASE["cv:" + ckey(c) + hashOf(c, ckey(c))]); if (s) return holders(s).map((h) => h.tx).join(" ").slice(0, 3000); if (c.own) return ""; const o = []; JSON.stringify(c.d[c.type], (k, v) => (typeof v === "string" && !/^(pic|photo|area|start|key|em)$/.test(k) && !/^[@/]/.test(v) && o.push(v), v)); return o.join(" ").slice(0, 3000); };
 
-const lst = (n = N()) => n.vers?.[n.v] || [], pkey = (k, n = N()) => `${k}@${isY(k) ? n.pap : n.sty}`;
+const lst = (n = N()) => n.vers?.[n.v] || [], pkey = (k, n = N()) => `${k}@${isY(k) ? n.pap : n.sty + (Dt.topOf(n) && "~" + Dt.topOf(n))}`;
 /** 前面的图加了减了，后面卷子的题号跟着变。改过的图也要一起变 */
 const renum = (s, off) => { const d = off - (s.off || 0); if (!d) return; const a = (s.off || 0) + 1, z = (s.off || 0) + (s.cn || 0); for (const h of holders(s)) { const m = /^(\d{1,3})(?=\s*[.．、])/.exec(h.tx || ""); if (m && +m[1] >= a && +m[1] <= z) Sc.setText(h, String(+m[1] + d) + h.tx.slice(m[1].length)); } s.off = off; };
 /** 一张次图的画面 */
@@ -252,6 +253,10 @@ const upCard = (u) => {
 };
 
 /* ---------- 5 选版式 ---------- */
+/* 平板笔记顶上那一条界面有 4 种，平4 白纸固定一种 */
+const TOPS = [["", "顶1 小笔栏"], ["A", "顶2 一行蓝色栏"], ["B", "顶3 浅色页签"], ["F", "顶4 完整界面"]];
+const topName = (n = N()) => (/^H[1256]$/.test(n.sty) ? TOPS.find((t) => t[0] === (n.top || ""))[1] : "");
+const topBar = () => `<div class="picbar"><div><b>平板笔记的顶部用哪种？</b><p class="mut">平1、平2、平5、平6 都能配这 4 种，点一下下面的样图就跟着变。平4 白纸固定一种。</p></div><div class="row">${TOPS.map(([k, t]) => btn(t, "top", k, "gh sm", `aria-pressed="${(N().top || "") === k}"`)).join("")}</div></div>`;
 /* 考试特色这 3 种样式顶上的图：这个考试自己的标志、实景照片，在这里传、在这里删 */
 const picBar = () => {
   const x = X(), ps = kit().photos, mine = ps.filter((p) => p.exam_id === x.id), city = ps.filter((p) => !p.exam_id && p.city && p.city === x.a);
@@ -264,10 +269,10 @@ const xpUp = async (file, kind) => {
   S.xpBusy = 0; draw();
 };
 const v3 = () => {
-  const n = N(), k = hasK(), p = hasP(), l = lst(), f = S.cat, sec = (L, cur, a) => L.map(([g, s]) => `<h3>${g}</h3><div class="grid">${s.map(([c, t]) => `<button data-a="${a}" data-v="${c}" aria-pressed="${c === cur}">${thumb(c)}<b>${t}</b>${usedTag(useSty(c)) || offTag(c)}</button>`).join("")}</div>`).join("");
+  const n = N(), k = hasK(), p = hasP(), l = lst(), f = S.cat, sec = (L, cur, a) => L.map(([g, s]) => `<h3>${g}</h3>${g === "平板笔记" ? topBar() : g === "考试特色" ? picBar() : ""}<div class="grid">${s.map(([c, t]) => `<button data-a="${a}" data-v="${c}" aria-pressed="${c === cur}">${thumb(c)}<b>${t}</b>${usedTag(useSty(c)) || offTag(c)}</button>`).join("")}</div>`).join("");
   const cat = (L) => (L.some((g) => g[0] === f) ? L.filter((g) => g[0] === f) : L), chips = (L) => `<div class="row" style="margin:10px 0 16px">${btn("全部", "cat", "", "gh sm", `aria-pressed="${!L.some((g) => g[0] === f)}"`)}${L.map((g) => btn(`${g[0]} ${g[1].length}`, "cat", g[0], "gh sm", `aria-pressed="${g[0] === f}"`)).join("")}</div>`;
   const K = l.find((q) => !isY(q)), Y = l.find((q) => isY(q));
-  return `<div class="sty"><div>${k ? `<div class="hd"><h2>${p ? "知识点用哪种样式？" : "用哪种样式？"}</h2><p>${typesOf().filter((t) => !isP(t) && cnt(t)).map((t) => esc(tn(t))).join("、")}都用这一种，整篇统一。下面就是你们的资料套上去的样子。</p></div>${chips(styList())}${!f || f === "考试特色" ? picBar() : ""}${sec(cat(styList()), n.sty, "sty")}` : ""}${p ? `<div class="hd"><h2>${k ? "卷子用哪种版式？" : "用哪种版式？"}</h2><p>${["yt", "zt"].filter((t) => cnt(t)).map(tn).join("、")}用这一种。考1 到 考4 的答案单独放在最后一张。</p></div>${chips(PAP)}${sec(cat(PAP), n.pap, "pap")}` : ""}</div><aside><h3>选好的样子</h3>${K ? `<div><span class="mut">${SN[n.sty]}</span>${page(K, n, l, 1)}</div>` : ""}${Y ? `<div><span class="mut">${SN[n.pap]}</span>${page(Y, n, l, 1)}</div>` : ""}</aside></div>`;
+  return `<div class="sty"><div>${k ? `<div class="hd"><h2>${p ? "知识点用哪种样式？" : "用哪种样式？"}</h2><p>${typesOf().filter((t) => !isP(t) && cnt(t)).map((t) => esc(tn(t))).join("、")}都用这一种，整篇统一。下面就是你们的资料套上去的样子。</p></div>${chips(styList())}${sec(cat(styList()), n.sty, "sty")}` : ""}${p ? `<div class="hd"><h2>${k ? "卷子用哪种版式？" : "用哪种版式？"}</h2><p>${["yt", "zt"].filter((t) => cnt(t)).map(tn).join("、")}用这一种。考1 到 考4 的答案单独放在最后一张。</p></div>${chips(PAP)}${sec(cat(PAP), n.pap, "pap")}` : ""}</div><aside><h3>选好的样子</h3>${K ? `<div><span class="mut">${SN[n.sty]}${topName(n) && "，" + topName(n)}</span>${page(K, n, l, 1)}</div>` : ""}${Y ? `<div><span class="mut">${SN[n.pap]}</span>${page(Y, n, l, 1)}</div>` : ""}</aside></div>`;
 };
 
 /* ---------- 6 出图 ---------- */
@@ -308,7 +313,7 @@ const problems = () => {
 const vro = () => { const n = N(), l = lst(); return `<div class="hd"><h2>现在做到这里</h2><p>点图可以放大。</p></div>${n.cov || l.length ? `<div class="whole">${n.cov ? `<button data-a="zoom" data-v="c">${covPic(n.cov)}</button>` : ""}${l.map((k, i) => `<button data-a="zoom" data-v="${n.v},${i}">${page(k)}</button>`).join("")}</div>` : '<p class="mut">还没开始做图。</p>'}`; };
 
 /* ---------- 画 ---------- */
-const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "输入考试名", v ? (v.own ? "用自己的图" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && n.far > 2 && v.vid ? Cover.name(v.vid) : "字号颜色都能调", c && n.far > 3 ? `次图 ${c} 张` : "勾内容，定张数", n.far > 4 && c && n.vers ? [hasK() && SN[n.sty], hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点一种，卷子一种", n.far > 5 && n.vers ? `选了第 ${n.v + 1} 版` : "3 版挑 1 版", n.far > 7 ? `一共 ${lst().length + 1} 张` : "图上直接改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 个字` : "初稿自动写好", o ? B.lane() : "提交后等审核"]; };
+const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "输入考试名", v ? (v.own ? "用自己的图" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && n.far > 2 && v.vid ? Cover.name(v.vid) : "字号颜色都能调", c && n.far > 3 ? `次图 ${c} 张` : "勾内容，定张数", n.far > 4 && c && n.vers ? [hasK() && SN[n.sty], hasK() && topName(n), hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点一种，卷子一种", n.far > 5 && n.vers ? `选了第 ${n.v + 1} 版` : "3 版挑 1 版", n.far > 7 ? `一共 ${lst().length + 1} 张` : "图上直接改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 个字` : "初稿自动写好", o ? B.lane() : "提交后等审核"]; };
 const foot = () => {
   const n = N(), s = S.step; if (s === 1 || !can()) return "";
   const c = total(), miss = typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))), one = isC() && ["yt", "zt"].some((t) => cnt(t) === 1), pr = s === 7 ? problems().filter((p) => p[1] === 7) : [];
@@ -467,7 +472,7 @@ const A = {
   updel: (v) => { S.up = S.up.filter((u) => u.id !== v); draw(); },
   cat: (v) => { S.cat = v; draw(); },
   xpdel: async (v) => { if (S.xpBusy) return; S.xpBusy = 1; S.xpErr = ""; try { await B.api("/api/wb/photos/" + v, { method: "DELETE" }); await B.reload(); toast("删掉了，回收站里 30 天内能找回"); } catch (e) { S.xpErr = e.message || "没删掉"; } S.xpBusy = 0; draw(); },
-  sty: (v) => { N().sty = v; draw(); }, pap: (v) => { N().pap = v; draw(); },
+  sty: (v) => { N().sty = v; draw(); }, pap: (v) => { N().pap = v; draw(); }, top: (v) => { const n = N(); n.top = v; if (!/^H[1256]$/.test(n.sty)) n.sty = "H1"; draw(); },
   ver: (v) => { N().v = +v; N().at = 0; past = []; draw(); },
   zoom: (v) => { const n = N(), h = (t, p) => dlg(`<div class="row sp" style="margin-bottom:12px"><h3>${t}</h3>${btn("关闭", "close", "", "gh sm")}</div>${p}`); if (v === "c") { h("首图", covPic(n.cov)); return Cover.fit($("#dlg")); } const [a, i] = v.split(",").map(Number); h(`第 ${a + 1} 版，第 ${i + 1} 张`, page(n.vers[a][i], n, n.vers[a], 1)); },
   skip: () => { N().far = 4; go(4); },

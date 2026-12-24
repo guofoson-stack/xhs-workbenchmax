@@ -33,6 +33,8 @@ export interface Spec {
   /** 这篇不用的那几份资料 */
   offs?: Record<string, 1>;
   sty: string;
+  /** 平板样式的顶部：空是小笔栏，A 一行蓝色栏，B 浅色页签，F 完整界面。只有平1、平2、平5、平6 能换 */
+  top?: string;
   pap: string;
   vers: string[][] | null;
   v: number;

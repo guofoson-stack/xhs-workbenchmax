@@ -543,6 +543,8 @@ export function cleanSpec(v: unknown, id: string): Spec {
     pick: pickOf(s.pick, false),
     offs: offsOf(s.offs),
     sty: STYS.includes(s.sty as Sty) ? String(s.sty) : "",
+    // 没选过顶部的不写，流程里会给新笔记轮着配一种
+    ...(typeof s.top === "string" && { top: ["A", "B", "F"].includes(s.top) ? s.top : "" }),
     pap: PAPERS.some((p) => p[0] === s.pap) ? String(s.pap) : "",
     vers,
     v: at,

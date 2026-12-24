@@ -4,7 +4,7 @@ import type { Row } from "@/lib/factoryTypes";
 import type { PieceRow } from "@/lib/sourceTypes";
 import { toBlocks, toFact } from "./blocks";
 import type { Ctx } from "./chrome";
-import type { Mode, Sty } from "./meta";
+import { canTop, type Mode, type Sty, type Top } from "./meta";
 import { draw, type Drawn } from "./page";
 
 /** 一份资料从第几段起排成一张知识点。排一次要占用同一个台子，所以一张一张来 */
@@ -25,6 +25,8 @@ export interface RowAsk {
   /** 后面那张图从哪里开始，这张排到那里就停 */
   stop: number;
   sty: Sty;
+  /** 平板样式的顶部，不给就是小笔栏 */
+  top?: Top;
   mode: Mode;
   title: string;
   ctx: Ctx;
@@ -43,7 +45,8 @@ export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise
       return { ...r, body: { ...r.body, g: [...(from ? [g[0]] : []), ...g.slice(from, to)] } };
     });
   const { sty, mode, title, ctx } = o;
-  const p = line.then(() => draw({ sty, lay: "B", top: "", mode, title, ctx, ...(mode === "F" ? { blocks: toBlocks(rows) } : { facts: rows.map((r) => toFact(r)).filter((x) => x !== null) }) }));
+  const top = canTop(sty) ? (o.top ?? "") : "";
+  const p = line.then(() => draw({ sty, lay: "B", top, mode, title, ctx, ...(mode === "F" ? { blocks: toBlocks(rows) } : { facts: rows.map((r) => toFact(r)).filter((x) => x !== null) }) }));
   line = p.catch(() => {});
   return p;
 }

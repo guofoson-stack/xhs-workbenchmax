@@ -36,13 +36,14 @@ const Dt = (() => {
   /** 同一份资料后面那张从哪里开始，这张排到那里就停，两张图的内容不重 */
   const stopOf = (k, l) => { const [m, s, a] = parts(k); return Math.min(Infinity, ...l.filter((o) => !isY(o) && o !== k).map(parts).filter((o) => o[1] === s && (o[0] === m || (o[0] !== "F" && m !== "F")) && +o[2] > +a).map((o) => +o[2])); };
   /* 顶上的图：先用这个考试自己的（标志、实景照片），没有就用它那个城市的地标照片 */ const photoOf = (x, i) => { const all = B.kit().photos, mine = all.filter((p) => p.exam_id === x.id), l = mine.length ? mine : all.filter((p) => !p.exam_id && p.city && p.city === x.a); return l.length ? l[Math.max(0, i) % l.length] : null; };
-  const kKey = (k, l, sty, x) => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, stopOf(k, l), sty, x.ex, x.a, p && [p.path, p.y, p.kind]]); };
-  const makeK = async (k, l, sty, x) => {
+  /* 平板样式的顶部：只有平1、平2、平5、平6 能换 */ const topOf = (n) => (/^H[1256]$/.test(n.sty) ? n.top || "" : "");
+  const kKey = (k, l, sty, x, top = "") => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, stopOf(k, l), sty, x.ex, x.a, p && [p.path, p.y, p.kind], ...(top ? [top] : [])]); };
+  const makeK = async (k, l, sty, x, top = "") => {
     const row = rowOf(k); if (!row) throw Error("这份资料被删掉了，换一段内容");
     const [mode, , a] = parts(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null, [tabs, at] = tabsOf(row.label), stop = stopOf(k, l);
     const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
     /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const title = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
-    const d = await B.draw(row, { a: +a, stop, sty, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
+    const d = await B.draw(row, { a: +a, stop, sty, top, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);
     for (const [q, w, c] of d.ink) e.querySelectorAll(q.split(",").map((s) => ".bd " + s).join(",")).forEach((n) => { if ([...n.getClientRects()].some((r) => r.width > 8 && r.bottom < lim() + 4)) n.dataset.ink = JSON.stringify({ k: w, c }); });
@@ -85,9 +86,9 @@ const Dt = (() => {
   const jobs = [];
   const pump = () => { line = line.then(async () => { const j = jobs.shift(); if (!j) return; try { BASE.set(j.id, await j.run()); if (BASE.size > 260) BASE.delete(BASE.keys().next().value); } catch (e) { ERR.set(j.id, e.message || "没有排出来"); } finally { busy.delete(j.id); done(j.id); } await sleep(0); }); };
   const want = (id, run, first) => { if (BASE.has(id) || ERR.has(id)) return; if (busy.has(id)) { if (first) { const i = jobs.findIndex((j) => j.id === id); if (i > 0) jobs.unshift(...jobs.splice(i, 1)); } return; } busy.add(id); jobs[first ? "unshift" : "push"]({ id, run }); pump(); };
-  const idOf = (k, l, n, x) => (isY(k) ? "y" + yKey(k, l, n.pap, x) : "k" + kKey(k, l, n.sty, x));
+  const idOf = (k, l, n, x) => (isY(k) ? "y" + yKey(k, l, n.pap, x) : "k" + kKey(k, l, n.sty, x, topOf(n)));
   const pick = (id, k, l) => { const v = BASE.get(id); if (!v || !isY(k)) return v || null; const g = group(k, l), s = parts(k)[2]; return (s[0] === "A" ? v.as[+s.slice(1)] : v.qs[starts(g).indexOf(+s)]) || null; };
-  const pic = (k, l, n, x, need = 1) => { const id = idOf(k, l, n, x); if (need && !BASE.has(id)) want(id, isY(k) ? () => makeY(k, l, n.pap, x) : () => makeK(k, l, n.sty, x), need === 2); return pick(id, k, l); };
+  const pic = (k, l, n, x, need = 1) => { const id = idOf(k, l, n, x); if (need && !BASE.has(id)) want(id, isY(k) ? () => makeY(k, l, n.pap, x) : () => makeK(k, l, n.sty, x, topOf(n)), need === 2); return pick(id, k, l); };
   const err = (k, l, n, x) => { const id = idOf(k, l, n, x); return ERR.get(id) || (BASE.has(id) && !pick(id, k, l) ? (parts(k)[2][0] === "A" ? "答案前面已经放完了，这张可以删掉" : "这里的题不够排一张了，换一段") : ""); };
   const retry = (k, l, n, x) => ERR.delete(idOf(k, l, n, x));
 
@@ -126,5 +127,5 @@ const Dt = (() => {
   const noNotes = async (k, l, n, x) => { const s = pic(k, l, n, x, 0); if (!s) return []; const P = await load(parts(k)[1]); return s.used.filter((q) => !P.notes[q] && P.qs[q - 1]?.e); };
   const write = async (id, srcs, again) => { const { notes } = await B.api(`/api/wb/papers/${id}/notes`, { json: { srcs, again } }), P = await load(id); Object.assign(P.notes, notes); NREV[id] = (NREV[id] || 0) + 1; return Object.keys(notes).length; };
 
-  return { pic, id: idOf, err, retry, name, isY, parts, catOf, srcType, mineP, lent, rowOf, paperOf, rows, papers, pool, take, takeY, room, usedBy, ansN, starts, group, absorb, load, forget, noNotes, write, stopOf, hash, on: (f) => { done = f; }, busy: () => busy.size };
+  return { topOf, pic, id: idOf, err, retry, name, isY, parts, catOf, srcType, mineP, lent, rowOf, paperOf, rows, papers, pool, take, takeY, room, usedBy, ansN, starts, group, absorb, load, forget, noNotes, write, stopOf, hash, on: (f) => { done = f; }, busy: () => busy.size };
 })();
