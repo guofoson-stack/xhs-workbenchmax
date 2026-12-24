@@ -17,6 +17,8 @@ export interface Question {
   a: string;
   e: string;
   skip: string; // 不能用的原因，空的就是能用
+  m?: string[]; // 这道题要带的材料，一段一行。同一组题每道都带着同一份
+  mg?: number; // 同一段材料的题是一组，记的是这组第一道的题号
 }
 /** m 是在印刷字上动笔 [位置, 词, 笔法, 颜色, 改正]；side 是写在旁边的 [位置, 文字, 颜色]。位置：q 题干，1..n 小项，A-E 选项 */
 export interface Note {
@@ -56,6 +58,7 @@ function toQuestions(v: unknown): Question[] {
     a: text(x?.a, 5),
     e: text(x?.e, 4000),
     skip: text(x?.skip, 40),
+    ...(Array.isArray(x?.m) && x.m.length && { m: texts(x.m, 40, 1200), mg: Math.trunc(Number(x?.mg)) || 0 }),
   }));
 }
 
@@ -101,14 +104,16 @@ export function paperOf(id: string) {
   return { id, title: p.title, exam: p.exam, exam_id: p.exam_id, kind: p.kind, qs: parseJsonCol<Question[]>(p.qs, []), notes };
 }
 
-const qsCache = new Map<string, { raw: string; order: { src: number; sec: string }[]; total: number }>();
+const qsCache = new Map<string, { raw: string; order: { src: number; sec: string }[]; total: number; mat: number }>();
 /** 全部卷子，只带题号和谁用过。except 是正在做的这篇，不算用过 */
 export function listPapers(me: User, except = ""): PaperInfo[] {
+  // 卷子是从哪份资料收来的。带材料的题以前读不了，重新读一遍要回去找那份资料
+  const from = new Map(all<{ id: string; paper: string }>("select id, paper from sources where paper is not null and paper <> '-'").map((s) => [s.paper, s.id]));
   return all<PaperDb & Record<string, unknown>>("select id, title, exam, exam_id, kind, qs, created_by from papers order by created_at desc, title").map((p) => {
     let c = qsCache.get(p.id);
     if (c?.raw !== p.qs) {
       const qs = parseJsonCol<Question[]>(p.qs, []);
-      c = { raw: p.qs, order: qs.filter(good).map((q) => ({ src: q.src, sec: q.sec })), total: qs.length };
+      c = { raw: p.qs, order: qs.filter(good).map((q) => ({ src: q.src, sec: q.sec })), total: qs.length, mat: qs.filter((q) => q.skip === "要带材料").length };
       qsCache.set(p.id, c);
     }
     const used = usedOf(p.id, except);
@@ -120,6 +125,7 @@ export function listPapers(me: User, except = ""): PaperInfo[] {
       exam: p.exam,
       order: c.order.map((o) => ({ ...o, who: used.get(o.src)?.id === me.id ? "你" : (used.get(o.src)?.who ?? "") })),
       total: c.total,
+      ...(c.mat && from.has(p.id) && { redo: { from: from.get(p.id)!, n: c.mat } }),
       can_delete: mayRemove(p, me),
     };
   });

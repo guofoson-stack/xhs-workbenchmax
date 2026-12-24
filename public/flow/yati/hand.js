@@ -3,7 +3,7 @@
    批注数据 n：m 在印刷字上动笔 [位置,词,笔法,颜色,改正]，side 写在一行右边 [位置,文字,颜色]，block/card 占几行。
    位置：q 题干，1..n 题干里的小项，A-E 选项。笔法：o 圈，u 划线，s 划掉，x 打叉，h 荧光 */
 import { SERIF as SE, SANS as SA, KAI as KA, esc, fit } from "./engine.js";
-import { NEG, isJudge, said } from "./paper.js";
+import { NEG, isJudge, matHtml, said, showMat } from "./paper.js";
 import { planPages } from "./pages.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十";
@@ -748,9 +748,14 @@ export function layout(d) {
     ln[e.dataset.b] = Math.round(e.offsetHeight / v.lh);
     e.style.minHeight = mh;
   });
+  /* 带材料的题：材料的高度单算，一张图里同一组题只印一次。不加上下的空，横线纸上每行才落在线上 */
+  const mats = all.filter((s) => d.qs[s].m?.length),
+    mh = {};
+  H0.innerHTML = `<div style="width:${v.tw}px;font-family:${v.pf};font-size:${v.fs}px;line-height:${v.lh}px">${mats.map((s) => matHtml(d.qs[s], esc)).join("")}</div>`;
+  [...H0.firstChild.children].forEach((e, i) => (mh[mats[i]] = e.offsetHeight));
   const need = (l) => {
     const sc = new Set(l.map((s) => d.qs[s].sec));
-    return l.reduce((t, s) => t + hh[s], 0) + (d.bare ? 6 : 50 + (sc.size - 1) * 44);
+    return l.reduce((t, s, i) => t + hh[s] + (showMat(d.qs, l, i) ? mh[s] : 0), 0) + (d.bare ? 6 : 50 + (sc.size - 1) * 44);
   };
   let seq = 0;
   const { plan, lost } = planPages(d, (l) => need(l) <= avail && (d.starts || l.filter((s) => ln[s] > 9).length < 2));
@@ -761,14 +766,14 @@ export function layout(d) {
       lh = Math.min(v.lh + 2.5, v.lh + Math.max(0, avail - need(on)) / lines);
     let html = "",
       sc = null;
-    for (const s of on) {
+    for (const [i, s] of on.entries()) {
       const q = d.qs[s];
       if (q.sec !== sc && !d.bare) {
         html += secHtml(q.sec, d.secs, v, !sc, lh);
         sc = q.sec;
       }
       seq++;
-      html += qHtml(q, s, d.num === "seq" ? seq : q.no, v, note(s));
+      html += (showMat(d.qs, on, i) ? matHtml(q, esc) : "") + qHtml(q, s, d.num === "seq" ? seq : q.no, v, note(s));
     }
     const paper = `background:${v.paper === "line" ? "#FFFDF6" : "#fff"}`,
       rule =

@@ -14,6 +14,13 @@ const JUDGE = ["正确", "错误"],
   judge = (a) => (/^(正确|对|√|A)$/.test(a) ? "A" : /^(错误|错|×|B)$/.test(a) ? "B" : a);
 export const isJudge = (o) => o.length === 2 && /^(正确|对|√)$/.test(o[0]) && /^(错误|错|×)$/.test(o[1]);
 /** 答案在图上怎么写。判断题原卷没有选项，不印“A.正确 B.错误”，答案写成 √ 或 × */
+/** 一段材料最多多少字。再长，材料加一道题一张图就放不下了 */
+export const MAT_MAX = 900;
+/** 带材料的题：材料印在这张图里这组题的第一道前面。mg 是这组题的记号，同一组挨着的只印一次 */
+export const showMat = (qs, on, i) => !!qs[on[i]].m?.length && (!i || qs[on[i - 1]].mg !== qs[on[i]].mg);
+/* 下面留的空用外面一层的内边距：用外边距的话量高度时量不到，排出来会比算的高 */
+export const matHtml = (q, esc, pad = 0, w = 0) =>
+  `<div style="padding-bottom:${pad}px;${w ? `width:${w}px;` : ""}"><div class="mt" style="border-left:3px solid #9a9a9a;padding-left:14px;color:#333"><div><b>材料</b></div>${q.m.map((t) => `<div>${esc(t)}</div>`).join("")}</div></div>`;
 export const said = (q) => (isJudge(q.o) ? ({ A: "√", B: "×" }[q.a] ?? q.a) : q.a);
 /** 选项够不够：四个，或者是判断题 */
 export const fullOpt = (o) => (o.length >= 4 || isJudge(o)) && o.every(Boolean);
@@ -94,6 +101,7 @@ export function parsePaper(raw, key) {
     last = null,
     sec = "",
     mat = [],
+    /* 正在收的那段材料：“回答第 X～Y 题”后面、第一道题前面的字 */ mcur = null,
     title = "",
     exam = "",
     i = 0,
@@ -121,12 +129,17 @@ export function parsePaper(raw, key) {
     }
     const r = t.match(/(?:回答|完成|作答)\s*第?\s*(\d+)\s*[~～—–\-至到]+\s*(\d+)/);
     if (r) {
-      mat.push([+r[1], +r[2]]);
+      mcur = [+r[1], +r[2], []];
+      mat.push(mcur);
+      // 这句话里除了“回答第几题”还带着正文的，正文留下
+      const rest = t.replace(/[^。；]*(?:回答|完成|作答)\s*第?\s*\d+\s*[~～—–\-至到]+\s*\d+\s*题?[。：:]?/, "").trim();
+      if (rest.length > 12) mcur[2].push(rest);
       q = null;
       continue;
     }
     const s = t.match(SEC);
     if (s && !OPT.test(t)) {
+      mcur = null;
       if (stop && /申论|资料|要求|材料/.test(s[1])) continue;
       sec = s[1].trim();
       q = null;
@@ -146,12 +159,16 @@ export function parsePaper(raw, key) {
       if (n === 1 && !(prev && (tf ? prev.sec !== sec : qs.some((x) => x.o.length)))) qs = [];
       if (!qs.length ? n === 1 : n === prev.no + 1 || (n === 1 && (prev.o.length || tf) && prev.sec !== sec)) {
         q = { no: n, sec, q: [m[2]], o: [], a: "", e: "" };
+        mcur = null;
         qs.push(q);
         last = "q";
         continue;
       }
     }
-    if (!q) continue;
+    if (!q) {
+      if (mcur) mcur[2].push(t);
+      continue;
+    }
     const an = t.match(ANS);
     if (an) {
       q.a = an[1];
@@ -198,7 +215,12 @@ export function parsePaper(raw, key) {
       o = x.o.map(tidy),
       s = q.join("");
     let no = "";
-    if (mat.some(([a, b]) => x.no >= a && x.no <= b)) no = "要带材料";
+    const mt = mat.find(([a, b]) => x.no >= a && x.no <= b),
+      ml = mt ? mt[2].map((t) => tidy(t.replaceAll(PIC, ""))).filter(Boolean) : [];
+    // 材料是文字的跟着题走；材料里有图、没读到字、太长的还是用不了
+    if (mt && mt[2].some((t) => t.includes(PIC))) no = "材料里有图";
+    else if (mt && !ml.length) no = "要带材料";
+    else if (mt && ml.join("").length > MAT_MAX) no = "材料太长，一张图放不下";
     else if (pic || /图形|问号处|下图|如图|左图|右图|所给.{0,8}图|立体图|折成|展开图/.test(s)) no = "有图片";
     else if (/[A-Za-z]{26,}/.test(s + o.join(""))) no = "英文挤在一起了";
     else if (!fullOpt(o)) no = "选项没读全";
@@ -215,6 +237,7 @@ export function parsePaper(raw, key) {
         .replace(/\u0001/g, "\n")
         .trim(),
       skip: no,
+      ...(mt && ml.length && { m: ml, mg: mt[0] }),
     };
   });
   return { title: title.replace(/\s+/g, ""), exam, qs: out };

@@ -467,6 +467,24 @@ function Papers() {
                 </td>
                 <td className={`${CELL} sm:!text-right`} data-l="能用的题">
                   {x.order.length} / {x.total} 道
+                  {x.redo && (
+                    <button
+                      className="lk ml-2"
+                      title="带材料的题以前读不了，现在材料会跟着题一起印"
+                      onClick={async () => {
+                        toast("正在重新读");
+                        try {
+                          const n = await (await import("@/lib/reader/paper")).reread(x.redo!.from, x);
+                          await load();
+                          toast(n == null ? "这份没读出来，原来的没动" : n > x.order.length ? `重新读好了，多了 ${n - x.order.length} 道能用的题` : "重新读好了，能用的题没变多（材料里有图或者太长的还用不了）");
+                        } catch (e) {
+                          toast((e as Error).message);
+                        }
+                      }}
+                    >
+                      有 {x.redo.n} 道带材料的，重新读
+                    </button>
+                  )}
                 </td>
                 <td className={`${CELL} sm:!text-right`} data-l="已经用了">
                   {x.order.filter((q) => q.who).length} 道

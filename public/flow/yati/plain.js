@@ -3,7 +3,7 @@
 import { SERIF as SE, SANS as SA, KAI as KA, esc, fit, size } from "./engine.js";
 import { canMeasure } from "./hand.js";
 import { planPages } from "./pages.js";
-import { isJudge, said } from "./paper.js";
+import { isJudge, matHtml, said, showMat } from "./paper.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十",
   RED = "#D0191F",
@@ -133,6 +133,9 @@ export function layoutPlain(d) {
     /* 全是单选才能写“均为单项选择题” */ one = all.every((s) => d.qs[s].a.length === 1 && d.qs[s].o.length > 2);
   const hOf = (html, w = cw) => size(box(v, w, html)).h;
   const qh = Object.fromEntries(all.map((s) => [s, hOf(block(d.qs[s], s, d.qs[s].no, v))])),
+    /* 带材料的题：材料的高度单算，一张图里同一组题只印一次 */ MG = 10,
+    /* 左题右解析：材料只占左边题目那一栏，不压中间的竖线 */ mat = (q) => matHtml(q, esc, MG, v.ans === "side" ? v.qw : 0),
+    mh = Object.fromEntries(all.filter((s) => d.qs[s].m?.length).map((s) => [s, hOf(mat(d.qs[s]))])),
     sh = d.bare ? 0 : v.cols ? 34 : 42,
     GAP = v.cols ? 9 : 11;
   /** 密封线只印在题目页，答案页不印 */
@@ -146,12 +149,12 @@ export function layoutPlain(d) {
   const stack = (on) => {
     let h = 0,
       sc = null;
-    for (const s of on) {
+    for (const [i, s] of on.entries()) {
       if (d.qs[s].sec !== sc) {
         h += sh;
         sc = d.qs[s].sec;
       }
-      h += qh[s] + GAP;
+      h += qh[s] + GAP + (showMat(d.qs, on, i) ? mh[s] : 0);
     }
     return h - (on.length ? GAP : 0);
   };
@@ -197,7 +200,7 @@ export function layoutPlain(d) {
             const q = d.qs[s],
               h = q.sec !== sc && !d.bare ? secHead(q.sec, secs, v) : "";
             sc = q.sec;
-            return `<div style="margin-top:${i ? gap : 0}px">${h}${block(q, s, no(s), v)}</div>`;
+            return `<div style="margin-top:${i ? gap : 0}px">${h}${showMat(d.qs, c, i) ? mat(q) : ""}${block(q, s, no(s), v)}</div>`;
           })
           .join("");
         return `<div data-s="bd" style="position:absolute;left:${v.x + k * (cw + (v.gap || 0))}px;top:${y0}px">${box(v, cw, html)}</div>`;

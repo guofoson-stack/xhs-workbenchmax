@@ -64,6 +64,15 @@ export async function toPaper(id: string, ask: { exam?: string; here?: string; k
   return { id: r.id, kind, all: p.qs.length, good: p.good };
 }
 
+/** 以前收进来的卷子照现在的读法重新读一遍（带材料的题以前读不了）。还是原来那份卷子，批注和用过的题都在。回的是现在能用几道 */
+export async function reread(from: string, p: { title: string; kind: PaperKind; exam_id: string | null }) {
+  const { source: s, pieces } = await api<SourceDetail>(`/api/sources/${from}`);
+  const r = await asPaper(s.name, pieces);
+  if (!r || !p.exam_id) return null;
+  await api("/api/wb/papers", { json: { title: p.title, kind: p.kind, exam_id: p.exam_id, qs: r.qs, from } });
+  return r.good;
+}
+
 /** 旧读法读的先换成新读法；像卷子的再收成卷子 */
 export async function freshen(id: string, say: (s: string) => void, ask?: Parameters<typeof toPaper>[1]): Promise<{ id: string; paper: Turned }> {
   const r = await renew(id, say);
