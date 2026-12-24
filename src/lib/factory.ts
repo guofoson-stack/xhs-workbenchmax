@@ -7,7 +7,7 @@ import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Mode, type 
 import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
 import { shortExam } from "@/lib/examName";
-import type { Cat, ExamRow, Hit, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use, UseSet } from "@/lib/factoryTypes";
+import type { ExamRow, Hit, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use, UseSet } from "@/lib/factoryTypes";
 import { STEPS, SUBJECTS } from "@/lib/factoryTypes";
 import { listPapers } from "@/lib/papers";
 import { allRules } from "@/lib/sensitiveStore";
@@ -27,10 +27,19 @@ interface SrcDb {
   kind: "note" | "quiz";
   subject: string | null;
   area: string | null;
+  label: string | null;
+  exam_id: string | null;
   rev: string;
 }
 export const subjectOf = (s: { subject: string | null; kind: string; name: string }): Subject =>
   SUBJECTS.includes(s.subject as Subject) ? (s.subject as Subject) : s.kind === "quiz" || /时政|时事|热点/.test(s.name) ? "时政" : /省情/.test(s.name) ? "省情" : /市情|区情|县情/.test(s.name) ? "市情" : /判断|推理|数量|资料分析|言语|行测|职测|图形|逻辑/.test(s.name) ? "行测" : /公基|法律|常识|马克思|哲学|经济|公文|管理|历史|党/.test(s.name) ? "公基" : "其他";
+
+/** 资料叫什么。没起过名字的旧资料按原来的分类叫，省情市情带上是哪里的 */
+export function labelOf(s: { label: string | null; subject: string | null; area: string | null; kind: string; name: string }): string {
+  if (s.label?.trim()) return s.label.trim();
+  const sub = subjectOf(s);
+  return sub === "省情" || sub === "市情" ? (s.area ?? "") + sub : sub;
+}
 
 /** 印在图上的标题：资料名去掉页数和版本这类字 */
 const shortOf = (name: string) => {
@@ -136,7 +145,7 @@ export const piecesOf = (id: string): PieceRow[] =>
 export function rowsOf(extra: string[] = []): Row[] {
   const check = readSettings().needCheck;
   const srcs = all<SrcDb & { status: string }>(
-    `select s.id, s.name, s.kind, s.subject, s.area, s.status,
+    `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status,
        (select count(*) || '.' || coalesce(sum(length(p.body)), 0) || '.' || coalesce(sum(p.off * (p.n + 1)), 0) || '.' || coalesce(max(p.edited_at), '') from pieces p where p.source_id = s.id) as rev
      from sources s where s.status <> 'loading' order by s.created_at, s.name`,
   ).filter((s) => !check || s.status === "ok" || extra.includes(s.id));
@@ -148,10 +157,12 @@ export function rowsOf(extra: string[] = []): Row[] {
       c = { rev: s.rev, F: s.kind === "quiz" ? [] : noteSegs(rows), S: quiz ? quizSegs(rows, "S") : [], Q: quiz ? quizSegs(rows, "Q") : [] };
       segCache.set(s.id, c);
     }
-    const base = { src: s.id, from: s.name, subject: subjectOf(s), area: s.area ?? "", rev: s.rev };
+    const label = labelOf(s);
+    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev };
     const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs }] : []);
-    const news = base.subject === "时政" ? "时政" : s.name.slice(0, 10);
-    return [...mk("F", shortOf(s.name).replace(/重点$/, ""), shortOf(s.name), c.F), ...mk("S", news + "速记", news === "时政" ? "时政速记" : news, c.S), ...mk("Q", news + "题", news === "时政" ? "时政必刷题" : news, c.Q)];
+    const isNews = label.includes("时政");
+    const news = isNews ? label : s.name.slice(0, 10);
+    return [...mk("F", shortOf(s.name).replace(/重点$/, ""), shortOf(s.name), c.F), ...mk("S", news + "速记", isNews ? news + "速记" : news, c.S), ...mk("Q", news + "题", isNews ? news + "必刷题" : news, c.Q)];
   });
 }
 
@@ -194,12 +205,12 @@ export function examRows(me: User): ExamRow[] {
     .map((e) => examRow(e, photos, me))
     .sort((a, b) => Number(!!a.date && a.date < today) - Number(!!b.date && b.date < today) || Number(!a.date) - Number(!b.date) || a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
-/** 还不能直接用的资料：没核对，或者没分好类 */
+/** 还不能直接用的资料：没核对过的 */
 function waitRows(): Kit["wait"] {
   const check = readSettings().needCheck;
-  return all<Omit<SrcDb, "rev"> & { status: string }>("select id, name, kind, subject, area, status from sources where status <> 'loading' order by created_at desc")
-    .map((s) => ({ id: s.id, name: s.name, subject: subjectOf(s), area: s.area ?? "", ok: !check || s.status === "ok" }))
-    .filter((s) => !s.ok || s.subject === "其他" || ((s.subject === "省情" || s.subject === "市情") && !s.area));
+  return all<Omit<SrcDb, "rev"> & { status: string }>("select id, name, kind, subject, area, label, exam_id, status from sources where status <> 'loading' order by created_at desc")
+    .map((s) => ({ id: s.id, name: s.name, label: labelOf(s), exam_id: s.exam_id ?? "", ok: !check || s.status === "ok" }))
+    .filter((s) => !s.ok);
 }
 /** 今天谁在做哪个考试，和考试是谁建的 */
 function examTeam() {
@@ -293,6 +304,7 @@ export function kitOf(me: User, except = "", extra: string[] = []): Kit {
     photos: photoRows(),
     exams: examRows(me).map(({ id, name, short, city }) => ({ id, name, short, city, who: team.who.get(id) ?? "", by: team.by.get(id) ?? [] })),
     wait: waitRows(),
+    lends: all<{ exam_id: string; ref: string }>("select exam_id, ref from lends"),
     hits: hitRows(me).filter((h) => !h.wait),
     people: all<{ id: string; name: string }>("select id, name from users where active = 1 order by created_at"),
     accounts: all<{ account: string }>("select account, max(created_at) as at from tickets where account is not null and account <> '' group by account order by at desc limit 30").map((r) => r.account),
@@ -315,10 +327,32 @@ const thumbs = (t: NoteDb) => {
 /** 有几张次图。以前的版本没记，按存下来的图数 */
 const imgsOf = (t: Pick<NoteDb, "id" | "imgs">) => t.imgs || (get<{ n: number }>("select count(*) as n from ticket_images where ticket_id = ?", t.id)?.n ?? 0);
 /** 做图记录。以前版本的格式不一样，当成还没开始做 */
-export const specOf = (raw: string | null) => {
-  const s = parseJsonCol<Spec | null>(raw, null);
-  return s?.f === 2 ? s : null;
+/** 旧笔记的张数是按固定的七类记的，换成现在的写法。省情市情的张数打开时按图上已有的补 */
+const OLD_PICK: Record<string, string> = { gj: "c:公基", zc: "c:行测", sz: "c:时政", yt: "yt", zt: "zt" };
+const PICK_KEY = /^(yt|zt|[co]:[^\s~]{1,12})$/;
+const pickOf = (v: unknown, old: boolean): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(obj(v))
+      .map(([k, n]) => [old ? (OLD_PICK[k] ?? "") : k, int(n, 0, MAX_IMGS)] as const)
+      .filter(([k]) => PICK_KEY.test(k))
+      .slice(0, 40),
+  );
+const offsOf = (v: unknown): Record<string, 1> => Object.fromEntries(Object.keys(obj(v)).filter((k) => /^[\w-]{6,40}$/.test(k)).slice(0, 200).map((k) => [k, 1 as const]));
+export const specOf = (raw: string | null): Spec | null => {
+  const s = parseJsonCol<(Omit<Spec, "f"> & { f: number }) | null>(raw, null);
+  if (s?.f === 2) return { ...s, f: 3, pick: pickOf(s.pick, true) };
+  return s?.f === 3 ? (s as Spec) : null;
 };
+/** 这个考试上一篇放了哪些内容 */
+function lastPick(exam_id: string | null, except: string): NoteFull["last"] {
+  if (!exam_id) return null;
+  const r = get<{ f: number; pick: string | null; offs: string | null }>(
+    "select json_extract(spec, '$.f') as f, json_extract(spec, '$.pick') as pick, json_extract(spec, '$.offs') as offs from tickets where exam_id = ? and id <> ? and status <> 'dropped' and spec is not null order by created_at desc limit 1",
+    exam_id,
+    except,
+  );
+  return r?.pick ? { pick: pickOf(parseJsonCol(r.pick, {}), r.f === 2), offs: offsOf(parseJsonCol(r.offs, {})) } : null;
+}
 
 /** 景1 到 景3 要用照片，这个城市还没有的话，在卡片上说一声 */
 function lackPhoto(t: NoteDb) {
@@ -365,6 +399,7 @@ export function noteOf(id: string, me: User): { note: NoteFull; kit: Kit } {
     note: {
       ...cardOf({ ...t, owner: t.owner_id ? get<{ name: string }>("select name from users where id = ?", t.owner_id)?.name : null }, me),
       exam_id: t.exam_id,
+      last: lastPick(t.exam_id, id),
       ex,
       city,
       owner_id: t.owner_id,
@@ -412,7 +447,6 @@ const str = (v: unknown, n: number) => String(v ?? "").slice(0, n);
 const int = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.trunc(Number(v)) || 0));
 const own = (v: unknown, id: string) => typeof v === "string" && v.startsWith(`选题单/${id}/`) && !v.includes("..");
 
-const CATS: Cat[] = ["gj", "zc", "sz", "sh", "sq", "yt", "zt"];
 /** 图的编号，格式见 Spec */
 const KEY = /^([FSQ]~[\w-]{1,40}~\d{1,7}|Y~[\w-]{1,40}~(\d{1,4}|A\d))$/;
 const MAX_SPEC = 24_000_000;
@@ -421,16 +455,17 @@ const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (
 /** 前端传来的做图记录：编号和张数查一遍，画面原样存 */
 export function cleanSpec(v: unknown, id: string): Spec {
   const s = obj(v);
-  if (s.f !== 2) throw new HttpError(400, "页面是旧的，刷新一下再改");
+  if (s.f !== 3) throw new HttpError(400, "页面是旧的，刷新一下再改");
   const keys = (l: unknown) => (Array.isArray(l) ? [...new Set(l.map(String))].filter((k) => KEY.test(k)).slice(0, MAX_IMGS) : []);
   const vers = Array.isArray(s.vers) && s.vers.length ? s.vers.slice(0, 3).map(keys) : null;
   const at = int(s.v, 0, vers ? vers.length - 1 : 0);
   const cov = s.cov && typeof s.cov === "object" ? obj(s.cov) : null;
   const out: Spec = {
-    f: 2,
+    f: 3,
     ex: str(s.ex, 40),
     far: int(s.far, 1, STEPS.length),
-    pick: Object.fromEntries(CATS.map((c) => [c, int(obj(s.pick)[c], 0, MAX_IMGS)])),
+    pick: pickOf(s.pick, false),
+    offs: offsOf(s.offs),
     sty: STYS.includes(s.sty as Sty) ? String(s.sty) : "",
     pap: PAPERS.some((p) => p[0] === s.pap) ? String(s.pap) : "",
     vers,
@@ -519,10 +554,11 @@ export function createNote(b: Record<string, unknown>, me: User): string {
   const old = from ? specOf(from.spec) : null;
   const c = old?.cov;
   const spec: Spec | null = old && {
-    f: 2,
+    f: 3,
     ex: old.ex,
     far: 2,
     pick: old.pick,
+    offs: old.offs,
     sty: "",
     pap: "",
     vers: null,

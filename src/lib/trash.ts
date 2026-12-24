@@ -32,9 +32,9 @@ export const KEEP = 30;
 
 /** 每一种东西：主表、跟着它走的表、谁能删 */
 const DEF: Record<Exclude<TrashKind, "note">, { table: string; more: [string, string][]; links: [string, string][]; none: string; no: string }> = {
-  exam: { table: "exams", more: [], links: [["tickets", "exam_id"], ["topics", "exam_id"], ["generations", "exam_id"]], none: "这个考试已经不在了", no: "只有建这个考试的人和管理员能删" },
-  src: { table: "sources", more: [["source_pages", "source_id"], ["pieces", "source_id"]], links: [], none: "这份资料已经不在了", no: "只有上传的人和管理员能删这份资料" },
-  paper: { table: "papers", more: [["paper_notes", "paper_id"], ["paper_uses", "paper_id"]], links: [], none: "这份卷子已经不在了", no: "只有上传的人和管理员能删这份卷子" },
+  exam: { table: "exams", more: [["lends", "exam_id"]], links: [["tickets", "exam_id"], ["topics", "exam_id"], ["generations", "exam_id"]], none: "这个考试已经不在了", no: "只有建这个考试的人和管理员能删" },
+  src: { table: "sources", more: [["source_pages", "source_id"], ["pieces", "source_id"], ["lends", "ref"]], links: [], none: "这份资料已经不在了", no: "只有上传的人和管理员能删这份资料" },
+  paper: { table: "papers", more: [["paper_notes", "paper_id"], ["paper_uses", "paper_id"], ["lends", "ref"]], links: [], none: "这份卷子已经不在了", no: "只有上传的人和管理员能删这份卷子" },
   photo: { table: "photos", more: [], links: [], none: "这张照片已经不在了", no: "只有传的人和管理员能删" },
   hit: { table: "notes", more: [["elements", "note_id"], ["ticket_notes", "note_id"]], links: [["tickets", "note_id"]], none: "这篇对标已经不在了", no: "只能删自己加的、还没审核的对标" },
 };

@@ -16,20 +16,22 @@ export interface Img {
   mode: Mode;
   a: number;
 }
-/** 内容类型：公基、职测、时政、省情、市情、押题卷、历年真题 */
-export type Cat = "gj" | "zc" | "sz" | "sh" | "sq" | "yt" | "zt";
+/** 内容类型：通用的 c:名字，考试自己的 o:名字，押题卷 yt，历年真题 zt。名字是传资料的人起的 */
 /**
  * 一篇笔记的做图记录，前端 public/flow 在用。
  * 图的编号：知识点是“F~资料~从第几段”，卷子是“Y~卷子~从哪道题起”，答案页是“Y~卷子~A0”。
  * 画面（sc、pgx、phx、cov）的格式见 public/flow/scene.js，主机只管存。
  */
 export interface Spec {
-  f: 2;
+  f: 3;
   /** 图上写的考试名，换了考试要跟着换 */
   ex: string;
   /** 做到过第几步 */
   far: number;
-  pick: Partial<Record<Cat, number>>;
+  /** 每一类放几张。通用资料是“c:名字”，这个考试自己的是“o:名字”，卷子是 yt、zt */
+  pick: Record<string, number>;
+  /** 这篇不用的那几份资料 */
+  offs?: Record<string, 1>;
   sty: string;
   pap: string;
   vers: string[][] | null;
@@ -80,9 +82,10 @@ export interface Row {
   from: string;
   /** 印在图上的标题 */
   short: string;
-  subject: Subject;
-  /** 省情、市情是哪里的 */
-  area: string;
+  /** 叫什么：公基、行测、企业文化……同名的排在同一行 */
+  label: string;
+  /** 只给哪个考试用，空着是所有考试通用 */
+  exam_id: string;
   /** 资料改过就会变，用来判断要不要重排 */
   rev: string;
   segs: Seg[];
@@ -146,7 +149,9 @@ export interface Kit {
   photos: Photo[];
   exams: { id: string; name: string; short: string; city: string; who: string; by: string[] }[];
   /** 还没核对、或者没分类的资料 */
-  wait: { id: string; name: string; subject: string; area: string; ok: boolean }[];
+  wait: { id: string; name: string; label: string; exam_id: string; ok: boolean }[];
+  /** 别的考试的资料、卷子，哪个考试拿去用了 */
+  lends: { exam_id: string; ref: string }[];
   hits: Hit[];
   people: { id: string; name: string }[];
   accounts: string[];
@@ -176,6 +181,8 @@ export interface NoteCard {
 }
 export interface NoteFull extends NoteCard {
   exam_id: string | null;
+  /** 这个考试上一篇放了哪些内容，新的一篇照着来 */
+  last: Pick<Spec, "pick" | "offs"> | null;
   /** 印在图上的考试名 */
   ex: string;
   city: string;

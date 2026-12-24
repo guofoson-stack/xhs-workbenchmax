@@ -7,16 +7,18 @@ import { Del, usePick } from "@/components/wb/del";
 import { EditPaper, EditSource } from "@/components/wb/edit";
 import { More, toast, useChanged } from "@/components/wb/ui";
 import { api } from "@/lib/api";
-import { SUBJECTS, type Kit, type PaperInfo } from "@/lib/factoryTypes";
+import type { Kit, PaperInfo } from "@/lib/factoryTypes";
 import { STATUS, type Source } from "@/lib/sourceTypes";
 
 /** 素材库的内容：全部资料 */
 export default function ContentPage() {
   const router = useRouter();
   const [list, setList] = useState<Source[] | null>(null);
+  const [exams, setExams] = useState<{ id: string; name: string }[]>([]);
   const [err, setErr] = useState("");
+  const [who, setWho] = useState("all");
   const [up, setUp] = useState(false);
-  const load = useCallback(() => api<{ sources: Source[] }>("/api/sources").then((j) => (setList(j.sources), setErr("")), (e) => setErr(e.message)), []);
+  const load = useCallback(() => api<{ sources: Source[]; exams: { id: string; name: string }[] }>("/api/sources").then((j) => (setList(j.sources), setExams(j.exams), setErr("")), (e) => setErr(e.message)), []);
   useEffect(() => {
     load();
     // 从别的标签页回来，看到的是最新的
@@ -27,18 +29,22 @@ export default function ContentPage() {
 
   useChanged(load);
   const [dlg, setDlg] = useState<{ t: "del"; l: Source[] } | { t: "edit"; s: Source } | null>(null);
+  /** 有自己资料的考试，用来筛 */
+  const owners = [...new Map((list ?? []).filter((s) => s.exam_id).map((s) => [s.exam_id, s.exam || "已经删掉的考试"])).entries()].map(([id, name]) => ({ id, name, n: (list ?? []).filter((s) => s.exam_id === id).length }));
+  const pickWho = who !== "all" && who !== "" && !owners.some((o) => o.id === who) ? "all" : who;
+  const shown = (list ?? []).filter((s) => pickWho === "all" || s.exam_id === pickWho);
   const p = usePick((list ?? []).filter((s) => s.can_delete).map((s) => s.id));
 
-  /** 改是哪一类、哪里的 */
-  const put = (s: Source, json: { subject?: string; area?: string }) => {
+  /** 改叫什么、谁能用 */
+  const put = (s: Source, json: { label?: string; exam_id?: string }) => {
     setList((l) => l && l.map((x) => (x.id === s.id ? ({ ...x, ...json } as Source) : x)));
-    api(`/api/sources/${s.id}`, { method: "PATCH", json }).catch((e: Error) => (toast(e.message), load()));
+    api(`/api/sources/${s.id}`, { method: "PATCH", json }).then(() => toast("改好了"), (e: Error) => (toast(e.message), load()));
   };
 
   return (
     <div>
       <div className="mb-[18px] flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
-        <p className="text-[13.5px] text-muted">一份资料只拆一次，核对过全组都能用。原文不改，发现不对的地方会提醒，改不改由你定。</p>
+        <p className="text-[13.5px] text-muted">资料只分两种：所有考试通用的，和只给一个考试的。叫什么直接改字，同名的在做笔记时排在同一行。</p>
         <button className="btn min-h-[42px]" onClick={() => setUp(true)}>
           传一份资料
         </button>
@@ -65,12 +71,20 @@ export default function ContentPage() {
             </button>
           </div>
         )}
+        <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="按谁能用来看">
+          {[["all", `全部 ${list.length}`], ["", `通用 ${list.filter((s) => !s.exam_id).length}`], ...owners.map((o) => [o.id, `${o.name} ${o.n}`])].map(([k, t]) => (
+            <button key={k} className="gh sm" aria-pressed={pickWho === k} onClick={() => setWho(k)}>
+              {t}
+            </button>
+          ))}
+        </div>
         <table className="table max-sm:block">
           <thead className="max-sm:hidden">
             <tr>
               <th className="w-10">{p.allBox}</th>
               <th>资料</th>
-              <th>哪一类</th>
+              <th>叫什么</th>
+              <th>谁能用</th>
               <th>格式</th>
               <th>页数</th>
               <th>状态</th>
@@ -80,7 +94,7 @@ export default function ContentPage() {
             </tr>
           </thead>
           <tbody className="max-sm:block">
-            {list.map((s) => (
+            {shown.map((s) => (
               <tr key={s.id} className="max-sm:block max-sm:border-b max-sm:border-line max-sm:py-2">
                 <td className={CELL}>{s.can_delete && p.box(s.id, s.name)}</td>
                 <td className={CELL}>
@@ -88,27 +102,31 @@ export default function ContentPage() {
                     {s.name}
                   </Link>
                 </td>
-                <td className={CELL} data-l="哪一类">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <select aria-label={`${s.name}是哪一类`} className="!min-h-9 !w-auto !py-1 !text-sm" value={s.subject} onChange={(e) => put(s, { subject: e.target.value })}>
-                      {SUBJECTS.map((x) => (
-                        <option key={x} value={x}>
-                          {x === "行测" ? "职测" : x}
-                        </option>
-                      ))}
-                    </select>
-                    {(s.subject === "省情" || s.subject === "市情") && (
-                      <input
-                        key={s.area}
-                        aria-label={`${s.name}是哪里的`}
-                        className="!min-h-9 !w-24 !py-1 !text-sm"
-                        defaultValue={s.area}
-                        maxLength={12}
-                        placeholder={s.subject === "省情" ? "哪个省" : "哪个市"}
-                        onBlur={(e) => e.target.value.trim() !== s.area && put(s, { area: e.target.value.trim() })}
-                      />
-                    )}
-                  </span>
+                <td className={CELL} data-l="叫什么">
+                  <input
+                    key={s.label}
+                    aria-label={`${s.name}叫什么`}
+                    className="!min-h-9 !w-28 !py-1 !text-sm"
+                    defaultValue={s.label}
+                    maxLength={12}
+                    onBlur={(e) => {
+                      const v = e.target.value.replace(/[\s~:：]/g, "");
+                      if (v && v !== s.label) put(s, { label: v });
+                      else e.target.value = s.label;
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  />
+                </td>
+                <td className={CELL} data-l="谁能用">
+                  <select aria-label={`${s.name}谁能用`} className="!min-h-9 !w-auto !max-w-[220px] !py-1 !text-sm" value={s.exam_id} onChange={(e) => put(s, { exam_id: e.target.value })}>
+                    <option value="">所有考试通用</option>
+                    {s.exam_id && !exams.some((x) => x.id === s.exam_id) && <option value={s.exam_id}>只给 {s.exam || "已经删掉的考试"}</option>}
+                    {exams.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        只给 {x.name}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 <td className={CELL} data-l="格式">
                   {s.format}
@@ -130,7 +148,7 @@ export default function ContentPage() {
                     <Link href={`/content/${s.id}`} className="btn-ghost">
                       打开
                     </Link>
-                    <More label={`${s.name}的更多操作`} items={[["改名字", () => setDlg({ t: "edit", s })], s.can_delete && ["删除", () => setDlg({ t: "del", l: [s] })]]} />
+                    <More label={`${s.name}的更多操作`} items={[["修改", () => setDlg({ t: "edit", s })], s.can_delete && ["删除", () => setDlg({ t: "del", l: [s] })]]} />
                   </span>
                 </td>
               </tr>
@@ -141,7 +159,7 @@ export default function ContentPage() {
       )}
       <Papers />
       {dlg?.t === "del" && <Del kind="src" items={dlg.l.map((s) => ({ id: s.id, name: s.name }))} onClose={() => setDlg(null)} onDone={p.clear} />}
-      {dlg?.t === "edit" && <EditSource id={dlg.s.id} s={{ name: dlg.s.name, subject: dlg.s.subject, area: dlg.s.area }} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
+      {dlg?.t === "edit" && <EditSource id={dlg.s.id} s={dlg.s} exams={exams} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
       {up && (
         <Upload
           onClose={() => setUp(false)}

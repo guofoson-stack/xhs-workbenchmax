@@ -312,6 +312,13 @@ create table if not exists ticket_logs (
   created_at text not null default (datetime('now','localtime'))
 );
 
+-- 别的考试传的资料或者卷子，这个考试拿过来用
+create table if not exists lends (
+  exam_id text not null,
+  ref text not null,
+  primary key (exam_id, ref)
+);
+
 -- 回收站：删掉的东西原样抄一份，留 30 天。data 是它在各张表里的行（JSON），ref 是原来的编号
 create table if not exists trash (
   id text primary key,
@@ -396,6 +403,9 @@ function migrate(d: Database) {
   if (!colsOf("sources").has("subject")) d.exec("alter table sources add column subject text");
   // 省情、市情是哪里的
   if (!colsOf("sources").has("area")) d.exec("alter table sources add column area text");
+  // 资料叫什么（公基、企业文化……自己起，空着按旧分类认），只给哪个考试用（空着是所有考试通用）
+  if (!colsOf("sources").has("label")) d.exec("alter table sources add column label text");
+  if (!colsOf("sources").has("exam_id")) d.exec("alter table sources add column exam_id text");
   // 押题卷 yt、历年真题 zt，给哪个考试用
   const paperCols = colsOf("papers");
   if (!paperCols.has("kind")) d.exec("alter table papers add column kind text not null default 'yt'");

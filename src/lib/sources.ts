@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
-import { subjectOf } from "@/lib/factory";
+import { labelOf } from "@/lib/factory";
 import { textOf } from "@/lib/reader/blocks";
-import { SUBJECTS } from "@/lib/factoryTypes";
 import { HttpError, type User } from "@/lib/session";
 import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
 
@@ -14,9 +13,12 @@ import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type 
 const MAX_PAGES = 400;
 const MAX_PIECES = 12000;
 
-interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "cards" | "subject" | "area"> {
+interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam"> {
   subject: string | null;
   area: string | null;
+  label: string | null;
+  exam_id: string | null;
+  exam: string | null;
   blank: string | null;
   missing: string | null;
   created_by: string | null;
@@ -24,7 +26,7 @@ interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "ca
   pics: number;
   qs: number;
 }
-const SQL = `select s.*, u.name as who, c.name as checker,
+const SQL = `select s.*, u.name as who, c.name as checker, (select e.name from exams e where e.id = s.exam_id) as exam,
   (select count(*) from pieces p where p.source_id = s.id and p.warn is not null and p.off = 0) as warns,
   (select coalesce(sum(length(p.body)), 0) from pieces p where p.source_id = s.id and p.off = 0 and p.type <> 'img') as chars,
   (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'img') as pics,
@@ -54,8 +56,9 @@ const toSource = (s: SourceDb, me: User): Source => ({
   used: get<{ n: number }>("select count(*) as n from uses u join tickets t on t.id = u.ticket_id where u.source_id = ? and t.status <> 'dropped'", s.id)?.n ?? 0,
   warns: s.warns,
   can_delete: mayDelete(s, me),
-  subject: subjectOf(s),
-  area: s.area ?? "",
+  label: labelOf(s),
+  exam_id: s.exam_id ?? "",
+  exam: s.exam_id ? (s.exam ?? "已经删掉的考试") : "",
 });
 
 export const imagesOf = (id: string) => path.join(/*turbopackIgnore: true*/ COVER_DIR, "资料", id);
@@ -118,8 +121,15 @@ function cleanBody(v: unknown): PieceBody {
   };
 }
 
-const isSubject = (v: unknown): v is string => SUBJECTS.includes(v as (typeof SUBJECTS)[number]);
-const areaOf = (v: unknown) => str(v, 12).trim().replace(/(省|市)$/, "") || null;
+/** 资料叫什么：最多 12 个字，不带空格和波浪号（图的编号用它们分段） */
+const labelIn = (v: unknown) => str(v, 40).replace(/[\s~:：]/g, "").slice(0, 12);
+/** 只给哪个考试用。空着是通用 */
+const examIn = (v: unknown) => {
+  const id = str(v, 40);
+  if (!id) return null;
+  if (!get("select id from exams where id = ?", id)) throw new HttpError(400, "这个考试不在了，换一个");
+  return id;
+};
 
 const isKind = (v: unknown): v is Kind => typeof v === "string" && v in KIND_LABEL;
 
@@ -131,19 +141,19 @@ export async function createSource(b: Record<string, unknown>, me: User) {
   if (pages > MAX_PAGES || list.length > MAX_PIECES) throw new HttpError(400, `一份最多 ${MAX_PAGES} 页，拆成几份再传`);
   const rows = list.filter((p) => isKind(p.t)).map((p) => ({ t: p.t as Kind, page: Math.trunc(num(p.page)), body: cleanBody(p), off: p.off ? 1 : 0, warn: str(p.warn, 200) || null }));
   const fp = createHash("sha1").update(pages + "|" + rows.map((r) => textOf(r.body)).join("|").replace(/\s/g, "")).digest("hex");
-  const old = get<{ id: string; name: string; status: string; created_by: string | null }>("select id, name, status, created_by from sources where fp = ?", fp);
-  if (old && old.status !== "loading") return { id: old.id, name: old.name, existed: true };
+  const old = get<{ id: string; name: string; status: string; created_by: string | null; exam_id: string | null }>("select id, name, status, created_by, exam_id from sources where fp = ?", fp);
+  if (old && old.status !== "loading") return { id: old.id, name: old.name, existed: true, exam_id: old.exam_id ?? "" };
   if (old) await removeSource(old.id); // 上次传到一半断了，重新来
   const id = newId();
   const name = str(b.name, 60).trim() || "没起名字的资料";
   tx(() => {
     run(
-      "insert into sources (id, name, format, subject, area, kind, pages, fp, total, missing, blank, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?)",
-      id, name, b.format === "Word" ? "Word" : "PDF", isSubject(b.subject) ? b.subject : null, areaOf(b.area), b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, JSON.stringify((Array.isArray(b.blank) ? b.blank : []).slice(0, MAX_PAGES).map(num)), me.id,
+      "insert into sources (id, name, format, label, exam_id, kind, pages, fp, total, missing, blank, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+      id, name, b.format === "Word" ? "Word" : "PDF", labelIn(b.label) || null, examIn(b.exam_id), b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, JSON.stringify((Array.isArray(b.blank) ? b.blank : []).slice(0, MAX_PAGES).map(num)), me.id,
     );
     rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", id, n, r.page, r.t, JSON.stringify(r.body), r.off, r.warn));
   });
-  return { id, name, existed: false };
+  return { id, name, existed: false, exam_id: examIn(b.exam_id) ?? "" };
 }
 
 /** 正在传的那一份，只有传的人能接着传 */
@@ -185,8 +195,20 @@ export function patchSource(id: string, b: Record<string, unknown>, me: User) {
     if (!name) throw new HttpError(400, "名字不能空着");
     run("update sources set name = ? where id = ?", name, id);
   }
-  if (isSubject(b.subject)) run("update sources set subject = ? where id = ?", b.subject, id);
-  if (b.area !== undefined) run("update sources set area = ? where id = ?", areaOf(b.area), id);
+  if (b.label !== undefined) {
+    const label = labelIn(b.label);
+    if (!label) throw new HttpError(400, "给这份资料起个名字，比如公基、企业文化");
+    run("update sources set label = ? where id = ?", label, id);
+  }
+  if (b.exam_id !== undefined) {
+    const exam = examIn(b.exam_id);
+    tx(() => {
+      run("update sources set exam_id = ? where id = ?", exam, id);
+      // 变成通用的，或者归了那个考试，就不用再“拿过来”了
+      if (exam) run("delete from lends where ref = ? and exam_id = ?", id, exam);
+      else run("delete from lends where ref = ?", id);
+    });
+  }
   if (b.status === "ready") finishUpload(id, me);
   else if (b.status === "ok" || b.status === "check") {
     if ((s.status as string) === "loading") throw new HttpError(409, "这份资料还没传完");

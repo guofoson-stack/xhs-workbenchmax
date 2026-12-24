@@ -51,13 +51,13 @@ export const KINDS = ["重点笔记", "时政", "行测", "押题卷"] as const;
 export type KindName = (typeof KINDS)[number];
 export const isKind = (v: unknown): v is KindName => KINDS.includes(v as KindName);
 /** 按各类放了几张来定 */
-export function kindOf(pick: Partial<Record<"gj" | "zc" | "sz" | "sh" | "sq" | "yt" | "zt", number>>): KindName {
-  const n = (k: keyof typeof pick) => pick[k] ?? 0;
-  const [paper, base] = [n("yt") + n("zt"), n("gj") + n("sh") + n("sq")];
-  const all = paper + base + n("zc") + n("sz");
+export function kindOf(pick: Record<string, number>): KindName {
+  const sum = (ok: (k: string) => boolean) => Object.entries(pick).reduce((a, [k, v]) => a + (ok(k) ? v || 0 : 0), 0);
+  const all = sum(() => true);
+  const paper = sum((k) => k === "yt" || k === "zt");
   if (!all) return "重点笔记";
   if (paper * 2 > all) return "押题卷";
-  if (n("sz") * 2 > all) return "时政";
-  if (n("zc") * 2 > all) return "行测";
+  if (sum((k) => k.includes("时政")) * 2 > all) return "时政";
+  if (sum((k) => /行测|职测/.test(k)) * 2 > all) return "行测";
   return "重点笔记";
 }

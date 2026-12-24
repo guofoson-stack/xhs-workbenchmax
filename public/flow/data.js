@@ -16,8 +16,13 @@ const Dt = (() => {
   const rowOf = (k) => { const [m, s] = parts(k); return B.kit().rows.find((r) => r.src === s && r.mode === m); };
   const segOf = (k) => rowOf(k)?.segs.find((s) => s.a === +parts(k)[2]);
   const paperOf = (k) => B.kit().papers.find((p) => p.id === parts(k)[1]);
-  const CAT = { 公基: "gj", 行测: "zc", 时政: "sz", 省情: "sh", 市情: "sq" }, SUB = { gj: "公基", zc: "行测", sz: "时政", sh: "省情", sq: "市情" };
-  const catOf = (k) => (isY(k) ? paperOf(k)?.kind || "" : CAT[rowOf(k)?.subject] || "");
+  /* 资料只有两种：通用的 c:名字；这个考试自己的、或者从别的考试拿过来的 o:名字。卷子是 yt、zt，都算考试自己的 */
+  const lent = (id, x) => B.kit().lends.some((l) => l.exam_id === x.id && l.ref === id);
+  const srcType = (r, x) => (!r.exam_id ? "c:" + r.label : r.exam_id === x.id || lent(r.src || r.id, x) ? "o:" + r.label : "");
+  const mineP = (p, x) => (p.exam_id ? p.exam_id === x.id : p.exam === x.n) || lent(p.id, x);
+  const catOf = (k, x) => { if (isY(k)) { const p = paperOf(k); return p && mineP(p, x) ? p.kind : ""; } const r = rowOf(k); return r ? srcType(r, x) : ""; };
+  /** 图顶上那排页签：自己起的名字顶掉最像的那一个 */
+  const TABS = ["公基", "行测", "时政", "真题"], tabsOf = (lb) => { let at = TABS.indexOf(lb); if (at >= 0) return [TABS, at]; at = lb.includes("时政") ? 2 : /行测|职测/.test(lb) ? 1 : 0; return [TABS.map((t, i) => (i === at ? lb.slice(0, 8) : t)), at]; };
 
   /** 看不见的台子：样式关在里面，不影响页面 */
   const stage = () => (rootP ||= (async () => {
@@ -34,9 +39,9 @@ const Dt = (() => {
   const kKey = (k, l, sty, x) => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, stopOf(k, l), sty, x.ex, x.a, p && [p.path, p.y]]); };
   const makeK = async (k, l, sty, x) => {
     const row = rowOf(k); if (!row) throw Error("这份资料被删掉了，换一段内容");
-    const [mode, , a] = parts(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null, tabs = ["公基", "行测", "时政", "真题"], stop = stopOf(k, l);
+    const [mode, , a] = parts(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null, [tabs, at] = tabsOf(row.label), stop = stopOf(k, l);
     const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
-    const d = await B.draw(row, { a: +a, stop, sty, mode, title: row.short, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at: Math.max(0, tabs.indexOf(row.subject)), day, ...(p ? { photo: { src: B.url(p.path), y: p.y } } : {}) } });
+    const d = await B.draw(row, { a: +a, stop, sty, mode, title: row.short, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);
     for (const [q, w, c] of d.ink) e.querySelectorAll(q.split(",").map((s) => ".bd " + s).join(",")).forEach((n) => { if ([...n.getClientRects()].some((r) => r.width > 8 && r.bottom < lim() + 4)) n.dataset.ink = JSON.stringify({ k: w, c }); });
@@ -87,16 +92,17 @@ const Dt = (() => {
 
   /* ---------- 挑内容：先抽没人用过的，几版之间尽量不重 ---------- */
   const usedBy = (k) => { if (isY(k)) { const s = +parts(k)[2]; return paperOf(k)?.order.find((o) => o.src === s)?.who || ""; } const [m, s] = parts(k), g = segOf(k); if (!g) return ""; const u = B.kit().uses.find((q) => q.src === s && (q.mode === m || (q.mode !== "F" && m !== "F")) && Math.min(g.b, q.b) - Math.max(g.a, q.a) + 1 > (g.b - g.a + 1) / 3); return u ? (u.mine ? "你" : u.who) : ""; };
-  const rows = (t, x) => B.kit().rows.filter((r) => r.subject === SUB[t] && (t === "sh" ? r.area === provOf(x.a) : t === "sq" ? r.area === x.a : true));
-  const papers = (t, x) => B.kit().papers.filter((p) => p.kind === t && (p.exam_id ? p.exam_id === x.id : p.exam === x.n));
+  /* off：这一篇里去掉勾的那几份，不从里面抽 */
+  const rows = (t, x, off) => B.kit().rows.filter((r) => srcType(r, x) === t && !off?.[r.src]);
+  const papers = (t, x, off) => B.kit().papers.filter((p) => p.kind === t && mineP(p, x) && !off?.[p.id]);
   /** 能抽的段，没用过的在前，几份资料轮着来 */
-  const pool = (t, x, seed) => rows(t, x).flatMap((r) => r.segs.map((s) => `${r.mode}~${r.src}~${s.a}`).map((k) => ({ k, u: usedBy(k) ? 1 : 0, h: hash(k + seed) })).sort((a, b) => a.u - b.u || a.h - b.h).map((o, i) => ({ ...o, i }))).sort((a, b) => a.u - b.u || a.i - b.i || a.h - b.h).map((o) => o.k);
+  const pool = (t, x, seed, off) => rows(t, x, off).flatMap((r) => r.segs.map((s) => `${r.mode}~${r.src}~${s.a}`).map((k) => ({ k, u: usedBy(k) ? 1 : 0, h: hash(k + seed) })).sort((a, b) => a.u - b.u || a.h - b.h).map((o, i) => ({ ...o, i }))).sort((a, b) => a.u - b.u || a.i - b.i || a.h - b.h).map((o) => o.k);
   /** 两段挨着或者重着：时政的速记和题目是同一批内容 */
   const clash = (a, b) => { const [m, s] = parts(a), [n, r] = parts(b); if (s !== r || a === b) return a === b; if (m !== n && (m === "F" || n === "F")) return false; const p = segOf(a), q = segOf(b); return !!p && !!q && Math.min(p.b, q.b) >= Math.max(p.a, q.a); };
   const near = (a, b) => { const [m, s] = parts(a), [n, r] = parts(b); if (m !== n || s !== r) return false; const l = rowOf(a)?.segs || []; return Math.abs(l.findIndex((q) => q.a === +parts(a)[2]) - l.findIndex((q) => q.a === +parts(b)[2])) === 1; };
   /** 抽 c 段。have 这一版已经有的，out 别的版用了的 */
-  const take = (t, x, c, seed, have, out) => {
-    const P = pool(t, x, seed), got = []; const rules = [(k) => !usedBy(k) && !out.has(k) && ![...have, ...got].some((q) => clash(k, q) || near(k, q)), (k) => !usedBy(k) && !out.has(k) && ![...have, ...got].some((q) => clash(k, q)), (k) => !out.has(k) && ![...have, ...got].some((q) => clash(k, q)), (k) => ![...have, ...got].some((q) => clash(k, q)), (k) => ![...have, ...got].includes(k)];
+  const take = (t, x, c, seed, have, out, off) => {
+    const P = pool(t, x, seed, off), got = []; const rules = [(k) => !usedBy(k) && !out.has(k) && ![...have, ...got].some((q) => clash(k, q) || near(k, q)), (k) => !usedBy(k) && !out.has(k) && ![...have, ...got].some((q) => clash(k, q)), (k) => !out.has(k) && ![...have, ...got].some((q) => clash(k, q)), (k) => ![...have, ...got].some((q) => clash(k, q)), (k) => ![...have, ...got].includes(k)];
     for (const ok of rules) for (const k of P) { if (got.length >= c) return got; if (!got.includes(k) && ok(k)) got.push(k); } return got;
   };
   const RUN = 9;
@@ -109,7 +115,7 @@ const Dt = (() => {
     return got;
   };
   /** 一份卷子最多出几张：约 9 道题一张 */
-  const room = (t, x) => (t === "yt" || t === "zt" ? Math.min(5, Math.max(0, ...papers(t, x).map((p) => Math.floor((p.order.length + 3) / RUN) || (p.order.length >= 3 ? 1 : 0)))) : rows(t, x).reduce((s, r) => s + r.segs.length, 0));
+  const room = (t, x, off) => (t === "yt" || t === "zt" ? Math.min(5, Math.max(0, ...papers(t, x, off).map((p) => Math.floor((p.order.length + 3) / RUN) || (p.order.length >= 3 ? 1 : 0)))) : rows(t, x, off).reduce((s, r) => s + r.segs.length, 0));
 
   const name = (k) => { if (isY(k)) { const p = paperOf(k), s = parts(k)[2]; if (!p) return "卷子不在了"; if (s[0] === "A") return "答案和解析"; const q = p.order.find((o) => o.src === +s); return `${p.kind === "zt" ? "真题" : "押题卷"}：${q ? q.sec : "题目"}`; } const r = rowOf(k); return r ? `${r.name}：${segOf(k)?.title || ""}` : "资料不在了"; };
   const forget = (id) => { PAP.delete(id); NREV[id] = (NREV[id] || 0) + 1; };
@@ -119,5 +125,5 @@ const Dt = (() => {
   const noNotes = async (k, l, n, x) => { const s = pic(k, l, n, x, 0); if (!s) return []; const P = await load(parts(k)[1]); return s.used.filter((q) => !P.notes[q] && P.qs[q - 1]?.e); };
   const write = async (id, srcs, again) => { const { notes } = await B.api(`/api/wb/papers/${id}/notes`, { json: { srcs, again } }), P = await load(id); Object.assign(P.notes, notes); NREV[id] = (NREV[id] || 0) + 1; return Object.keys(notes).length; };
 
-  return { pic, id: idOf, err, retry, name, isY, parts, catOf, rowOf, paperOf, rows, papers, pool, take, takeY, room, usedBy, ansN, starts, group, absorb, load, forget, noNotes, write, stopOf, hash, on: (f) => { done = f; }, busy: () => busy.size };
+  return { pic, id: idOf, err, retry, name, isY, parts, catOf, srcType, mineP, lent, rowOf, paperOf, rows, papers, pool, take, takeY, room, usedBy, ansN, starts, group, absorb, load, forget, noNotes, write, stopOf, hash, on: (f) => { done = f; }, busy: () => busy.size };
 })();
