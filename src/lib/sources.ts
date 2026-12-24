@@ -247,6 +247,63 @@ export async function keepFile(id: string, file: File, me: User) {
   run("update sources set file = ? where id = ?", `资料/${id}/原文件.pdf`, id);
 }
 
+/** 没留原文件的旧资料，用存着的文字和图重新读过以后存成一份新的，换掉旧的。名字、给谁用、核对过没有都照旧，手动改过的字也在里面 */
+export async function renewSource(id: string, b: Record<string, unknown>) {
+  const s = sourceDb(id);
+  const list = Array.isArray(b.pieces) ? (b.pieces as Record<string, unknown>[]) : [];
+  if ((s.status as string) === "loading") throw new HttpError(409, "这份资料还没传完");
+  if (!list.length || list.length > MAX_PIECES) throw new HttpError(400, "这份资料里没有读到内容");
+  if (s.ver >= READER) return { id };
+  const now = all<{ page: number; type: string; body: string; off: number }>("select page, type, body, off from pieces where source_id = ? order by n", id);
+  const have = new Set(now.flatMap((p) => ((JSON.parse(p.body) as PieceBody).im ?? []).map((x) => x.path)));
+  const rows = list.filter((p) => isKind(p.t)).map((p) => {
+    const body = cleanBody(p);
+    // 只能用这份资料自己的图
+    if (body.im) body.im = body.im.map(({ path: x, ...at }) => ({ ...at, ...(x && have.has(x) ? { path: x } : {}) }));
+    return { t: p.t as Kind, page: Math.trunc(num(p.page)), body, off: p.off ? 1 : 0, warn: str(p.warn, 200) || null };
+  });
+  // 读出来和原来一样，就不用换
+  if (rows.length === now.length && rows.every((r, i) => r.t === now[i].type && r.off === now[i].off && textOf(r.body) === textOf(JSON.parse(now[i].body) as PieceBody))) {
+    run("update sources set ver = ? where id = ?", READER, id);
+    return { id };
+  }
+  const fp = createHash("sha1").update(s.pages + "|" + rows.map((r) => textOf(r.body)).join("|").replace(/\s/g, "")).digest("hex");
+  const twin = get<{ id: string }>("select id from sources where fp = ? and id <> ? and status <> 'loading'", fp, id);
+  const swap = (to: string) => {
+    run("update or ignore lends set ref = ? where ref = ?", to, id);
+    // 文字没变、只是分法变了的，两份的 fp 一样，旧的让出来
+    run("update sources set past = 1, fp = fp || '-' || id where id = ?", id);
+  };
+  // 同一份以前传过两次的，并成一份
+  if (twin) {
+    tx(() => {
+      swap(twin.id);
+      run("update sources set ver = ?, past = 0 where id = ?", READER, twin.id);
+    });
+    return { id: twin.id };
+  }
+  const to = newId();
+  const [from, into] = [`资料/${id}/`, `资料/${to}/`];
+  const move = (p: string) => (p.startsWith(from) ? into + p.slice(from.length) : p);
+  await fs.cp(imagesOf(id), imagesOf(to), { recursive: true });
+  try {
+    tx(() => {
+      swap(to);
+      run(
+        `insert into sources (id, name, format, label, exam_id, kind, pages, status, fp, total, missing, blank, ocr, ver, hash, file, created_by, checked_by, checked_at)
+         select ?, name, format, label, exam_id, ?, pages, status, ?, ?, ?, ?, ?, ?, hash, replace(file, ?, ?), created_by, checked_by, checked_at from sources where id = ?`,
+        to, b.kind === "quiz" ? "quiz" : "note", fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, pageList(b.blank), pageList(b.ocr), READER, from, into, id,
+      );
+      for (const p of all<SourcePage & Record<string, unknown>>("select page, path, w, h from source_pages where source_id = ?", id)) run("insert into source_pages (source_id, page, path, w, h) values (?,?,?,?,?)", to, p.page, move(p.path), p.w, p.h);
+      rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", to, n, r.page, r.t, JSON.stringify({ ...r.body, ...(r.body.im && { im: r.body.im.map((x) => ({ ...x, ...(x.path && { path: move(x.path) }) })) }) }), r.off, r.warn));
+    });
+  } catch (e) {
+    await fs.rm(imagesOf(to), { recursive: true, force: true });
+    throw e;
+  }
+  return { id: to };
+}
+
 /* ---------- 核对和修改 ---------- */
 export function patchSource(id: string, b: Record<string, unknown>, me: User) {
   const s = sourceDb(id);

@@ -27,6 +27,8 @@ export interface Bridge {
   readWord(f: File): Promise<Word>;
   saveWord(w: Word, name: string, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
   savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
+  /** 以前传的资料换成新读法，不用再传文件 */
+  renew(id: string, say: (t: string) => void): Promise<{ id: string }>;
   /** 平常的读法读不出字的 PDF：看图认，返回一行行的文字 */
   eyeLines(f: File, say: (t: string) => void): Promise<string[]>;
   download(i: number): Promise<void>;

@@ -58,10 +58,10 @@ const EX = /^(随笔|随堂|课后|课堂|巩固|真题|强化)?(练习|演练)�
 
 export const plain = (s: string) => s.replace(/\[\/?[kgaw]?[du]?\]/g, "").replace(/\[i\d+\]/g, "");
 /** 有的 PDF 里夹着看不见的控制符，印出来是个方框 */
-const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-const squeeze = (s: string) => s.replace(/\s/g, "").replace(CTRL, "");
+export const CTRL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+export const squeeze = (s: string) => s.replace(/\s/g, "").replace(CTRL, "");
 /** 只去掉中文旁边多余的空格 */
-const tidy = (s: string) => {
+export const tidy = (s: string) => {
   const M = "(?:\\[\\/?[kgaw]?[du]?\\])*";
   return s
     .replace(/[ \t\u00A0]+/g, " ")
@@ -115,14 +115,14 @@ function bodySize(chars: Char[]) {
 }
 
 /* ---------- 一行字 ---------- */
-interface Rich extends Char {
+export interface Rich extends Char {
   mark: string;
   /** 小标签（提示、口诀）里的字 */
   tag: boolean;
   /** 是小图时，图的位置 */
   img?: Box;
 }
-interface Line {
+export interface Line {
   page: number;
   y: number;
   size: number;
@@ -134,7 +134,7 @@ interface Line {
   full?: number;
 }
 
-function toLine(page: number, cs: Rich[]): Line {
+export function toLine(page: number, cs: Rich[]): Line {
   cs.sort((a, b) => a.x - b.x);
   const real = cs.filter((c) => c.c.trim());
   const body = real.filter((c) => !c.img);
@@ -154,7 +154,7 @@ function toLine(page: number, cs: Rich[]): Line {
 }
 
 /** 按基线分行。小字（上标、下标）归到旁边那一行 */
-function toLines(page: number, chars: Rich[]): Line[] {
+export function toLines(page: number, chars: Rich[]): Line[] {
   const rows: { y: number; cs: Rich[] }[] = [];
   const size = bodySize(chars.filter((c) => !c.img));
   const real = chars.filter((c) => c.c.trim() || c.img);
@@ -199,7 +199,7 @@ function splitOptions(l: Line): Line[] {
 }
 
 /** 答案后面紧跟着下一题的拆开：参考答案：A 7.9月3日…… */
-function splitAnswer(l: Line): Line[] {
+export function splitAnswer(l: Line): Line[] {
   const m = new RegExp(`${ANS}\\s*[A-E]{1,5}[。.．]?\\s*(?=\\d{1,3}[.．、][^\\s\\d]|\\d{1,3}[.．、]\\d{1,4}[月年日])`).exec(l.cs.map((c) => c.c).join(""));
   if (!m) return [l];
   const k = m.index + m[0].length;
@@ -731,7 +731,7 @@ export const linesOf = (pages: Scan[]) =>
   });
 
 /** 看图认出来的字：截图里的每段都提醒看一眼，整页认的只提醒没把握的 */
-function eyed(p: Piece, s: Scan): string {
+export function eyed(p: Piece, s: Scan): string {
   if (p.t === "img") return "";
   if (s.bad) return "这一页读出来像乱码，对着原页看一下";
   const doubt = [...new Set(s.chars.filter((c) => c.sure !== undefined && c.sure < 0.6 && /[\p{L}\p{N}]/u.test(c.c) && inside((c.x + c.x1) / 2, c.y - c.size * 0.35, p.box, 1)).map((c) => c.c))];
@@ -740,7 +740,7 @@ function eyed(p: Piece, s: Scan): string {
   return tail && `看图认出来的，${tail}`;
 }
 
-function check(p: Piece): string {
+export function check(p: Piece): string {
   const s = p.t === "tb" || p.t === "q" ? "" : plain(p.s);
   for (const [a, b] of ["（）", "【】", "《》", "“”"]) if (s.split(a).length !== s.split(b).length) return `${a}${b} 不成对，看看原文是不是漏了`;
   return "";
@@ -856,7 +856,7 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
 }
 
 /** 整份都是题的资料：题号、选项、答案、解析、【拓展】。答案跟在题后面、填在括号里、集中放在最后的都认。不是这种就返回 null */
-function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): { pieces: Piece[]; extra: string } | null {
+export function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): { pieces: Piece[]; extra: string } | null {
   const HAS = new RegExp(ANS);
   const all = items.flat().flatMap((i) => (i.line ? [i.line] : []));
   const answers = all.filter((l) => HAS.test(l.text)).length;

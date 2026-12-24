@@ -84,20 +84,18 @@ export default function SourceClient({ id }: { id: string }) {
     setBusy(false);
   }
 
-  /** 用新的读法重新读一遍。原文件留着的直接读，没留的让人再选一次 */
-  async function again(file?: File) {
+  /** 换成新读法。用存着的文字和图重读，不用再找文件 */
+  async function again() {
     setErr("");
     setRedo("正在打开");
     try {
-      const f = file ?? new File([await (await fetch(fileUrl(s.file))).blob()], `${s.name}.pdf`, { type: "application/pdf" });
-      const { uploadPdf } = await import("@/lib/reader/upload");
-      const r = await uploadPdf(f, s.name, setRedo, () => false);
+      await queue.current;
+      const { renew } = await import("@/lib/reader/renew");
+      const r = await renew(id, setRedo);
       if (r.id === id) await load();
-      else router.push(`/content/${r.id}`);
-      if (r.kept) setErr("旧的那份改过字，先留着，不要了就到素材库里删掉");
-      else if (file && !r.again && !r.existed && r.id !== id) setErr("这不是同一个文件，按新资料存了");
+      else router.replace(`/content/${r.id}`);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(`${(e as Error).message}。旧的还在，能照常用`);
     }
     setRedo("");
   }
@@ -106,27 +104,12 @@ export default function SourceClient({ id }: { id: string }) {
     <div>
       {s.stale && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#fbf0dc] px-4 py-3 text-sm text-[#8a5200]">
-          <span>{redo || "这份是用旧的读法读的。新读法会把图片里的字认成文字，题目也读得更全。"}</span>
-          {!redo &&
-            (s.file ? (
-              <button className="btn-ghost" onClick={() => void again()}>
-                重新读一遍
-              </button>
-            ) : (
-              <label className="btn-ghost cursor-pointer">
-                选原来的 PDF，重新读
-                <input
-                  type="file"
-                  accept=".pdf"
-                  className="sr-only"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) void again(f);
-                  }}
-                />
-              </label>
-            ))}
+          <span>{redo ? `${redo}。更新完之前别关这个页面` : "这份是以前读的。更新以后，图片里的字会认成文字，题目也拆得更准。不用再传文件，改过的字也会留着。"}</span>
+          {!redo && (
+            <button className="btn min-h-[38px]" onClick={() => void again()}>
+              更新
+            </button>
+          )}
         </div>
       )}
       <div className="mb-[18px] flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">

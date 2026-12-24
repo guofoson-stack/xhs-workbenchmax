@@ -33,6 +33,31 @@ export default function ContentPage() {
   const owners = [...new Map((list ?? []).filter((s) => s.exam_id).map((s) => [s.exam_id, s.exam || "已经删掉的考试"])).entries()].map(([id, name]) => ({ id, name, n: (list ?? []).filter((s) => s.exam_id === id).length }));
   const pickWho = who !== "all" && who !== "" && !owners.some((o) => o.id === who) ? "all" : who;
   const shown = (list ?? []).filter((s) => pickWho === "all" || s.exam_id === pickWho);
+  const old = (list ?? []).filter((s) => s.stale);
+  const [doing, setDoing] = useState<{ id: string; say: string; n: number; all: number } | null>(null);
+  /** 以前传的资料全部换成新读法，一份一份来，不用再传文件 */
+  async function renewAll() {
+    const bad: string[] = [];
+    for (const [i, s] of old.entries()) {
+      const say = (t: string) => setDoing({ id: s.id, say: t, n: i + 1, all: old.length });
+      say("正在打开");
+      try {
+        await (await import("@/lib/reader/renew")).renew(s.id, say);
+      } catch (e) {
+        bad.push(`${s.name}：${(e as Error).message}`);
+      }
+    }
+    await load();
+    setDoing(null);
+    if (bad.length) setErr(`有 ${bad.length} 份没更新成，旧的还在，能照常用。${bad.join("；")}`);
+    else toast("都更新好了");
+  }
+  useEffect(() => {
+    if (!doing) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", ask);
+    return () => removeEventListener("beforeunload", ask);
+  }, [doing]);
   const p = usePick((list ?? []).filter((s) => s.can_delete).map((s) => s.id));
 
   /** 改叫什么、谁能用 */
@@ -52,6 +77,22 @@ export default function ContentPage() {
       {err && (
         <div role="alert" className="card mb-4 text-sm text-brand">
           {err}
+        </div>
+      )}
+      {(!!old.length || doing) && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#fbf0dc] px-4 py-3 text-sm text-[#8a5200]">
+          {doing ? (
+            <span>
+              正在更新第 {doing.n} / {doing.all} 份，{doing.say}。更新完之前别关这个页面
+            </span>
+          ) : (
+            <>
+              <span>有 {old.length} 份资料是以前读的。更新以后，图片里的字会认成文字，题目也拆得更准。不用再传文件，改过的字也会留着。</span>
+              <button className="btn min-h-[38px]" onClick={() => void renewAll()}>
+                全部更新
+              </button>
+            </>
+          )}
         </div>
       )}
       {!list ? (
@@ -101,7 +142,7 @@ export default function ContentPage() {
                   <Link href={`/content/${s.id}`} className="text-[15px] font-semibold text-brand hover:underline">
                     {s.name}
                   </Link>
-                  {s.stale && <span className="tag t2 ml-2">旧读法，{s.file ? "点开重新读" : "再传一次就更新"}</span>}
+                  {s.stale && <span className="tag t2 ml-2">{doing?.id === s.id ? doing.say : "以前读的，可以更新"}</span>}
                 </td>
                 <td className={CELL} data-l="叫什么">
                   <input

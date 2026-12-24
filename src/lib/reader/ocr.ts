@@ -120,6 +120,7 @@ async function find(p: Pic, det: Net): Promise<Rect[]> {
   return out;
 }
 
+const ROUND = "①②③④⑤⑥⑦⑧⑨";
 const CJK = /[\u3400-\u9fff]/;
 const WIDE: Record<string, string> = { ",": "，", ":": "：", ";": "；", "?": "？", "!": "！", "(": "（", ")": "）" };
 
@@ -224,6 +225,12 @@ async function readLine(p: Pic, b: Rect, rec: Net, dict: string[]): Promise<Seen
   cs.forEach((c, i) => {
     if (c.c === "千" && cs[i + 1]?.c === "部" && !/[上数几一二三四五六七八九十\d]/.test(cs[i - 1]?.c ?? "")) c.c = "干";
     if (c.c === "l" && cs[i - 1]?.c === "A" && !/[A-Za-z]/.test((cs[i - 2]?.c ?? "") + (cs[i + 1]?.c ?? ""))) c.c = "I";
+  });
+  // ②③④5：一串圈里的数字，最后一个认成没有圈的；2026一2030：连接号认成汉字一
+  cs.forEach((c, i) => {
+    const [a, b] = [ROUND.indexOf(cs[i - 2]?.c ?? "?"), ROUND.indexOf(cs[i - 1]?.c ?? "?")];
+    if (a >= 0 && b > a && /[1-9]/.test(c.c) && +c.c - 1 > b && !/\d/.test(cs[i + 1]?.c ?? "")) c.c = ROUND[+c.c - 1];
+    if (c.c === "一" && /\d/.test(cs[i - 1]?.c ?? "") && /\d/.test(cs[i + 1]?.c ?? "")) c.c = "—";
   });
   // 两个字中间空出一大截的，补一个空格
   if (pitch > h * 0.35)

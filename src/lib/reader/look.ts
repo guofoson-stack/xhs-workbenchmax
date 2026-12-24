@@ -39,11 +39,11 @@ export function nonsense(pages: Scan[]) {
 }
 
 /** 字号：图里出现最多的那种当正文，大很多的留着，后面好认标题 */
-function sizes(lines: SeenLine[], S: number) {
+export function sizes(lines: SeenLine[], S: number) {
   const base = middle(lines.flatMap((l) => l.cs.map(() => h(l))));
   return (l: SeenLine) => (h(l) > base * 1.4 ? (S * h(l)) / base : S);
 }
-function put(lines: SeenLine[], at: (x: number, y: number) => [number, number], size: (l: SeenLine) => number): Char[] {
+export function put(lines: SeenLine[], at: (x: number, y: number) => [number, number], size: (l: SeenLine) => number): Char[] {
   // 同一行分成几块的（选项），高低拉齐，不然左右次序会乱
   const level = new Map(rowsOf(lines).rows.flatMap((r) => r.map((l) => [l, r.reduce((n, x) => n + cy(x), 0) / r.length] as const)));
   return lines.flatMap((l) =>
