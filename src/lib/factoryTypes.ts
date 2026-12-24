@@ -167,7 +167,7 @@ export interface PaperInfo {
   order: { src: number; sec: string; who: string }[];
   /** 一共几道，读不全的有几道 */
   total: number;
-  /** 有几道带材料的题是以前读的，那时材料读不了。from 是这份卷子原来的那份资料，拿它重新读一遍就能用了 */
+  /** 有几道带材料、带图的题是以前读的，那时材料和图读不了。from 是这份卷子原来的那份资料，拿它重新读一遍就能用了 */
   redo?: { from: string; n: number };
   can_delete: boolean;
 }

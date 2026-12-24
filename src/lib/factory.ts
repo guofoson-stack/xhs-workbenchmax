@@ -1,8 +1,6 @@
 import "server-only";
 import { readSettings } from "@/lib/config";
-import fs from "node:fs";
-import path from "node:path";
-import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
+import { all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { runChecks } from "@/lib/checks";
 import { bare, isShortFact, isShortQuiz, quizLines, toFact } from "@/lib/draw/blocks";
 import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Lay, type Mode, type Sty } from "@/lib/draw/meta";
@@ -12,6 +10,7 @@ import { shortExam } from "@/lib/examName";
 import type { ExamRow, Hit, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use, UseSet } from "@/lib/factoryTypes";
 import { STEPS, SUBJECTS } from "@/lib/factoryTypes";
 import { listPapers } from "@/lib/papers";
+import { picSize } from "@/lib/picSize";
 import { allRules } from "@/lib/sensitiveStore";
 import { HttpError, type User } from "@/lib/session";
 import { READER, type Kind, type PieceBody, type PieceRow } from "@/lib/sourceTypes";
@@ -246,30 +245,6 @@ function chapters(rows: PieceRow[], segs: Seg[]): string[] {
     const t = [...bare(h.body.s).trim()];
     return t.length > 26 ? t.slice(0, 25).join("") + "…" : t.join("");
   });
-}
-/** 一张 PNG 真正的宽高，只读文件头。排版要按它来，不然图会被裁掉两边 */
-const picSizes = new Map<string, [number, number] | null>();
-function picSize(rel: string): [number, number] | null {
-  if (!picSizes.has(rel)) {
-    let v: [number, number] | null = null;
-    try {
-      const file = path.resolve(/*turbopackIgnore: true*/ COVER_DIR, rel);
-      if (file.startsWith(path.resolve(/*turbopackIgnore: true*/ COVER_DIR) + path.sep)) {
-        const fd = fs.openSync(file, "r");
-        const b = Buffer.alloc(24);
-        fs.readSync(fd, b, 0, 24, 0);
-        fs.closeSync(fd);
-        if (b.toString("latin1", 1, 4) === "PNG") v = [b.readUInt32BE(16), b.readUInt32BE(20)];
-      }
-    } catch {
-      v = null;
-    }
-    if (picSizes.size > 5000) picSizes.clear();
-    // 读不到的不记：图可能还在传
-    if (!v) return null;
-    picSizes.set(rel, v);
-  }
-  return picSizes.get(rel) ?? null;
 }
 const withSizes = (b: PieceBody): PieceBody => {
   for (const m of b.im ?? []) {

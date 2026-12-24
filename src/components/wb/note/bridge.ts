@@ -27,6 +27,8 @@ export interface Bridge {
   readWord(f: File): Promise<Word>;
   saveWord(w: Word, name: string, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
   savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
+  /** 一份带答案的卷子：先和知识点一样存进内容库（题里的图才留得住），再收成这个考试的卷子。fresh 是这次新存的 */
+  savePaper(f: File | Word, name: string, say: (t: string) => void, kind: "yt" | "zt"): Promise<{ src: string; fresh: boolean; paper: Turned }>;
   /** 以前传的资料换成新读法，像卷子的收成卷子，不用再传文件 */
   renew(id: string, say: (t: string) => void): Promise<{ id: string; paper: Turned }>;
   /** 一份 PDF 读成一行行的文字，看是哪类资料、认卷子用。读法和收进内容库是同一套 */

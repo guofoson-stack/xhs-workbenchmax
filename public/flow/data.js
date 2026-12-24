@@ -28,7 +28,8 @@ const Dt = (() => {
   const stage = () => (rootP ||= (async () => {
     const css = await fetch("/draw/draw.css").then((r) => { if (!r.ok) throw Error("样式没有载入，刷新一下"); return r.text(); }), h = document.createElement("div");
     h.setAttribute("aria-hidden", "true"); h.style.cssText = "position:fixed;left:-9000px;top:0;width:1242px;height:1656px;pointer-events:none"; document.body.append(h);
-    const r = h.attachShadow({ mode: "open" }), s = document.createElement("style"); s.textContent = css; const b = document.createElement("div"); r.append(s, b); return b;
+    /* 卷子（.yp）不要“最后一行别太短”的折行法：卷子的手写批注是照普通折行量的位置，这里折得不一样，圈和括号里的答案就对不上字了 */
+    const r = h.attachShadow({ mode: "open" }), s = document.createElement("style"); s.textContent = css + ".yp,.yp *{text-wrap:wrap}"; const b = document.createElement("div"); r.append(s, b); return b;
   })().catch((e) => { rootP = null; throw e; }));
   /* 字体到齐了才排：没到齐就排，量出来的行和下载的那一版对不上。只看自己带的字体（WB 开头）。等一分钟还不齐、或者有下不下来的，这张报错，页面顶上给重新下载的按钮 */
   const FONT = "字体没下载全，先不排。检查网络后点页面顶上的“重新下载字体”"; let fontTell = () => {};
@@ -101,7 +102,7 @@ const Dt = (() => {
     const d = { style: NUM(pap), font: "", ans: "", ink: null, title: `${x.ex}${P.kind === "zt" ? "历年真题" : "押题卷"}`, secs: [...new Set(P.qs.map((q) => q.sec))], mode: "auto", pages: st.length, num: "seq", bare: 1, order, starts: st, fix: [], nofill: [], marks: true, qs, notes: P.notes, ov: {} };
     const r = pap[0] === "a" ? H.layout(d) : L.layoutPlain(d); if (!r.pages.length) throw Error("这份卷子的题目不够排一张");
     const b = await stage(), out = [], n = r.used.length; let off = 0;
-    for (const [i, h] of r.pages.entries()) { b.innerHTML = `<div style="position:relative;width:1080px;height:1440px">${h}</div>`; await ready(b); const s = absorb(Sc.flat(b.firstElementChild, { brk: 1, group: "svg.none", src: (v) => v })); s.used = i < n ? r.used[i] : r.used.flat(); if (i < n) { s.off = off; off += s.used.length; } out.push(s); }
+    for (const [i, h] of r.pages.entries()) { b.innerHTML = `<div class="yp" style="position:relative;width:1080px;height:1440px">${h}</div>`; await ready(b); const s = absorb(Sc.flat(b.firstElementChild, { brk: 1, group: "svg.none", src: (v) => v })); s.used = i < n ? r.used[i] : r.used.flat(); if (i < n) { s.off = off; off += s.used.length; } out.push(s); }
     b.innerHTML = ""; if (pap[0] === "c") ANS[JSON.stringify([id, st, pap])] = Math.max(1, r.pages.length - n);
     return { qs: out.slice(0, n), as: out.slice(n) };
   };

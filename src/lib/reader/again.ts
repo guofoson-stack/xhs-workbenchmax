@@ -71,12 +71,16 @@ export function rowsOf(p: Pick<Kept, "body">): string[] {
       : [(lab ? `【${lab}】` : "") + s];
   return rows.flatMap((r) => r.split("\n"));
 }
-/** 存着的一段段还原成卷子的一行行。有图的地方留个记号，那道题就不会缺着图拿去用 */
 /** 卷子里图的记号，和 public/flow/yati/paper.js 的 PIC 是同一个字 */
 export const PIC = "\uFFFC";
+/**
+ * 存着的一段段还原成卷子的一行行。有图的地方留个记号，那道题就不会缺着图拿去用。
+ * 单独成段的图（图形推理的图、材料里的图表）存下来了的，记号后面跟着它存在哪，这张图就能跟着题上图；
+ * 夹在一行字中间的小图只留记号，那道题还是用不了
+ */
 export const paperLines = (pieces: Pick<Kept, "t" | "body" | "off">[], pic: string) =>
   pieces.flatMap((p) =>
-    p.off ? [] : p.t === "img" ? [pic] : rowsOf(p).map((r) => r.replace(/\[i\d+\]/g, pic).replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, ""))
+    p.off ? [] : p.t === "img" ? [pic + (p.body.im?.[0]?.path ?? "")] : rowsOf(p).map((r) => r.replace(/\[i\d+\]/g, pic).replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, ""))
         // 早先会把两道题的答案接成一段
         .flatMap((r) => r.split(/(?<=[。】）])(?=\d{1,3}\s*[.．、]\s*【(?:参考|正确)?答案】)/))
         .map((r) => r.trim()),

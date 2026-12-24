@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { chatJson } from "@/lib/ai";
 import { all, get, newId, parseJsonCol, run } from "@/lib/db";
 import type { PaperInfo } from "@/lib/factoryTypes";
+import { picSize } from "@/lib/picSize";
 import { paperNoteSystem } from "@/lib/prompts";
 import { HttpError, type User } from "@/lib/session";
 
@@ -19,6 +20,13 @@ export interface Question {
   skip: string; // 不能用的原因，空的就是能用
   m?: string[]; // 这道题要带的材料，一段一行。同一组题每道都带着同一份
   mg?: number; // 同一段材料的题是一组，记的是这组第一道的题号
+  im?: Pic[]; // 题里的图，印在题干后面。四个选项都是空的，就是选项也在图里
+}
+/** 一张图：p 是存在哪，w、h 是它真正的宽高（像素，原卷上 1 磅是 4 像素） */
+export interface Pic {
+  p: string;
+  w: number;
+  h: number;
 }
 /** m 是在印刷字上动笔 [位置, 词, 笔法, 颜色, 改正]；side 是写在旁边的 [位置, 文字, 颜色]。位置：q 题干，1..n 小项，A-E 选项 */
 export interface Note {
@@ -47,19 +55,40 @@ interface PaperDb {
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 const texts = (v: unknown, n: number, max: number) => (Array.isArray(v) ? v.slice(0, n).map((x) => text(x, max)) : []);
 
+/** 图的记号，和 public/flow/yati/paper.js 的 PIC 是同一个字。材料里一行只有它加地址的，就是一张图 */
+const PIC = "\uFFFC";
+/** 图只认内容库里存着的，宽高从文件里读。读不到（没存下来、被删了）就是 null */
+function picOf(v: unknown): Pic | null {
+  const p = (typeof v === "string" ? v : text((v as Pic | null)?.p, 200)).split("|")[0];
+  const z = p.startsWith("资料/") && !p.includes("..") ? picSize(p) : null;
+  return z && z[0] > 0 && z[1] > 0 ? { p, w: z[0], h: z[1] } : null;
+}
+
 function toQuestions(v: unknown): Question[] {
   if (!Array.isArray(v)) return [];
-  return v.slice(0, 400).map((x, i) => ({
-    src: i + 1,
-    no: Math.max(1, Math.trunc(Number(x?.no)) || i + 1),
-    sec: text(x?.sec, 40) || "题目",
-    q: texts(x?.q, 14, 1500),
-    o: texts(x?.o, 5, 600),
-    a: text(x?.a, 5),
-    e: text(x?.e, 4000),
-    skip: text(x?.skip, 40),
-    ...(Array.isArray(x?.m) && x.m.length && { m: texts(x.m, 40, 1200), mg: Math.trunc(Number(x?.mg)) || 0 }),
-  }));
+  return v.slice(0, 400).map((x, i) => {
+    let lost = false;
+    const keep = <T>(p: T | null) => ((lost ||= !p), p);
+    const im = (Array.isArray(x?.im) ? x.im.slice(0, 6) : []).map((p: unknown) => keep(picOf(p))).filter(Boolean) as Pic[];
+    // 材料里的图：地址后面记上宽高，排版时不用等图下载下来就知道占多大
+    const m = texts(x?.m, 40, 1200).map((t) => {
+      if (!t.startsWith(PIC)) return t;
+      const p = keep(picOf(t.slice(1)));
+      return p ? `${PIC}${p.p}|${p.w}|${p.h}` : "";
+    });
+    return {
+      src: i + 1,
+      no: Math.max(1, Math.trunc(Number(x?.no)) || i + 1),
+      sec: text(x?.sec, 40) || "题目",
+      q: texts(x?.q, 14, 1500),
+      o: texts(x?.o, 5, 600),
+      a: text(x?.a, 5),
+      e: text(x?.e, 4000),
+      skip: text(x?.skip, 40) || (lost ? "图没存下来" : ""),
+      ...(m.some(Boolean) && { m: m.filter(Boolean), mg: Math.trunc(Number(x?.mg)) || 0 }),
+      ...(im.length && { im }),
+    };
+  });
 }
 
 /** 四个选项的，或者判断题 */
@@ -74,13 +103,18 @@ export function savePaper(b: Record<string, unknown>, me: User) {
   if (!exam) throw new HttpError(400, "先选好这份卷子是哪个考试的");
   const kind = b.kind === "zt" ? "zt" : "yt";
   const fp = createHash("sha1").update(exam.id + "|" + qs.map((q) => q.q.join("")).join("|").replace(/\s/g, "")).digest("hex");
-  const old = get<{ id: string; qs: string }>("select id, qs from papers where fp = ?", fp);
+  // 读法改进以后，个别题干会读得和以前不一样（比如以前把下一节的标题接到了题干后面），指纹就对不上了。
+  // 同一个考试、题数一样、九成以上题干一字不差的，还是原来那份，不另存一份
+  const twin = (l: Question[]) => l.length === qs.length && l.filter((q, i) => q.q.join("") === qs[i].q.join("")).length >= qs.length * 0.9;
+  const old =
+    get<{ id: string; qs: string }>("select id, qs from papers where fp = ?", fp) ??
+    all<{ id: string; qs: string }>("select id, qs from papers where exam_id = ?", exam.id).find((p) => twin(parseJsonCol<Question[]>(p.qs, [])));
   if (old) {
     // 再传一次时答案更全就更新；读得比原来少（比如答案缺了几道），保留原来的
     const had = parseJsonCol<Question[]>(old.qs, []);
     const n = (l: Question[]) => l.filter((q) => !q.skip).length;
     if (n(qs) >= n(had)) {
-      run("update papers set qs = ?, kind = ? where id = ?", JSON.stringify(qs), kind, old.id);
+      run("update papers set qs = ?, kind = ?, fp = ? where id = ?", JSON.stringify(qs), kind, fp, old.id);
       // 答案改了的题，原来的批注就不对了
       for (const q of qs) if (had[q.src - 1]?.a && had[q.src - 1].a !== q.a) run("delete from paper_notes where paper_id = ? and src = ?", old.id, q.src);
     }
@@ -104,6 +138,8 @@ export function paperOf(id: string) {
   return { id, title: p.title, exam: p.exam, exam_id: p.exam_id, kind: p.kind, qs: parseJsonCol<Question[]>(p.qs, []), notes };
 }
 
+/** 以前读不了、现在读得了的：带材料的、带图的。读过以后还用不了的会换成别的说法 */
+const OLD_SKIP = /^(要带材料|有图片|材料里有图)$/;
 const qsCache = new Map<string, { raw: string; order: { src: number; sec: string }[]; total: number; mat: number }>();
 /** 全部卷子，只带题号和谁用过。except 是正在做的这篇，不算用过 */
 export function listPapers(me: User, except = ""): PaperInfo[] {
@@ -113,7 +149,7 @@ export function listPapers(me: User, except = ""): PaperInfo[] {
     let c = qsCache.get(p.id);
     if (c?.raw !== p.qs) {
       const qs = parseJsonCol<Question[]>(p.qs, []);
-      c = { raw: p.qs, order: qs.filter(good).map((q) => ({ src: q.src, sec: q.sec })), total: qs.length, mat: qs.filter((q) => q.skip === "要带材料").length };
+      c = { raw: p.qs, order: qs.filter(good).map((q) => ({ src: q.src, sec: q.sec })), total: qs.length, mat: qs.filter((q) => OLD_SKIP.test(q.skip)).length };
       qsCache.set(p.id, c);
     }
     const used = usedOf(p.id, except);

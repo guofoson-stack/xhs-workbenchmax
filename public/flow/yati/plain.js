@@ -3,7 +3,7 @@
 import { SERIF as SE, SANS as SA, KAI as KA, esc, fit, size } from "./engine.js";
 import { canMeasure } from "./hand.js";
 import { planPages } from "./pages.js";
-import { isJudge, matHtml, said, showMat } from "./paper.js";
+import { isJudge, matHtml, noOpt, picsHtml, said, showMat } from "./paper.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十",
   RED = "#D0191F",
@@ -34,8 +34,8 @@ const optCols = (q, w, fs) => {
 };
 const blank = /（[\s　]*）/;
 const stem = (q, src, no, v) => {
-  /* 判断题没有选项可以标，题干里又没有括号的，答案接在题干最后 */
-  const loose = v.ans === "mark" && isJudge(q.o) && !q.q.some((t) => blank.test(t));
+  /* 判断题、选项在图里的题没有选项可以标，题干里又没有括号的，答案接在题干最后 */
+  const loose = v.ans === "mark" && noOpt(q.o) && !q.q.some((t) => blank.test(t));
   return q.q
     .map((t, i) => {
       let h = esc(t);
@@ -47,7 +47,7 @@ const stem = (q, src, no, v) => {
     .join("");
 };
 const opts = (q, src, v, w) =>
-  isJudge(q.o) ? "" : `<div style="display:grid;grid-template-columns:repeat(${optCols(q, w, v.fs)},1fr)">${q.o
+  noOpt(q.o) ? "" : `<div style="display:grid;grid-template-columns:repeat(${optCols(q, w, v.fs)},1fr)">${q.o
     .map((t, i) => {
       const hit = v.ans === "mark" && q.a.includes(L[i]);
       return `<div data-l="${L[i]}"><span${hit ? ` style="color:${RED};font-weight:700;background:linear-gradient(transparent 55%,${v.hl} 55%,${v.hl} 92%,transparent 92%)"` : ""}>${L[i]}.<span data-p="1" data-f="h|${src}|o|${i}">${esc(t)}</span></span></div>`;
@@ -65,7 +65,7 @@ const bubbles = (n, judge) =>
   ).join("");
 const block = (q, src, no, v) => {
   const w = v.cols ? (v.w - v.gap) / 2 : v.qw || v.w,
-    body = stem(q, src, no, v) + opts(q, src, v, w);
+    body = stem(q, src, no, v) + picsHtml(q, w) + opts(q, src, v, w);
   if (v.ans === "side")
     return `<div class="q" data-b="${src}" style="display:grid;grid-template-columns:${v.qw}px 1fr;gap:30px"><div>${body}</div><div style="font-size:18px;line-height:27px">${answer(q, src)}</div></div>`;
   if (v.head === "card")
@@ -134,7 +134,7 @@ export function layoutPlain(d) {
   const hOf = (html, w = cw) => size(box(v, w, html)).h;
   const qh = Object.fromEntries(all.map((s) => [s, hOf(block(d.qs[s], s, d.qs[s].no, v))])),
     /* 带材料的题：材料的高度单算，一张图里同一组题只印一次 */ MG = 10,
-    /* 左题右解析：材料只占左边题目那一栏，不压中间的竖线 */ mat = (q) => matHtml(q, esc, MG, v.ans === "side" ? v.qw : 0),
+    /* 左题右解析：材料只占左边题目那一栏，不压中间的竖线 */ mat = (q) => matHtml(q, esc, MG, v.ans === "side" ? v.qw : 0, false, cw, { fs: v.fs }),
     mh = Object.fromEntries(all.filter((s) => d.qs[s].m?.length).map((s) => [s, hOf(mat(d.qs[s]))])),
     sh = d.bare ? 0 : v.cols ? 34 : 42,
     GAP = v.cols ? 9 : 11;
@@ -146,7 +146,9 @@ export function layoutPlain(d) {
   };
   const wrap = (first, ans, body, foot) =>
     `<div style="position:relative;width:1080px;height:1440px;overflow:hidden;background:#fff;color:${INK};font-family:${v.pf}">${sl(ans) ? seal() : ""}${T(first, ans)}${body}<div style="position:absolute;left:${sl(ans) ? 176 : 0}px;width:${sl(ans) ? 838 : 1080}px;top:1394px;text-align:center;font:17px/26px ${v.pf}">${foot}</div></div>`;
-  const stack = (on) => {
+  /* 这一栏第 i 道前面印不印材料。双栏时右边一栏接着左边那组题的，材料在左边印过了，不再印（before 是左边最后一道） */
+  const matAt = (on, i, before) => showMat(d.qs, on, i) && !(!i && before != null && d.qs[before].mg === d.qs[on[0]].mg);
+  const stack = (on, before) => {
     let h = 0,
       sc = null;
     for (const [i, s] of on.entries()) {
@@ -154,7 +156,7 @@ export function layoutPlain(d) {
         h += sh;
         sc = d.qs[s].sec;
       }
-      h += qh[s] + GAP + (showMat(d.qs, on, i) ? mh[s] : 0);
+      h += qh[s] + GAP + (matAt(on, i, before) ? mh[s] : 0);
     }
     return h - (on.length ? GAP : 0);
   };
@@ -163,11 +165,11 @@ export function layoutPlain(d) {
   const split = (on, room) => {
     if (!v.cols) return stack(on) + ends(on) <= room ? [on] : null;
     for (let k = on.length; k >= 0; k--)
-      if (stack(on.slice(0, k)) <= room && stack(on.slice(k)) <= room) {
+      if (stack(on.slice(0, k)) <= room && stack(on.slice(k), on[k - 1]) <= room) {
         // 两栏尽量一样高
         let b = k;
-        for (let j = k; j >= 0 && stack(on.slice(j)) <= room; j--)
-          if (Math.abs(stack(on.slice(0, j)) - stack(on.slice(j))) < Math.abs(stack(on.slice(0, b)) - stack(on.slice(b)))) b = j;
+        for (let j = k; j >= 0 && stack(on.slice(j), on[j - 1]) <= room; j--)
+          if (Math.abs(stack(on.slice(0, j)) - stack(on.slice(j), on[j - 1])) < Math.abs(stack(on.slice(0, b)) - stack(on.slice(b), on[b - 1]))) b = j;
         return [on.slice(0, b), on.slice(b)];
       }
     return null;
@@ -193,14 +195,15 @@ export function layoutPlain(d) {
     const body = cols
       .map((c, k) => {
         const n = c.filter((s, i) => i).length,
-          free = room - stack(c) - (k ? 0 : ends(on)),
+          before = k ? cols[k - 1].at(-1) : undefined,
+          free = room - stack(c, before) - (k ? 0 : ends(on)),
           gap = GAP + (n ? Math.min(26, Math.max(0, free) / n) : 0);
         const html = c
           .map((s, i) => {
             const q = d.qs[s],
               h = q.sec !== sc && !d.bare ? secHead(q.sec, secs, v) : "";
             sc = q.sec;
-            return `<div style="margin-top:${i ? gap : 0}px">${h}${showMat(d.qs, c, i) ? mat(q) : ""}${block(q, s, no(s), v)}</div>`;
+            return `<div style="margin-top:${i ? gap : 0}px">${h}${matAt(c, i, before) ? mat(q) : ""}${block(q, s, no(s), v)}</div>`;
           })
           .join("");
         return `<div data-s="bd" style="position:absolute;left:${v.x + k * (cw + (v.gap || 0))}px;top:${y0}px">${box(v, cw, html)}</div>`;

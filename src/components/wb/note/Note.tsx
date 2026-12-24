@@ -116,6 +116,13 @@ export default function Note({ id }: { id: string | null }) {
       readWord: async (f) => (await import("@/lib/reader/word")).readWord(f),
       saveWord: async (w, name, more) => (await import("@/lib/reader/word")).uploadWord(w, name, more),
       savePdf: async (f, name, say, more) => (await import("@/lib/reader/upload")).uploadPdf(f, name, say, () => false, more),
+      savePaper: async (f, name, say, kind) => {
+        const exam = cur.current?.note?.exam_id ?? "";
+        // 文件是里面那一页（iframe）给的，用 instanceof File 认不出来，看它有没有读好的字
+        const r = "lines" in f ? await (await import("@/lib/reader/word")).uploadWord(f, name, { exam_id: exam }) : await (await import("@/lib/reader/upload")).uploadPdf(f, name, say, () => false, { exam_id: exam });
+        say("正在把题目和答案配到一起");
+        return { src: r.id, fresh: !r.existed, paper: await (await import("@/lib/reader/paper")).toPaper(r.id, { exam, kind, sure: true }) };
+      },
       renew: async (src, say) => (await import("@/lib/reader/paper")).freshen(src, say, { here: cur.current?.note?.exam_id ?? "" }),
       pdfLines: async (f, say) => (await import("@/lib/reader/upload")).pdfLines(f, say),
       download: async (i) => {

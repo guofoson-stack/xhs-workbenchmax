@@ -3,7 +3,7 @@
    批注数据 n：m 在印刷字上动笔 [位置,词,笔法,颜色,改正]，side 写在一行右边 [位置,文字,颜色]，block/card 占几行。
    位置：q 题干，1..n 题干里的小项，A-E 选项。笔法：o 圈，u 划线，s 划掉，x 打叉，h 荧光 */
 import { SERIF as SE, SANS as SA, KAI as KA, esc, fit } from "./engine.js";
-import { NEG, isJudge, matHtml, said, showMat } from "./paper.js";
+import { NEG, isJudge, matHtml, noOpt, picsHtml, said, showMat } from "./paper.js";
 import { planPages } from "./pages.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十";
@@ -375,14 +375,15 @@ const colRows = (n) => {
   (n.side || []).forEach((s) => f("A " + s[1]));
   return k * 30 + (n.card ? (n.card[2].length - 1) * 25.5 : 0) + (n.why ? Math.ceil(n.why.length / 14) * 25 : 0);
 };
-const qHtml = (q, src, no, v, n) => {
+const qHtml = (q, src, no, v, n, lh = v.lh) => {
   const g = grid(q, v),
     mh = v.ans === "col" ? 58 + colRows(n) : 0;
   return (
     `<div class="q" data-b="${src}" data-g="${g}" style="min-height:${mh}px">` +
     q.q.map((t, i) => `<div class="l" data-l="${i || "q"}">${i ? "" : `<span>${no}.</span>`}<span data-p="1" data-f="h|${src}|q|${i}">${esc(t)}</span></div>`).join("") +
+    picsHtml(q, v.tw, { lh, lh0: v.lh, blend: !!v.paper }) +
     `<div style="display:grid;grid-template-columns:repeat(${g},1fr)">` +
-    (isJudge(q.o) ? [] : q.o).map((t, i) => `<div class="l" data-l="${L[i]}"><span data-k="1">${L[i]}.</span><span data-p="1" data-f="h|${src}|o|${i}">${esc(t)}</span></div>`).join("") +
+    (noOpt(q.o) ? [] : q.o).map((t, i) => `<div class="l" data-l="${L[i]}"><span data-k="1">${L[i]}.</span><span data-p="1" data-f="h|${src}|o|${i}">${esc(t)}</span></div>`).join("") +
     "</div></div>"
   );
 };
@@ -423,6 +424,11 @@ function annotate(root, d, v, warn) {
     g.selectNodeContents(l);
     return rects(g, FS);
   });
+  /* 题里的图也算印刷的东西：批注不能压在图上 */
+  for (const m of root.querySelectorAll(".pic img")) {
+    const b = m.getBoundingClientRect();
+    print.push({ x: b.x, y: b.y, w: b.width, h: b.height });
+  }
   const hit = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 3 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 5;
   const one = (q) => {
     const s = q.dataset.b,
@@ -452,8 +458,9 @@ function annotate(root, d, v, warn) {
       },
       lastStem = String(Q.q.length - 1).replace(/^0$/, "q"),
       ay = b0.y + 8 + j(r, 4);
-    /* 判断题不印选项：答案写 √ 或 ×；本来圈选项、在选项前打勾的版式，改写在括号里 */
+    /* 判断题不印选项：答案写 √ 或 ×；本来圈选项、在选项前打勾的版式，改写在括号里。选项在图里的题也是 */
     const JG = isJudge(Q.o),
+      NO = noOpt(Q.o),
       AN = said(Q),
       /* 判断题常常只有一行：写在页边的 √ × 按这道题的高度缩一点，不然上下两题的记号叠在一起 */
       fit = (k) => (JG ? Math.min(k, Math.max(0.55, (b0.height - 6) / 40)) : k);
@@ -466,7 +473,7 @@ function annotate(root, d, v, warn) {
       ink += letter(AN, cx, ay + 4 * k, (Q.a.length > 1 ? 0.6 : 0.9) * k, v.ac, r) + ring({ x: cx - 3 * k, y: ay - 2 * k, w: (Q.a.length > 1 ? 46 : 32) * k, h: 46 * k }, v.ac, r);
     }
     if (A === "col") ink += letter(AN, 800 + j(r, 4), ay - 3, 1, v.ac, r);
-    if (A === "br" || (JG && (A === "opt" || A === "tick"))) {
+    if (A === "br" || (NO && (A === "opt" || A === "tick"))) {
       let h = null;
       for (const l of ["q", ...Q.q.slice(1).map((_, i) => String(i + 1))]) h = h || find(l, "　　")[0];
       if (h) ink += letter(AN, h.x + h.w / 2 - 10 - (Q.a.length - 1) * 12, h.y - 4 + j(r, 1.5), Q.a.length > 1 ? 0.6 : 0.76, v.ac, r);
@@ -646,6 +653,8 @@ function annotate(root, d, v, warn) {
       txt += wr(v, key, s, t, nx, e.y - 3 + j(r, 2), sz, col, r);
       boxes.push({ x: nx, y: e.y, w: w * sz, h: 20, t });
     });
+    /* 这几行中间夹着图的，批注写到图的右边去 */
+    const picRight = (y1, y2) => [...q.querySelectorAll(".pic img")].map((m) => m.getBoundingClientRect()).filter((b) => b.bottom > y1 && b.top < y2).map((b) => b.right);
     const all = "q123456789ABCDE",
       span = (f, g) =>
         [...q.querySelectorAll(".l")]
@@ -657,9 +666,9 @@ function annotate(root, d, v, warn) {
     (a.block || []).forEach(([f, g, ls, c, br], bi) => {
       const es = span(f, g);
       if (!es.length) return;
-      const x = Math.max(...es.map((e) => e.x + e.w)) + 16,
-        y1 = es[0].y,
+      const y1 = es[0].y,
         y2 = es.at(-1).y + FS,
+        x = Math.max(...es.map((e) => e.x + e.w), ...picRight(y1, y2)) + 16,
         col = c === "r" ? RED : BLU;
       let xx = x;
       if (br) {
@@ -682,6 +691,7 @@ function annotate(root, d, v, warn) {
           const i = all.indexOf(e.dataset.l);
           return i >= all.indexOf(f) && i <= all.indexOf(g);
         }),
+        y = es[0].getBoundingClientRect().y + 3,
         x =
           Math.max(
             a.cx || 0,
@@ -689,8 +699,8 @@ function annotate(root, d, v, warn) {
               const b = end(e.dataset.l);
               return b.x + b.w;
             }),
-          ) + 22,
-        y = es[0].getBoundingClientRect().y + 3;
+            ...picRight(y, y + ls.length * 28),
+          ) + 22;
       if (x + 225 < v.rb + 8)
         txt +=
           `<div style="position:absolute;left:${x}px;top:${y}px;font:500 16.5px/28px ${SA};color:${v.cd[1]};white-space:nowrap">` +
@@ -751,7 +761,7 @@ export function layout(d) {
   /* 带材料的题：材料的高度单算，一张图里同一组题只印一次。不加上下的空，横线纸上每行才落在线上 */
   const mats = all.filter((s) => d.qs[s].m?.length),
     mh = {};
-  H0.innerHTML = `<div style="width:${v.tw}px;font-family:${v.pf};font-size:${v.fs}px;line-height:${v.lh}px">${mats.map((s) => matHtml(d.qs[s], esc, 0, 0, v.paper === "line")).join("")}</div>`;
+  H0.innerHTML = `<div style="width:${v.tw}px;font-family:${v.pf};font-size:${v.fs}px;line-height:${v.lh}px">${mats.map((s) => matHtml(d.qs[s], esc, 0, 0, v.paper === "line", v.tw, { lh: v.lh, fs: v.fs })).join("")}</div>`;
   [...H0.firstChild.children].forEach((e, i) => (mh[mats[i]] = e.offsetHeight));
   const need = (l) => {
     const sc = new Set(l.map((s) => d.qs[s].sec));
@@ -762,7 +772,8 @@ export function layout(d) {
   lost.forEach((s) => warn.push(`第 ${d.qs[s].no} 题这一版放不下，先拿掉了`));
   for (const [p, on] of plan.entries()) {
     used.push(on);
-    const lines = on.reduce((t, s) => t + ln[s], 0),
+    /* 行高略微拉开一点把这张图铺满。材料也跟着拉开，所以它的行数要一起算 */
+    const lines = on.reduce((t, s, i) => t + ln[s] + (showMat(d.qs, on, i) ? Math.ceil(mh[s] / v.lh) : 0), 0),
       lh = Math.min(v.lh + 2.5, v.lh + Math.max(0, avail - need(on)) / lines);
     let html = "",
       sc = null;
@@ -773,7 +784,7 @@ export function layout(d) {
         sc = q.sec;
       }
       seq++;
-      html += (showMat(d.qs, on, i) ? matHtml(q, esc, 0, 0, v.paper === "line") : "") + qHtml(q, s, d.num === "seq" ? seq : q.no, v, note(s));
+      html += (showMat(d.qs, on, i) ? matHtml(q, esc, 0, 0, v.paper === "line", v.tw, { lh, lh0: v.lh, blend: !!v.paper, fs: v.fs }) : "") + qHtml(q, s, d.num === "seq" ? seq : q.no, v, note(s), lh);
     }
     const paper = `background:${v.paper === "line" ? "#FFFDF6" : "#fff"}`,
       rule =

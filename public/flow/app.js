@@ -480,7 +480,10 @@ const saveSrc = async (u) => {
   const r = u.word || /\.docx$/i.test(u.n) ? await B.saveWord(u.word || (u.word = await B.readWord(u.f)), name, more) : await B.savePdf(u.f, name, say, more); u.src = r.id; u.old = 0; u.fix = 0; let pre = r.again ? "用新的读法重新读了，旧的那份已经换掉。" : r.kept ? "用新的读法重新读了。旧的那份你们改过字，先留着，不要了就删掉。" : "";
   /* 以前传过的不动它原来的名字和归属。是别的考试的，就拿过来用 */
   if (r.existed) { u.fix = 1; pre = "以前传过，直接用那份。"; if (r.exam_id && r.exam_id !== x.id) { await B.api("/api/wb/lends", { json: { exam_id: x.id, ref: r.id, on: true } }); pre = `${exName(r.exam_id)}传过这份，直接拿过来用了。`; } }
-  await B.reload(); const s = (await B.api("/api/sources")).sources.find((q) => q.id === r.id); if (s && (r.existed || r.again || r.kept)) { u.lb = s.label; u.sc = s.exam_id ? "o" : "c"; }
+  await B.reload(); let s = (await B.api("/api/sources")).sources.find((q) => q.id === r.id);
+  /* 以前当卷子收的那份，没有起过名字：用这次填的 */
+  if (s && r.existed && !s.label && u.lb) { await B.api("/api/sources/" + r.id, { method: "PATCH", json: more }); await B.reload(); s = { ...s, ...more }; }
+  if (s && (r.existed || r.again || r.kept)) { u.lb = s.label; u.sc = s.exam_id ? "o" : "c"; }
   u.st = "ok"; u.ask = 0; u.why = `${pre}${u.sc === "c" ? "所有考试通用" : "只给这个考试"}，叫“${u.lb}”。大约能出 ${s?.cards ?? "几"} 张图${s?.warns ? `，有 ${s.warns} 处要留意` : ""}${u.word?.skip ? `，里面有 ${u.word.skip} 处公式或图片没有收进来` : ""}。`; took(uType(u));
   if (u.oldp) { const id = u.oldp; u.oldp = ""; await B.api("/api/wb/papers/" + id, { method: "DELETE" }).then(() => { Dt.forget(id); return B.reload(); }, () => {}); }
 };
@@ -490,7 +493,16 @@ const savePapers = async (list) => {
   const L = [...LEFT.filter((f) => !fresh.some((g) => g.name === f.name)), ...fresh.filter((f) => f.kind)], { sets, left, notes: say } = pairUp(L); LEFT = left;
   for (const s of sets) {
     const us = L.filter((f) => s.from.includes(f.name)).map((f) => f.u), t = us[0].k;
-    try { const g = s.qs.filter((q) => !q.skip).length, r = await B.api("/api/wb/papers", { json: { title: us[0].n.replace(/\.\w+$/, ""), kind: t, exam_id: X().id, qs: s.qs } }); Dt.forget(r.id); for (const u of us) Object.assign(u, { st: "ok", ask: 0, pid: r.id, why: `${r.existed ? "以前传过，直接用那份。" : ""}认出 ${s.qs.length} 道题，能用 ${g} 道${g < s.qs.length ? "，其余带图或者读不全，不会抽到" : ""}${us.length > 1 ? "。题目和答案已经配好" : ""}。` }); took(t); }
+    try {
+      const name = us[0].n.replace(/\.\w+$/, "").slice(0, 60); let r = null, all = s.qs.length, g = s.qs.filter((q) => !q.skip).length;
+      /* 一个文件就是整份卷子的：和知识点一样存进内容库再收成卷子，题里的图、材料里的图表才留得住。题目和答案分两个文件传的还是老办法，带图的题用不了 */
+      if (us.length === 1 && us[0].sure) {
+        const u = us[0], say = (w) => { u.why = w; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = w; }, k = await B.savePaper(u.word || u.f, name, say, t);
+        if (typeof k.paper === "object") { r = k.paper; all = r.all; g = r.good; } else if (k.fresh) await B.api("/api/sources/" + k.src, { method: "DELETE" }).catch(() => {});
+      }
+      r ||= await B.api("/api/wb/papers", { json: { title: name, kind: t, exam_id: X().id, qs: s.qs } }); Dt.forget(r.id);
+      for (const u of us) Object.assign(u, { st: "ok", ask: 0, pid: r.id, why: `${r.existed ? "以前传过，直接用那份。" : ""}认出 ${all} 道题，能用 ${g} 道${g < all ? "，其余读不全或者图没留住，不会抽到" : ""}${us.length > 1 ? "。题目和答案已经配好" : ""}。` }); took(t);
+    }
     catch (e) { for (const u of us) Object.assign(u, { st: "bad", why: e.message }); }
   }
   for (const f of left) Object.assign(f.u, { st: "half", why: f.kind === "q" ? "只有题目，没找到答案。把答案那份也传上来，会自动配好" : "只有答案，没找到题目。把题目那份也传上来，会自动配好" });
@@ -508,7 +520,7 @@ const readAll = (fs, hint) => {
         if (g.scan) throw Error("没有读到文字，看图也没认出来。换一份清楚一点的");
         const hp = isP(hint) ? hint : "", hs = hint && !hp ? hint[0] : "", hl = hint && !hp ? hint.slice(2) : ""; u.why = g.why;
         /* 内容是卷子的按卷子收，卷子只给这个考试 */
-        if ((g.k === "押题卷" && g.sure) || (hp && !g.sure)) { u.k = hp || (/真题|回忆/.test(s) ? "zt" : "yt"); if (hint && !hp) toast(`看内容是一份卷子，先按${tn(u.k)}收，不对可以改`); P.push(u); continue; }
+        if ((g.k === "押题卷" && g.sure) || (hp && !g.sure)) { u.sure = g.k === "押题卷" && g.sure; u.k = hp || (/真题|回忆/.test(s) ? "zt" : "yt"); if (hint && !hp) toast(`看内容是一份卷子，先按${tn(u.k)}收，不对可以改`); P.push(u); continue; }
         /* 知识点：名字先看你点的是哪一行，再看文件名，再看内容 */
         const have = typesOf(X()).filter((t) => !isP(t)), inName = [...new Set([...have.map(tn), ...CHIPS, "省情", "市情", "区情"])].sort((a, b) => b.length - a.length).find((c) => u.n.includes(c)), byText = !g.sure ? "" : g.k === "省情市情" ? (/省情/.test(s) ? "省情" : "市情") : ["公基", "行测", "时政"].includes(g.k) ? g.k : "";
         u.k = "k"; u.lb = hl || inName || byText; u.sc = hs || (have.includes("c:" + u.lb) ? "c" : have.includes("o:" + u.lb) ? "o" : ["公基", "行测", "时政"].includes(u.lb) ? "c" : "o");

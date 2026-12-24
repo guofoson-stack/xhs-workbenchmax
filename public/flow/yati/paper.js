@@ -19,23 +19,33 @@ export const MAT_MAX = 900;
 /** 带材料的题：材料印在这张图里这组题的第一道前面。mg 是这组题的记号，同一组挨着的只印一次 */
 export const showMat = (qs, on, i) => !!qs[on[i]].m?.length && (!i || qs[on[i - 1]].mg !== qs[on[i]].mg);
 /* 下面留的空用外面一层的内边距：用外边距的话量高度时量不到，排出来会比算的高 */
-export const matHtml = (q, esc, pad = 0, w = 0, grid = false) => {
+export const matHtml = (q, esc, pad = 0, w = 0, grid = false, cw = 900, lhs = {}) => {
   // 连着的几行表格（用 Tab 隔开格子的）画成一张表
   let h = "",
     rows = [];
   const out = () => {
     // 不用网页的表格：画布那一版会自己重算表格的列宽和折行，高度和排版时对不上，后面的手写批注就全错位了。
     // 用一格一格对齐的字（和选项一样的排法），字不折行。横线纸上行高和正文一样，每行都落在线上
-    const n = Math.max(...rows.map((r) => r.length));
+    const n = Math.max(...rows.map((r) => r.length)),
+      /* 表比这一栏宽（双栏试卷、左题右解析那种窄栏）：整张表的字和列距一起缩到放得下，最多缩到六成。不缩就会伸到栏外面去 */
+      wide = (t) => [...t].reduce((a, c) => a + (c.charCodeAt(0) < 256 ? 0.55 : 1), 0),
+      em = grid ? 1 : 0.88,
+      need = Array.from({ length: n }, (_, i) => Math.max(...rows.map((r) => wide(r[i] ?? "")))).reduce((a, c) => a + c, 0) * em * (lhs.fs || 0) * 1.04 + 24 * (n - 1),
+      k = lhs.fs && need > (w || cw) - 17 ? Math.max(0.6, ((w || cw) - 17) / need) : 1;
     if (rows.length)
-      h += `<div style="display:grid;grid-template-columns:repeat(${n},max-content);column-gap:24px;white-space:nowrap;${grid ? "" : "font-size:.88em;line-height:1.5;"}">${rows
+      h += `<div style="display:grid;grid-template-columns:repeat(${n},max-content);column-gap:${Math.round(24 * k)}px;white-space:nowrap;${grid ? (k < 1 ? `font-size:${k.toFixed(3)}em;` : "") : `font-size:${(em * k).toFixed(3)}em;line-height:1.5;`}">${rows
         .map((r) => Array.from({ length: n }, (_, i) => `<div${i ? ' style="text-align:right"' : ""}>${esc(r[i] ?? "")}</div>`).join(""))
         .join("")}</div>`;
     rows = [];
   };
   for (const t of q.m)
     if (t.includes("\t")) rows.push(t.split("\t"));
-    else {
+    else if (IMG.test(t)) {
+      // 材料里的图表，居中。左边有一条线和缩进，能用的宽度少 17
+      const [, p, pw, ph] = t.match(IMG);
+      out();
+      h += picHtml({ p, w: +pw || 1200, h: +ph || 600 }, (w || cw) - 17, { ...lhs, mid: true });
+    } else {
       out();
       h += `<div>${esc(t)}</div>`;
     }
@@ -47,6 +57,32 @@ export const said = (q) => (isJudge(q.o) ? ({ A: "√", B: "×" }[q.a] ?? q.a) :
 export const fullOpt = (o) => (o.length >= 4 || isJudge(o)) && o.every(Boolean);
 /** 题里原来有图的地方，只从存着的资料转成卷子时才有 */
 export const PIC = "\uFFFC";
+/** 一行只有记号加地址的，是一张存下来了的图（原卷里单独占一块的图）。后面的宽高是主机存的时候补上的 */
+const IMG = /^\uFFFC(资料\/[^|\s]+)(?:\|(\d+)\|(\d+))?$/;
+/** 一张图抵多少字的材料 */
+const MAT_PIC = 300;
+/** 选项全在图里（图形推理）：选项是空的，不印选项那一行，答案写在括号里 */
+export const picOpt = (o) => o.length >= 4 && o.every((t) => !t);
+/** 不印选项的题：判断题，和选项在图里的 */
+export const noOpt = (o) => isJudge(o) || picOpt(o);
+/**
+ * 图印多大。原卷一行大约 470 磅宽，图在原卷上占一行的几成，这里也占几成；栏窄的时候不跟着缩得太小。
+ * 太高的缩一点。lh 给了就把占的高度凑成整行：横线纸、方格纸上，图后面的字还落在线上
+ */
+export const picHtml = (m, cw, { lh = 0, lh0 = lh, mid = false, blend = false } = {}) => {
+  const HMAX = 430;
+  let w = Math.min(cw, (m.w / 4) * Math.max(cw / 470, 1.3)),
+    h = (w * m.h) / m.w;
+  if (h > HMAX) [w, h] = [(w * HMAX) / h, HMAX];
+  [w, h] = [Math.round(w), Math.round(h)];
+  /* 占几行按原来的行高 lh0 算，高度按这一张实际的行高 lh 给：一张图上行高会略微拉开一点把页面铺满 */
+  const H = lh ? Math.ceil((h + 10) / lh0) * lh : h + 14,
+    top = Math.round((H - h) / 2);
+  /* blend：纸有底色、有横线的版式，图的白底透出纸来，不盖成一块白 */
+  return `<div class="pic" style="height:${H}px;box-sizing:border-box;padding-top:${top}px${blend ? ";mix-blend-mode:multiply" : ""}${mid ? `;padding-left:${Math.round((cw - w) / 2)}px` : ""}"><img src="/api/cover-original?path=${encodeURIComponent(m.p)}" width="${w}" height="${h}" style="display:block;width:${w}px;height:${h}px"></div>`;
+};
+/** 一道题的图，印在题干后面 */
+export const picsHtml = (q, cw, o) => (q.im || []).map((m) => picHtml(m, cw, o)).join("");
 export const NEG = /错误|不正确|不符|不属于|不能|不恰当|不准确|不合适|不包括|不是|有误|违反|违法/;
 /** 从第 i 行起读答案和解析：先收答案表，再收逐题解析；题号重新从 1 开始时按顺序对应 */
 export function parseKey(lines, i = 0) {
@@ -131,7 +167,7 @@ export function parsePaper(raw, key) {
   for (; i < lines.length; i++) {
     const t = lines[i].trim();
     if (!t) continue;
-    if (qs.filter((x) => x.o.length || /判断|是非/.test(x.sec)).length > 2 && isAns(t)) break;
+    if (qs.filter((x) => x.o.length || /判断(?!推理)|是非/.test(x.sec)).length > 2 && isAns(t)) break;
     if (/^第[二三四]部分.*(申论|主观|写作|案例)|^(申论|主观题|案例分析题|作文)\s*$/.test(t)) {
       stop = true;
       q = null;
@@ -167,8 +203,18 @@ export function parsePaper(raw, key) {
       continue;
     }
     if (stop) continue;
-    if (last === "o" && /^（[一二三四五六七八九十]+）\s*[^，。？]{2,12}\s*([（(].*[）)])?$/.test(t)) {
+    if ((last === "o" || last === "i") && /^（[一二三四五六七八九十]+）\s*[^，。？]{2,12}\s*([（(].*[）)])?$/.test(t)) {
       q = null;
+      continue;
+    }
+    // 单独一块的图：题干、选项后面的跟着这道题；材料里的留在材料里。解析里的不要
+    const pic = t.match(IMG);
+    if (pic) {
+      if (q && last !== "e") {
+        (q.im ||= []).push(pic[1]);
+        // i：题干后面已经跟了图。再往下不是选项的字，是下一节的标题或者题干接着说，不能直接接到题干那句话后面
+        if (last === "q") last = "i";
+      } else if (!q && mcur) mcur[2].push(t);
       continue;
     }
     const m = t.match(/^(\d{1,3})\s*[.．、]\s*(.*)$/);
@@ -176,7 +222,7 @@ export function parsePaper(raw, key) {
       const n = +m[1],
         prev = qs.at(-1);
       // 选项还没出现过，又从 1 开始：前面那几条是注意事项。前面是判断题的不算
-      const tf = !!prev && /判断|是非/.test(prev.sec);
+      const tf = !!prev && /判断(?!推理)|是非/.test(prev.sec);
       if (n === 1 && !(prev && (tf ? prev.sec !== sec : qs.some((x) => x.o.length)))) qs = [];
       if (!qs.length ? n === 1 : n === prev.no + 1 || (n === 1 && (prev.o.length || tf) && prev.sec !== sec)) {
         q = { no: n, sec, q: [m[2]], o: [], a: "", e: "" };
@@ -210,8 +256,11 @@ export function parsePaper(raw, key) {
       last = "o";
       continue;
     }
-    if (last === "q" && /^([①-⑨]|[a-e][.．、])/.test(t)) {
+    if ((last === "q" && /^([①-⑨]|[a-e][.．、])/.test(t)) || last === "i") {
+      // 图下面单独一行的“A B C D”是图里选项的记号，不是题干
+      if (/^[A-E](\s+[A-E]){2,4}$/.test(t)) continue;
       q.q.push(t);
+      last = "q";
       continue;
     }
     const A = q[last];
@@ -227,8 +276,11 @@ export function parsePaper(raw, key) {
     if (e && k && e.a !== k[1]) x.bad = "答案表和解析写的答案不一样";
   });
   const out = qs.map((x, j) => {
+    const im = x.im || [];
     // 判断题没印选项的，补上正确、错误
-    if (!x.o.length && x.a && (/判断|是非/.test(x.sec) || /^(正确|错误|√|×)$/.test(x.a)) && /^[AB]$/.test(judge(x.a))) x.o = [...JUDGE];
+    if (!x.o.length && x.a && (/判断(?!推理)|是非/.test(x.sec) || /^(正确|错误|√|×)$/.test(x.a)) && /^[AB]$/.test(judge(x.a))) x.o = [...JUDGE];
+    // 没有文字选项、题干后面跟着图的：选项在图里。留出几个空的选项，答案照样能对上
+    else if (!x.o.length && im.length && /^[A-E]+$/.test(x.a)) x.o = Array(Math.max(4, "ABCDE".indexOf(x.a.at(-1)) + 1)).fill("");
     if (isJudge(x.o)) x.a = judge(x.a);
     const pic = [...x.q, ...x.o].some((t) => t.includes(PIC));
     for (const k of ["q", "o"]) x[k] = x[k].map((t) => t.replaceAll(PIC, ""));
@@ -241,17 +293,28 @@ export function parsePaper(raw, key) {
       /* 表格的一行存成用 Tab 隔开的格子，印的时候画成表。格子里的字不能挤到一起（15103 和 －4.6 挤成 15103－4.6 就读错了） */
       ml = mt
         ? mt[2]
-            .map((t) => t.replaceAll(PIC, ""))
-            .map((t) => (t.split("  ").length >= 3 ? t.split("  ").map(tidy).join("\t") : tidy(t)))
+            .map((t) => (IMG.test(t) ? t : t.replaceAll(PIC, "")))
+            .map((t) => (IMG.test(t) ? t : t.split("  ").length >= 3 ? t.split("  ").map(tidy).join("\t") : tidy(t)))
             .filter((t) => t.trim())
-        : [];
-    // 材料是文字的跟着题走；材料里有图、没读到字、太长的还是用不了
-    if (mt && mt[2].some((t) => t.includes(PIC))) no = "材料里有图";
+            // 一段话正好跨了两页，读出来是两段：前半截没有收尾的标点，就接回去
+            .reduce((l, t) => {
+              const p = l.at(-1),
+                text = (x) => !IMG.test(x) && !x.includes("\t");
+              if (p && text(p) && text(t) && p.length >= 60 && !/[。！？；：:.!?”’）)》\]]$/.test(p)) l[l.length - 1] = p + t;
+              else l.push(t);
+              return l;
+            }, [])
+        : [],
+      mp = ml.filter((t) => IMG.test(t)).length,
+      mn = ml.filter((t) => !IMG.test(t)).join("").replace(/\t/g, "").length + mp * MAT_PIC;
+    // 材料跟着题走，里面单独一块的图表也跟着；夹在字中间的小图没存下来、没读到字、太长的还是用不了。
+    // 早先带图的一律记“有图片”“材料里有图”；现在读过还用不了的换一个说法，素材库就不再提示“重新读”
+    if (mt && mt[2].some((t) => t.includes(PIC) && !IMG.test(t))) no = "材料里的图没存下来";
     else if (mt && !ml.length) no = "要带材料";
-    else if (mt && ml.join("").replace(/\t/g, "").length > MAT_MAX) no = "材料太长，一张图放不下";
-    else if (pic || /图形|问号处|下图|如图|左图|右图|所给.{0,8}图|立体图|折成|展开图/.test(s)) no = "有图片";
+    else if (mt && mn > MAT_MAX) no = "材料太长，一张图放不下";
+    else if (pic || (!im.length && !mp && /图形|问号处|下图|如图|左图|右图|所给.{0,8}图|立体图|折成|展开图/.test(s))) no = "题里的图没存下来";
     else if (/[A-Za-z]{26,}/.test(s + o.join(""))) no = "英文挤在一起了";
-    else if (!fullOpt(o)) no = "选项没读全";
+    else if (!fullOpt(o) && !(picOpt(o) && im.length)) no = "选项没读全";
     else if (!/^[A-E]+$/.test(x.a)) no = "没找到答案";
     else if (x.bad) no = x.bad;
     return {
@@ -266,6 +329,7 @@ export function parsePaper(raw, key) {
         .trim(),
       skip: no,
       ...(mt && ml.length && { m: ml, mg: mt[0] }),
+      ...(im.length && { im }),
     };
   });
   return { title: title.replace(/\s+/g, ""), exam, qs: out };
