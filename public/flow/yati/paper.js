@@ -1,53 +1,5 @@
 /* ---------- 整份卷子：题目、答案、解析、模块 ----------
-   行里的字距：大空格（两个词之间）留成两个半角空格，小空格只在英文数字之间留 */
-export async function readPaper(data) {
-  const p = await import("/api/pdfjs/legacy/build/pdf.min.mjs");
-  p.GlobalWorkerOptions.workerSrc = "/api/pdfjs/legacy/build/pdf.worker.min.mjs";
-  const doc = await p.getDocument({ data, cMapUrl: "/api/pdfjs/cmaps/", cMapPacked: true, standardFontDataUrl: "/api/pdfjs/standard_fonts/", wasmUrl: "/api/pdfjs/wasm/" }).promise,
-    pages = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const it = (await (await doc.getPage(n)).getTextContent()).items.filter((x) => x.str),
-      L = [];
-    for (const x of it) {
-      const y = x.transform[5],
-        fs = Math.abs(x.transform[3]) || x.height || 12;
-      let l = L.find((l) => Math.abs(l.y - y) < fs * 0.35);
-      if (!l) L.push((l = { y, p: [] }));
-      l.p.push({ x: x.transform[4], w: x.width, t: x.str, fs });
-    }
-    L.sort((a, b) => b.y - a.y);
-    pages.push(
-      L.map((l) => {
-        l.p.sort((a, b) => a.x - b.x);
-        let t = "",
-          e = null;
-        for (const s of l.p) {
-          if (!s.t.trim()) {
-            if (s.w > s.fs * 0.7) t += "  ";
-            else t += " ";
-            e = s.x + s.w;
-            continue;
-          }
-          if (e != null) {
-            const g = (s.x - e) / s.fs;
-            if (g > 0.7) t += "  ";
-            else if (g > 0.2) t += " ";
-          }
-          t += s.t;
-          e = s.x + s.w;
-        }
-        return t.trim();
-      }).filter(Boolean),
-    );
-  }
-  const key = (t) => t.replace(/\d+/g, "#"),
-    edge = (p, i) => i < 2 || i >= p.length - 2,
-    cnt = {};
-  pages.forEach((p) => new Set(p.filter((t, i) => edge(p, i)).map(key)).forEach((k) => (cnt[k] = (cnt[k] || 0) + 1)));
-  return pages.flatMap((p) =>
-    p.filter((t, i) => !(edge(p, i) && ((pages.length > 2 && cnt[key(t)] >= pages.length * 0.7) || /^[-—\s第]*\d+[-—\s页]*(\/?\s*(共\s*)?\d+\s*页?)?$/.test(t)))),
-  );
-}
+   这里只认题，不读文件。PDF 读成一行行字只有一套读法：src/lib/reader（素材库和做笔记时传的都走它） */
 const CJ = "[^\\x00-\\x7f]",
   tidy = (s) =>
     s

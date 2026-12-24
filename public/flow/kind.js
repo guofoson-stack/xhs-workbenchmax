@@ -34,14 +34,7 @@ const Reader = (() => {
     if (a[1] < 3 || a[1] < b[1] * 1.25) return { k: "其他", why: a[1] < 3 ? "没看出是哪一类" : `像${a[0]}，也像${b[0]}`, q, sure: false };
     return { k: a[0], why: `多次出现${top.map((x) => `“${x}”`).join("")}`, q, sure: true };
   }
-  /** 读出来是乱码：一大半不是最常用的 3755 个字 */
-  let usual = null;
-  function odd(raw) {
-    if (!usual) { const b = []; for (let i = 0xb0; i < 0xd8; i++) for (let k = 0xa1; k < 0xff; k++) b.push(i, k); usual = new Set(new TextDecoder("gbk").decode(new Uint8Array(b))); }
-    const s = raw.join(""), han = s.match(/[\u3400-\u9fff]/g) || [], lost = n(s, /[\uFFFD\uE000-\uF8FF]/g);
-    return (han.length >= 20 && han.filter((c) => !usual.has(c)).length > han.length * 0.3) || (lost > 20 && lost > s.length * 0.3);
-  }
-  return { guess, odd };
+  return { guess };
 })();
 /* 素材库里也用它认，那边是当模块读的 */
 globalThis.Reader = Reader;
