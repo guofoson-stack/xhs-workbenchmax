@@ -18,8 +18,10 @@ export interface Block {
   /** 选项：并在一起排，每一条还记着自己是第几段 */
   o?: { n: number; s: string }[];
   im?: Pic[];
-  /** 在练习里：题干和解析不能拆到两张图上 */
-  q?: boolean;
+  /** 是哪一道题的。题干、图、选项是整数，这几块绝不拆到两张图上；答案和解析是同一个数加 0.5，一般也跟着题，只有那样会空出一大片时才接到下一张 */
+  grp?: number;
+  /** 接着上一张的章节名，不是这一张自己的内容 */
+  cr?: boolean;
   /** 图最高多少：这一页剩的地方不够放原样大小时，缩一点放进去 */
   mh?: number;
 }
@@ -45,29 +47,99 @@ export const bare = (s: string) => s.replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, "")
 const pics = (p: PieceRow): Pic[] => (p.body.im ?? []).map((m) => ({ src: m.path ? fileUrl(m.path) : "", w: m.pw ? m.pw / 4 : m.x1 - m.x0, h: m.ph ? m.ph / 4 : m.y1 - m.y0 }));
 
 /** 选项几行并成一组，标出哪些在练习里 */
-export function toBlocks(rows: PieceRow[], ed: Edits = {}): Block[] {
+/* ---------- 一道题从哪到哪 ---------- */
+const OPT = /^[A-E][.、．]/;
+const STEM = /^(【例|例\s*\d|例题|\d+[.、．])/;
+const ANS = /^※?(【(解析|答案|参考答案|详解)】|(正确|参考)?答案[：:是为]|解析[：:])/;
+/** 题干到选项、答案之间最多隔几段（中间是材料、图） */
+const FAR = 8;
+/**
+ * 认出每一道题占哪几段：题干、配图、选项记成同一个整数，答案和解析记成这个数加 0.5。
+ * 只看得出是题的才算：带编号的知识点后面没有选项也没有答案，不算题。
+ */
+export function groupsOf(rows: PieceRow[]): Map<number, number> {
+  const L = rows.filter((p) => !p.off && p.t !== "h0" && p.t !== "q");
+  const out = new Map<number, number>();
+  let [open, last, id, key] = [-1, -1, 0, -1];
+  let [sure, ans, ex] = [false, false, false];
+  const shut = () => {
+    if (open >= 0 && sure) {
+      for (let i = open; i <= last; i++) out.set(L[i].n, id + (key >= 0 && i >= key ? 0.5 : 0));
+      id++;
+    }
+    [open, last, key, sure, ans] = [-1, -1, -1, false, false];
+  };
+  const kind = (p: PieceRow) => {
+    if (p.t !== "p") return "";
+    const s = bare(p.body.s).trim();
+    return ANS.test(s) ? "a" : !p.body.im && OPT.test(s) ? "o" : STEM.test(s) ? "s" : "";
+  };
+  L.forEach((p, i) => {
+    if (/^h/.test(p.t) || p.t === "ex") {
+      shut();
+      ex = p.t === "ex";
+      return;
+    }
+    const k = kind(p);
+    if (k === "s") {
+      shut();
+      [open, last] = [i, i];
+      return;
+    }
+    if (k === "o" || k === "a") {
+      // 答案后面又来选项，是下一道题；题干隔得太远的也不算同一道
+      if (open < 0 || (ans && k === "o") || (!sure && i - open > FAR)) {
+        shut();
+        // 没有编号的题：往回找到题干，中间的图和表一起带上
+        let j = i;
+        while (j > 0 && i - j < 4 && !out.has(L[j - 1].n) && /^(img|tb)$/.test(L[j - 1].t)) j--;
+        if (j > 0 && i - j < 4 && !out.has(L[j - 1].n) && L[j - 1].t === "p" && !kind(L[j - 1])) j--;
+        open = j;
+      }
+      sure = true;
+      if (k === "a" && !ans) key = i;
+      ans ||= k === "a";
+      last = i;
+      return;
+    }
+    if (open < 0) return;
+    // 还没到答案：是题干后面的材料和图。到了答案以后：练习里一直算到下一道题，别处就到此为止
+    if (!ans) last = sure ? i : last;
+    else if (ex) last = i;
+    else shut();
+  });
+  shut();
+  return out;
+}
+
+/** 从一段的中间接着排时，前面开着的颜色记号要补上 */
+export const openMark = (s: string, ch: number) => {
+  let on = "";
+  for (const m of s.slice(0, ch).matchAll(/\[(\/|[kgaw][du]?|[du])\]/g)) on = m[1] === "/" ? "" : m[0];
+  return on;
+};
+
+export function toBlocks(rows: PieceRow[], ed: Edits = {}, grp?: Map<number, number>): Block[] {
   const out: Block[] = [];
-  let q = false;
   for (const p of rows) {
     if (p.off || p.t === "h0" || p.t === "q") continue;
     const s = ed[p.n] ?? p.body.s;
-    if (p.t === "ex") q = true;
-    else if (/^h/.test(p.t)) q = false;
+    const g = grp?.get(p.n);
     const last = out[out.length - 1];
     if (/^[）)]。?$/.test(s) && last?.t === "p") {
       last.s = ed[last.n] ?? last.s + s;
       continue;
     }
-    if (p.t === "p" && !p.body.im && /^[A-E][.、．]/.test(bare(s))) {
-      if (last?.t === "op") last.o!.push({ n: p.n, s });
-      else out.push({ n: p.n, t: "op", s: "", o: [{ n: p.n, s }], q });
+    if (p.t === "p" && !p.body.im && OPT.test(bare(s))) {
+      if (last?.t === "op" && last.grp === g) last.o!.push({ n: p.n, s });
+      else out.push({ n: p.n, t: "op", s: "", o: [{ n: p.n, s }], ...(g != null && { grp: g }) });
       continue;
     }
     out.push({
       n: p.n,
       t: p.t,
       s,
-      q,
+      ...(g != null && { grp: g }),
       ...(p.body.lab && { lab: p.body.lab }),
       ...(p.body.g && { g: p.body.g.map((r, i) => r.map((c, j) => (c === null ? null : (ed[`${p.n}.${i}.${j}`] ?? c)))), w: p.body.w }),
       ...(p.body.im && { im: pics(p) }),

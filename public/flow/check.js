@@ -116,19 +116,21 @@ const Ck = (() => {
       pg.getBoundingClientRect();
       await wait(document.fonts.ready, 6000);
       await wait(Promise.all([...pg.querySelectorAll("img")].map((m) => m.decode().catch(() => {}))), 6000);
-      try { return { ...(await page(pg, fast)), drift: drift(s, pg) }; } finally { lab.innerHTML = ""; }
+      /* 字体还在路上的时候量出来不准（先用别的字顶着，换行不一样），告诉外面等会儿再量 */
+      try { return { ...(await page(pg, fast)), drift: drift(s, pg), ...(document.fonts.status === "loading" ? { cold: 1 } : {}) }; } finally { lab.innerHTML = ""; }
     });
     line = job.catch(() => {});
     return job;
   };
 
-  /** 说成人话。r 是 page 的结果，可以再带上 gone（没放上图的字数） */
+  /** 说成人话。r 是 page 的结果，可以再带上 gone（没放上图的字数）、torn（拆开了一道题） */
   const say = (r) => [
     r.pile ? `有 ${r.pile} 行字叠在一起` : "",
     r.over ? `有 ${r.over} 个字跑到图外面` : "",
     r.drift ? `有 ${r.drift} 段字比排版时多折了一行` : "",
     r.miss?.length ? `“${r.miss.slice(0, 6).join(" ")}”这款字体里没有，换台电脑字形可能不一样` : "",
     r.gone ? `还有 ${r.gone} 个字没放上图` : "",
+    r.torn ? "有一道题比一整张图还长，后半截排到下一张去了" : "",
   ].filter(Boolean);
 
   const hash = (t) => { let a = 7, b = 11; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = (a * 31 + c) | 0; b = (b * 131 + c) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };

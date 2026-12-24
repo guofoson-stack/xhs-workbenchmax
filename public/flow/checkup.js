@@ -30,10 +30,11 @@ const sceneOf = (k, l, n, x) => new Promise((ok, no) => {
 /* 元素的编号每次排都不一样，比对前换成第几个 */
 const same = (s) => { const seen = new Map(); return JSON.stringify(s).replace(/"e[0-9a-z]{3,14}"/g, (m) => { if (!seen.has(m)) seen.set(m, seen.size); return `"#${seen.get(m)}"`; }); };
 
-/** 要排哪些：每份资料的每一段 × 每种样式；每份卷子挑头、中、尾三处 × 每种版式 */
+/** 要排哪些。知识点每种样式排两遍：整份资料从头连着排到完（看要几张、丢不丢字、拆不拆题），再把每一段单独排一张（平常抽到的就是这样的）。
+    每份卷子挑头、中、尾三处 × 每种版式 */
 const jobsOf = (stys, paps) => {
   const out = [];
-  for (const row of B.kit().rows) if (!row.past) for (const sty of stys) row.segs.forEach((seg, i) => out.push({ row, sty, i }));
+  for (const row of B.kit().rows) if (!row.past) for (const sty of stys) { out.push({ row, sty, flow: 1 }); row.segs.forEach((seg, i) => out.push({ row, sty, i })); }
   for (const p of B.kit().papers) {
     const n = p.order.length, at = [...new Set([0, Math.floor(n / 2), Math.max(0, n - 12)])].filter((i) => p.order[i]);
     for (const pap of paps) for (const i of at) out.push({ p, pap, src: p.order[i].src });
@@ -43,23 +44,42 @@ const jobsOf = (stys, paps) => {
 const keyOf = (row, seg) => `${row.mode}~${row.src}~${seg.a}`;
 const lookOf = (j) => {
   if (j.p) { const k = `Y~${j.p.id}~${j.src}`; return [k, [k], { sty: "", top: "", pap: j.pap }, examOf(j.p.exam_id)]; }
-  const seg = j.row.segs[j.i], next = j.row.segs[j.i + 1], k = keyOf(j.row, seg);
-  return [k, next ? [k, keyOf(j.row, next)] : [k], { sty: j.sty, top: "", pap: "" }, examOf(j.row.exam_id)];
+  const k = keyOf(j.row, j.row.segs[j.i]);
+  return [k, [k], { sty: j.sty, top: "", pap: "" }, examOf(j.row.exam_id)];
+};
+const NIL = { n: 0, pile: 0, over: 0, drift: 0, miss: [], all: 0, gone: 0, gap: 0 };
+const flowAt = (i) => `连着排第 ${i} 张`;
+/** 整份资料从头连着排到完。每一张从上一张停的地方接 */
+const runFlow = async (j, upto = 99) => {
+  const out = [], x = examOf(j.row.exam_id), base = { id: j.row.mode + j.row.src, name: j.row.name, kind: j.row.label, sty: j.sty, flow: 1 };
+  let pos = { a: 0 }, s = null;
+  for (let i = 1; pos && i <= upto; i++) {
+    try {
+      s = await Dt.flow(j.row, i > 1 ? { ...pos, cont: true } : pos, j.sty, x);
+      out.push({ ...base, at: flowAt(i), ...(await Ck.scene(s, true)), ...s.chk, hash: Ck.hash(same(s)) });
+      if (s.next && s.next.a === s.from.a && (s.next.ch || 0) === (s.from.ch || 0)) throw Error("排到这里接不下去了");
+      pos = s.next;
+    } catch (e) { out.push({ ...base, at: flowAt(out.length + 1), ...NIL, fail: e.message || "没有排出来" }); break; }
+  }
+  if (pos && out.length >= 99) out.push({ ...base, at: flowAt(100), ...NIL, fail: "排了 99 张还没排完" });
+  return upto < 99 ? s : out;
 };
 const runOne = async (j) => {
+  if (j.flow) return runFlow(j);
   const base = j.p ? { id: "Y" + j.p.id, name: j.p.title, kind: "卷子", sty: j.pap, at: `第 ${j.src} 题起` } : { id: j.row.mode + j.row.src, name: j.row.name, kind: j.row.label, sty: j.sty, at: `第 ${j.i + 1} 张` };
   try {
     const s = await sceneOf(...lookOf(j)), r = await Ck.scene(s, true);
     const c = s.chk || { gap: 0, all: 0, gone: 0, first: "" };
     return { ...base, ...r, ...c, hash: Ck.hash(same(s)) };
   } catch (e) {
-    return { ...base, fail: e.message || "没有排出来", n: 0, pile: 0, over: 0, drift: 0, miss: [], all: 0, gone: 0, gap: 0 };
+    return { ...base, ...NIL, fail: e.message || "没有排出来" };
   }
 };
 
 /* ---------- 把数字加起来 ---------- */
-const add = (o, r) => { o.pages++; o.all += r.all; o.gone += r.gone; o.pile += r.pile ? 1 : 0; o.over += r.over ? 1 : 0; o.drift += r.drift ? 1 : 0; o.gap += r.gap > 25 ? 1 : 0; o.fail += r.fail ? 1 : 0; for (const c of r.miss) o.miss.add(c); return o; };
-const zero = () => ({ pages: 0, all: 0, gone: 0, pile: 0, over: 0, drift: 0, gap: 0, fail: 0, miss: new Set() });
+/* 空四分之一以上：一份资料的最后一张本来就可能排不满，不算。没上图的字只看连着排的那一遍 */
+const add = (o, r) => { o.pages++; if (r.flow) { o.flow++; o.all += r.all; o.gone += r.gone; } else if (!r.fail && r.gone) o.gone += r.gone; o.torn += r.torn ? 1 : 0; o.pile += r.pile ? 1 : 0; o.over += r.over ? 1 : 0; o.drift += r.drift ? 1 : 0; o.gap += r.gap > 25 && !r.end ? 1 : 0; o.fail += r.fail ? 1 : 0; for (const c of r.miss) o.miss.add(c); return o; };
+const zero = () => ({ pages: 0, flow: 0, all: 0, gone: 0, torn: 0, pile: 0, over: 0, drift: 0, gap: 0, fail: 0, miss: new Set() });
 const tally = (pages) => {
   const total = zero(), docs = new Map();
   for (const r of pages) {
@@ -90,9 +110,9 @@ const run = async () => {
   for (const j of jobs) {
     if (S.stop) break;
     S.now = `${j.p ? j.p.title : j.row.name} · ${nameOf[j.p ? j.pap : j.sty]}`;
-    S.pages.push(await runOne(j));
-    S.done++;
-    if (S.done % 5 === 0 || S.done === S.all) tick();
+    const r = await runOne(j);
+    if (j.flow) { S.pages.push(...r); S.all += r.length - 1; S.done += r.length; } else { S.pages.push(r); S.done++; }
+    if (j.flow || S.done % 5 === 0 || S.done === S.all) tick();
   }
   S.on = false; S.ms = Math.round(performance.now() - t0);
   const r = report();
@@ -111,16 +131,16 @@ const speedLine = (e) => e.k === "open"
   : `${when(e.at)} 在“${STEP[e.step]}”待了 ${e.secs >= 90 ? Math.round(e.secs / 60) + " 分钟" : e.secs + " 秒"}，卡住超过 0.1 秒 ${e.stalls} 次，最长 ${(e.worst / 1000).toFixed(1)} 秒`;
 const speedText = () => Sp.read().slice(-12).reverse().map(speedLine);
 const cell = (n, of) => `<td class="n${n ? " bad" : ""}">${n ? `${n} 张` : "没有"}${n && of ? `<br><span class="mut">共 ${of} 张</span>` : ""}</td>`;
-const rowHtml = (name, o) => `<tr><td>${name}</td><td class="n">${o.pages}</td><td class="n${o.gone ? " bad" : ""}">${o.all ? pct(o.gone, o.all) + "%" : "不算"}</td>${cell(o.pile)}${cell(o.over)}${cell(o.drift)}${cell(o.gap)}<td>${o.miss.size ? esc([...o.miss].join(" ")) : "没有"}</td></tr>`;
-const HEAD = `<tr><th>资料</th><th class="n">排了几张</th><th class="n">没上图的字</th><th class="n">字叠在一起</th><th class="n">字跑到图外</th><th class="n">比排版多折行</th><th class="n">空四分之一以上</th><th>字体里没有的字</th></tr>`;
+const rowHtml = (name, o, many) => `<tr><td>${name}</td><td class="n">${o.pages}</td><td class="n">${o.flow ? (many > 1 ? `平均 ${Math.round((o.flow / many) * 10) / 10}` : o.flow) : "不算"}</td><td class="n${o.gone ? " bad" : ""}">${o.all ? pct(o.gone, o.all) + "%" : "不算"}</td>${cell(o.torn)}${cell(o.pile)}${cell(o.over)}${cell(o.drift)}${cell(o.gap)}<td>${o.miss.size ? esc([...o.miss].join(" ")) : "没有"}</td></tr>`;
+const HEAD = `<tr><th>资料</th><th class="n">排了几张</th><th class="n">整份连着排要几张</th><th class="n">没上图的字</th><th class="n">一道题拆成两张</th><th class="n">字叠在一起</th><th class="n">字跑到图外</th><th class="n">比排版多折行</th><th class="n">空四分之一以上</th><th>字体里没有的字</th></tr>`;
 const result = () => {
   if (!S.pages.length) return "";
-  const t = tally(S.pages), o = t.total, bad = S.pages.map((r, i) => [r, i, r.fail ? [r.fail] : Ck.say(r).slice(0, 3)]).filter((x) => x[2].length && (x[0].fail || x[0].pile || x[0].over || x[0].drift || x[0].miss.length));
+  const t = tally(S.pages), o = t.total, bad = S.pages.map((r, i) => [r, i, r.fail ? [r.fail] : Ck.say(r).slice(0, 3)]).filter((x) => x[2].length && (x[0].fail || x[0].pile || x[0].over || x[0].drift || x[0].miss.length || x[0].gone || x[0].torn));
   const was = S.last?.total;
-  return `<p class="sum">一共排了 <b>${o.pages}</b> 张${S.ms ? `，用了 ${Math.round(S.ms / 1000)} 秒（平均每张 ${Math.round(S.ms / o.pages)} 毫秒）` : ""}。字叠在一起 <b class="${o.pile ? "bad" : "fine"}">${o.pile}</b> 张，字跑到图外 <b class="${o.over ? "bad" : "fine"}">${o.over}</b> 张，比排版时多折行 <b class="${o.drift ? "bad" : "fine"}">${o.drift}</b> 张，没排出来 <b class="${o.fail ? "bad" : "fine"}">${o.fail}</b> 张，空四分之一以上 ${o.gap} 张，资料里有 ${pct(o.gone, o.all)}% 的字没上图。</p>
+  return `<p class="sum">一共排了 <b>${o.pages}</b> 张${S.ms ? `，用了 ${Math.round(S.ms / 1000)} 秒（平均每张 ${Math.round(S.ms / o.pages)} 毫秒）` : ""}。字叠在一起 <b class="${o.pile ? "bad" : "fine"}">${o.pile}</b> 张，字跑到图外 <b class="${o.over ? "bad" : "fine"}">${o.over}</b> 张，比排版时多折行 <b class="${o.drift ? "bad" : "fine"}">${o.drift}</b> 张，没排出来 <b class="${o.fail ? "bad" : "fine"}">${o.fail}</b> 张，空四分之一以上 ${o.gap} 张（每份资料的最后一张不算），一道题拆成两张 <b class="${o.torn ? "bad" : "fine"}">${o.torn}</b> 张，整份连着排下来有 <b class="${o.gone ? "bad" : "fine"}">${pct(o.gone, o.all)}%</b> 的字没上图。</p>
   ${was && !S.on ? `<p class="mut">上一次全查（${when(S.last.at)}）：字叠在一起 ${was.pile} 张，字跑到图外 ${was.over} 张，空四分之一以上 ${was.gap} 张，${pct(was.gone, was.all)}% 的字没上图。</p>` : ""}
-  <table>${HEAD}${t.docs.map((d) => rowHtml(`${esc(d.name)}<br><span class="mut">${esc(d.kind)}</span>`, d.sum)).join("")}</table>
-  <details><summary>按样式分开看</summary><table>${HEAD.replace("资料", "样式")}${[...new Set(S.pages.map((r) => r.sty))].map((k) => rowHtml(esc(nameOf[k]), S.pages.filter((r) => r.sty === k).reduce(add, zero()))).join("")}</table></details>
+  <table>${HEAD}${t.docs.map((d) => rowHtml(`${esc(d.name)}<br><span class="mut">${esc(d.kind)}</span>`, d.sum, d.by.size)).join("")}</table>
+  <details><summary>按样式分开看</summary><table>${HEAD.replace("资料", "样式")}${[...new Set(S.pages.map((r) => r.sty))].map((k) => rowHtml(esc(nameOf[k]), S.pages.filter((r) => r.sty === k).reduce(add, zero()), 1)).join("")}</table></details>
   ${bad.length ? `<details open><summary>有毛病的图 ${bad.length} 张</summary><ol>${bad.slice(0, 80).map(([r, i, w]) => `<li>${esc(r.name)} · ${esc(nameOf[r.sty])} · ${esc(r.at)}：${esc(w.join("；"))} <button class="lk" data-a="see" data-v="${i}">看图</button></li>`).join("")}</ol>${bad.length > 80 ? `<p class="mut">只列了前 80 张，全部的在成绩表文件里。</p>` : ""}</details>` : ""}`;
 };
 const draw = () => {
@@ -138,12 +158,12 @@ const draw = () => {
   if (S.on) tick();
 };
 const see = async (i) => {
-  const r = S.pages[i], j = jobsOf([r.sty], [r.sty]).find((q) => (q.p ? "Y" + q.p.id === r.id && q.pap === r.sty && `第 ${q.src} 题起` === r.at : q.row.mode + q.row.src === r.id && q.sty === r.sty && `第 ${q.i + 1} 张` === r.at));
+  const r = S.pages[i], j = jobsOf([r.sty], [r.sty]).find((q) => (q.p ? "Y" + q.p.id === r.id && q.pap === r.sty && `第 ${q.src} 题起` === r.at : q.row.mode + q.row.src === r.id && q.sty === r.sty && (q.flow ? !!r.flow : !r.flow && `第 ${q.i + 1} 张` === r.at)));
   if (!j) return;
   const d = $("#dlg");
   d.innerHTML = `<p>${esc(r.name)} · ${esc(nameOf[r.sty])} · ${esc(r.at)}</p><p class="mut">正在排…</p>`;
   d.showModal();
-  try { const s = await sceneOf(...lookOf(j)); d.lastElementChild.outerHTML = Sc.page(s, { px: 480 }); } catch (e) { d.lastElementChild.textContent = e.message; }
+  try { const s = j.flow ? await runFlow(j, +/\d+/.exec(r.at)[0]) : await sceneOf(...lookOf(j)); d.lastElementChild.outerHTML = Sc.page(s, { px: 480 }); } catch (e) { d.lastElementChild.textContent = e.message; }
 };
 document.addEventListener("click", (e) => {
   if (e.target === $("#dlg")) return $("#dlg").close();

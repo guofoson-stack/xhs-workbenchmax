@@ -78,7 +78,7 @@ const setCat = (l, t, v, n) => {
   }
   const out = l.filter((k) => typeOf(k) !== t || to.includes(k)), add = to.filter((k) => !out.includes(k)); if (!add.length) return out;
   const ord = typesOf(x), first = out.findIndex((k) => typeOf(k) === t && Dt.parts(k)[2][0] === "A"); let at = out.findLastIndex((k) => typeOf(k) === t); if (at < 0) { const b = ord.slice(0, ord.indexOf(t)); at = out.findLastIndex((k) => b.includes(typeOf(k))); }
-  const q = add.filter((k) => Dt.parts(k)[2][0] !== "A"), a = add.filter((k) => Dt.parts(k)[2][0] === "A"); out.splice(at + 1, 0, ...a); out.splice(first >= 0 ? first : at + 1, 0, ...q); return out;
+  const q = add.filter((k) => Dt.parts(k)[2][0] !== "A"), a = add.filter((k) => Dt.parts(k)[2][0] === "A"); out.splice(at + 1, 0, ...a); out.splice(first >= 0 ? first : at + 1, 0, ...q); /* 同一份资料的几张按原文先后放，接着排的那张才不会跑到前面 */ return isP(t) ? out : Dt.inOrder(out);
 };
 const fit = () => {
   const n = N(), x = X(); if (!can()) return;
@@ -125,10 +125,11 @@ const merge = (st, f) => {
 };
 const holders = (s) => s.els.flatMap((e) => (e.t === "text" ? [e] : e.t === "table" ? e.cells.flat().filter(Boolean) : []));
 /** 换了版式，改过的字要找回位置：同一段直接换，断句不同就只换改动的那几个字 */
-const applyEd = (s, L) => {
+/* away：这段字现在排在同一份资料的别的图上了（换版式以后一张放的多了或少了），到那张图上去改，这里不算丢 */
+const applyEd = (s, L, away) => {
   const H1 = holders(s); let lost = 0;
   for (const { o, t, c, b } of L || []) {
-    const q = H1.find((x) => x.tx === o); if (q) { if (t !== o) Sc.setText(q, t); if (c) q.c = c; if (b != null) q.b = b > 1 ? b : b ? 900 : 400; continue; } if (o === t) continue;
+    const q = H1.find((x) => x.tx === o); if (q) { if (t !== o) Sc.setText(q, t); if (c) q.c = c; if (b != null) q.b = b > 1 ? b : b ? 900 : 400; continue; } if (o === t || away?.(o)) continue;
     let a = 0, z = 0, ok = 0; while (a < o.length && a < t.length && o[a] === t[a]) a++; while (z < o.length - a && z < t.length - a && o[o.length - 1 - z] === t[t.length - 1 - z]) z++;
     for (const w of [12, 8, 5, 3, 2]) { const l = Math.max(0, a - w), r = Math.min(z, w), nd = o.slice(l, o.length - z + r); if (nd.trim().length < 2) continue; const x = H1.find((y) => y.tx.includes(nd)); if (!x) continue; Sc.setText(x, x.tx.replace(nd, () => o.slice(l, a) + t.slice(a, t.length - z) + o.slice(o.length - z, o.length - z + r))); ok = 1; break; }
     if (!ok) lost++;
@@ -157,8 +158,11 @@ const pgScene = (k, n = N(), l = lst(n), need = 1) => {
     if (!isY(k) || !raw) return st; if (Dt.parts(k)[2][0] !== "A") { renum(st, raw.off || 0); return st; }
     if (!st.u || st.u === raw.used.join()) return st; delete n.sc[pkey(k, n)]; toast("前面的题变了，答案页重新排过了");
   }
-  if (!raw) return null; const s = Sc.clone(raw); if (isY(k)) { s.cn = raw.used.length; s.u = raw.used.join(); } delete s.used; delete s.chk;
-  if (n.ed[k]?.length) applyEd(s, n.ed[k]); if (n.pgx) s.bg.x = Sc.clone(n.pgx); const p = !isY(k) && n.phx?.[n.sty], b = p && bannerOf(s, n); if (b) Object.assign(b, p); return s;
+  if (!raw) return null; const s = Sc.clone(raw); if (isY(k)) { s.cn = raw.used.length; s.u = raw.used.join(); } delete s.used; delete s.chk; delete s.next; delete s.from;
+  /* 改过的字跟着内容走：同一份资料别的图上改的那一段，现在排到这张上了，照样改好 */
+  const sib = isY(k) ? [] : l.filter((q) => q !== k && q[0] === "F" && Dt.parts(q)[1] === Dt.parts(k)[1]);
+  for (const q of sib) if (n.ed[q]?.length) applyEd(s, n.ed[q], () => 1);
+  if (n.ed[k]?.length) { const far = sib.map((q) => Dt.pic(q, l, n, X(), 0)).filter(Boolean).flatMap(holders).map((h) => h.tx); applyEd(s, n.ed[k], (o) => far.includes(o)); } else delete s.lost; if (n.pgx) s.bg.x = Sc.clone(n.pgx); const p = !isY(k) && n.phx?.[n.sty], b = p && bannerOf(s, n); if (b) Object.assign(b, p); return s;
 };
 /* 还没排好的先占个位置，排好一张补一张，不整页重画 */
 const PEND = new Map(); let pn = 0;
@@ -333,6 +337,7 @@ const wnShow = () => {
 };
 /** 每张次图量一遍。量过又没改的不重量。all 是连还没排出来的也等它排好 */
 const wnRun = (all) => (wnJob ||= (async () => {
+  let again = 0;
   try {
     const n = N(), l = lst();
     for (const k of l) {
@@ -341,10 +346,11 @@ const wnRun = (all) => (wnJob ||= (async () => {
       const key = pkey(k, n), h = Ck.hash(JSON.stringify(s));
       if (WN.get(key)?.h === h) continue;
       const r = await Ck.scene(s), raw = isY(k) ? null : Dt.pic(k, l, n, X(), 0);
-      WN.set(key, { h, say: Ck.say({ ...r, gone: raw?.chk?.gone || 0 }) });
+      if (r.cold) { again = 1; continue; }
+      WN.set(key, { h, say: Ck.say({ ...r, gone: raw?.chk?.gone || 0, torn: raw?.chk?.torn || 0 }) });
     }
   } finally { wnJob = null; }
-  wnShow();
+  wnShow(); if (again) wnLater();
 })());
 /** 等手停下来再查：正在拖、正在打字的时候不查 */
 const wnLater = () => { clearTimeout(wnT); wnT = setTimeout(() => (window.requestIdleCallback || setTimeout)(() => S.step === 7 && wnRun()), 1200); };

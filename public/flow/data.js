@@ -33,26 +33,41 @@ const Dt = (() => {
   const ready = async (b) => { await sleep(0); await nap(document.fonts.ready, 6000); await nap(Promise.all([...b.querySelectorAll("img")].map((m) => m.decode().catch(() => {}))), 6000); };
 
   /* ---------- 知识点 ---------- */
-  /** 同一份资料后面那张从哪里开始，这张排到那里就停，两张图的内容不重 */
-  const stopOf = (k, l) => { const [m, s, a] = parts(k); return Math.min(Infinity, ...l.filter((o) => !isY(o) && o !== k).map(parts).filter((o) => o[1] === s && (o[0] === m || (o[0] !== "F" && m !== "F")) && +o[2] > +a).map((o) => +o[2])); };
+  /** 这一篇里同一份资料、同一种图，排在它前面的那几张（按原文顺序）。它从哪起，要看前面的排到了哪 */
+  const before = (k, l) => { const [m, s, a] = parts(k); return [...new Set(l.filter((o) => o[0] === m && parts(o)[1] === s && +parts(o)[2] < +a))].sort((p, q) => +parts(p)[2] - +parts(q)[2]); };
+  /** 时政的速记和题目是同一批内容：这一篇里同一份资料另一种图的起点。排到那里要停，也不接着它排 */
+  const others = (k, l) => { const [m, s] = parts(k); return m === "F" ? [] : l.filter((o) => !isY(o) && o[0] !== "F" && o[0] !== m && parts(o)[1] === s).map((o) => +parts(o)[2]); };
   /* 顶上的图：先用这个考试自己的（标志、实景照片），没有就用它那个城市的地标照片 */ const photoOf = (x, i) => { const all = B.kit().photos, mine = all.filter((p) => p.exam_id === x.id), l = mine.length ? mine : all.filter((p) => !p.exam_id && p.city && p.city === x.a); return l.length ? l[Math.max(0, i) % l.length] : null; };
   /* 平板样式的顶部：只有平1、平2、平5、平6 能换 */ const topOf = (n) => (/^H[1256]$/.test(n.sty) ? n.top || "" : "");
-  const kKey = (k, l, sty, x, top = "") => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, stopOf(k, l), sty, x.ex, x.a, p && [p.path, p.y, p.kind], ...(top ? [top] : [])]); };
-  const makeK = async (k, l, sty, x, top = "") => {
-    const row = rowOf(k); if (!row) throw Error("这份资料被删掉了，换一段内容");
-    const [mode, , a] = parts(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null, [tabs, at] = tabsOf(row.label), stop = stopOf(k, l);
+  const kKey = (k, l, sty, x, top = "") => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, before(k, l).map((o) => parts(o)[2]), others(k, l).sort(), sty, x.ex, x.a, p && [p.path, p.y, p.kind], ...(top ? [top] : [])]); };
+  /** 排一张：从 pos 起排满为止。i 是这一篇里的第几张，考试特色的照片轮着用 */
+  const layK = async (row, pos, i, sty, x, top = "", stop) => {
+    const p = sty[0] === "T" ? photoOf(x, i) : null, [tabs, at] = tabsOf(row.label);
     const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
     /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const title = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
-    const end = row.segs.find((g) => g.a > +a)?.a;
-    const d = await B.draw(row, { a: +a, stop, end, sty, top, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
+    const d = await B.draw(row, { ...pos, stop, sty, top, mode: row.mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);
     for (const [q, w, c] of d.ink) e.querySelectorAll(q.split(",").map((s) => ".bd " + s).join(",")).forEach((n) => { if ([...n.getClientRects()].some((r) => r.width > 8 && r.bottom < lim() + 4)) n.dataset.ink = JSON.stringify({ k: w, c }); });
-    /* 体检要看的：底下空了百分之几，这一段有多少字没放上图 */
-    const bdh = e.querySelector(".bd").getBoundingClientRect().height, chk = { gap: bdh ? Math.round((d.left / bdh) * 100) : 0, ...d.lost };
+    /* 体检要看的：底下空了百分之几，这张管的那一截有多少字没放上图，有没有拆开一道题，是不是这份资料的最后一张 */
+    const bdh = e.querySelector(".bd").getBoundingClientRect().height, chk = { gap: bdh ? Math.round((d.left / bdh) * 100) : 0, ...d.lost, ...(d.torn ? { torn: 1 } : {}), ...(d.half ? { half: 1 } : {}), ...(d.next ? {} : { end: 1 }) };
     const s = absorb(Sc.flat(e, { group: ".top,.tool,.gn,.pill,.nb", gn: () => "b", src: (v) => v })); b.innerHTML = "";
-    s.used = d.used; s.chk = chk; return s;
+    s.used = d.used; s.chk = chk; s.next = d.next; s.from = d.from; return s;
   };
+  const DONE = "这份资料前面几张已经把内容排完了，这张可以删掉，或者换一段内容";
+  /** 一张知识点或时政。同一份资料前面还有图的，接着它停的地方排：中间不丢字，也不重 */
+  const makeK = async (k, l, sty, x, top = "") => {
+    const row = rowOf(k); if (!row) throw Error("这份资料被删掉了，换一段内容");
+    const a = +parts(k)[2], i = l.indexOf(k), oth = others(k, l), lay = (pos) => layK(row, pos, i, sty, x, top, Math.min(Infinity, ...oth.filter((o) => o > pos.a)));
+    const pre = before(k, l).pop(); if (!pre) return lay({ a });
+    const id = "k" + kKey(pre, l, sty, x, top); let s = BASE.get(id); if (!s) { if (ERR.has(id)) throw Error(ERR.get(id)); s = await makeK(pre, l, sty, x, top); BASE.set(id, s); }
+    const e = s.next; if (!e) throw Error(DONE);
+    /* 前面那张停的地方，到这张原定的起点之间没有别的段了，就接着排；隔着没选的段，就从自己的起点排 */
+    const gap = row.segs.some((g) => (e.ch ? g.a > e.a : g.a >= e.a) && g.a < a) || oth.some((o) => o >= e.a && o < a);
+    return lay(gap ? { a } : { ...e, cont: true });
+  };
+  /** 体检用：从任意位置起排一张，不管这一篇里有什么 */
+  const flow = (row, pos, sty, x, top = "") => { const p = line.then(() => layK(row, pos, 0, sty, x, top)); line = p.catch(() => {}); return p; };
 
   /* ---------- 卷子 ---------- */
   const PAP = new Map(); let mods = null;
@@ -108,8 +123,10 @@ const Dt = (() => {
   /** 抽 c 段。have 这一版已经有的，out 别的版用了的 */
   const take = (t, x, c, seed, have, out, off) => {
     const P = pool(t, x, seed, off), got = []; const rules = [(k) => !usedBy(k) && !out.has(k) && ![...have, ...got].some((q) => clash(k, q) || near(k, q)), (k) => !usedBy(k) && !out.has(k) && ![...have, ...got].some((q) => clash(k, q)), (k) => !out.has(k) && ![...have, ...got].some((q) => clash(k, q)), (k) => ![...have, ...got].some((q) => clash(k, q)), (k) => ![...have, ...got].includes(k)];
-    for (const ok of rules) for (const k of P) { if (got.length >= c) return got; if (!got.includes(k) && ok(k)) got.push(k); } return got;
+    for (const ok of rules) for (const k of P) { if (got.length >= c) return inOrder(got); if (!got.includes(k) && ok(k)) got.push(k); } return inOrder(got);
   };
+  /** 同一份资料抽到的几段，按原文的先后放：挨着的两段会接着排，后一段不能跑到前面去 */
+  const inOrder = (l) => { const by = {}, id = (k) => parts(k).slice(0, 2).join(); for (const k of l) if (!isY(k)) (by[id(k)] ||= []).push(k); for (const g of Object.values(by)) g.sort((p, q) => +parts(p)[2] - +parts(q)[2]); return l.map((k) => (isY(k) ? k : by[id(k)].shift())); };
   const RUN = 9;
   /** 卷子抽起点：每张从不同的模块开始，尽量是没人用过的一段 */
   const takeY = (p, c, seed, have, out) => {
@@ -130,5 +147,5 @@ const Dt = (() => {
   const noNotes = async (k, l, n, x) => { const s = pic(k, l, n, x, 0); if (!s) return []; const P = await load(parts(k)[1]); return s.used.filter((q) => !P.notes[q] && P.qs[q - 1]?.e); };
   const write = async (id, srcs, again) => { const { notes } = await B.api(`/api/wb/papers/${id}/notes`, { json: { srcs, again } }), P = await load(id); Object.assign(P.notes, notes); NREV[id] = (NREV[id] || 0) + 1; return Object.keys(notes).length; };
 
-  return { topOf, pic, id: idOf, err, retry, name, isY, parts, catOf, srcType, mineP, lent, rowOf, paperOf, rows, papers, pool, take, takeY, room, usedBy, ansN, starts, group, absorb, load, forget, noNotes, write, stopOf, hash, on: (f) => { done = f; }, busy: () => busy.size };
+  return { topOf, pic, id: idOf, err, retry, name, isY, parts, catOf, srcType, mineP, lent, rowOf, paperOf, rows, papers, pool, take, takeY, room, usedBy, ansN, starts, group, absorb, load, forget, noNotes, write, flow, inOrder, hash, on: (f) => { done = f; }, busy: () => busy.size };
 })();

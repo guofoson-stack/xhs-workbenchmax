@@ -1,7 +1,7 @@
 "use client";
 import { bare, isShortFact, isShortQuiz, type Block, type Fact } from "./blocks";
 import { B, R, Y, banner, esc, memoFoot, memoHead, topOf, type Ctx } from "./chrome";
-import { FORM, isAnswer, margin, news, type News } from "./forms";
+import { FORM, margin, news, type News } from "./forms";
 import type { Lay, Mode, Sty, Top } from "./meta";
 import { FAMS, loadFonts, stage } from "./stage";
 
@@ -13,6 +13,8 @@ export interface Drawn {
   used: number[];
   /** 底下还空多少 */
   left: number;
+  /** 知识点排到哪为止 */
+  laid?: Laid;
   /** 哪些字用荧光笔、画线、画圈，拆成能改的元素时要用 */
   ink: Mark[];
 }
@@ -80,8 +82,22 @@ function blank(a: Ask) {
 }
 
 /* ---------- 知识点 ---------- */
-function layBlocks(a: Ask, bd: HTMLElement) {
-  const l = a.blocks!;
+/** 排到哪为止。part 是最后一块只放了前一截：表格放了几行（连表头），一段字放了几个字 */
+export interface Laid {
+  used: number[];
+  /** 真放上去的有几块（不算最后那半块） */
+  n: number;
+  part?: { rows?: number; chars?: number };
+  /** 这张图停在一道题的中间。1 是题和解析之间、解析的两段之间；2 是题干、选项被拆开了（整道题比一张图还长才会） */
+  torn?: 1 | 2;
+}
+const head = (b?: Block) => !!b && /^h|ex/.test(b.t);
+/** 两块是不是同一道题的 */
+const same = (a: Block, b: Block) => a.grp != null && b.grp != null && Math.floor(a.grp) === Math.floor(b.grp);
+/** 底下空出这么多（占正文的几成）就算一大片 */
+const BLANK = 0.25;
+function layBlocks(a: Ask, bd: HTMLElement): Laid {
+  const l = a.blocks!.slice(0, 110);
   const line = LINE[a.sty];
   const put = (u: Block[]) => {
     bd.innerHTML = a.sty === "H2" && (a.lay === "A" || a.lay === "B") ? margin(u, a.lay) : FORM[a.lay](u);
@@ -91,57 +107,97 @@ function layBlocks(a: Ask, bd: HTMLElement) {
       });
     return !over(bd);
   };
-  let [lo, hi] = [0, Math.min(l.length, 110)];
+  let [lo, hi] = [0, l.length];
   while (lo < hi) {
     const m = (lo + hi + 1) >> 1;
     if (put(l.slice(0, m))) lo = m;
     else hi = m - 1;
   }
-  let u = l.slice(0, lo);
-  put(u);
-  // 下一块是表格，剩的地方又大，就先放前几行
-  const b = l[lo];
-  if (b?.t === "tb" && (!u.length || free(bd) > 260))
-    for (let n = b.g!.length - 1; n > 3; n--)
-      if (put([...u, { ...b, g: b.g!.slice(0, n) }])) {
-        u = [...u, { ...b, g: b.g!.slice(0, n) }];
-        break;
-      }
-  // 下一块是图，原样大小放不下、剩的地方还不小：缩一点放进去，最多缩到一半，再小就看不清了
-  if (b?.t === "img" && b.im?.[0] && u.length && free(bd) > 300) {
-    const room = Math.floor(free(bd)) - 24;
+  /** 开头接着上一张的章节名不算内容 */
+  const c0 = l[0]?.cr ? 1 : 0;
+  /** 标题不留在最底下 */
+  const up = (n: number) => {
+    while (n > c0 && n < l.length && head(l[n - 1])) n--;
+    return n;
+  };
+  /** 下一块是图，原样大小放不下、剩的地方还不小：缩一点放进去，最多缩到一半，再小就看不清了 */
+  const squeeze = (u: Block[], b: Block) => {
+    if (b.t !== "img" || !b.im?.[0] || u.length <= c0 || (put(u), free(bd)) <= 300) return null;
+    const space = Math.floor(free(bd)) - 24;
     put([...u, b]);
     const full = [...bd.querySelectorAll<HTMLElement>(".im img")].pop()?.offsetHeight ?? 0;
-    for (let h = Math.min(room, full); full && h >= full * 0.5; h -= 30)
-      if (put([...u, { ...b, mh: h }])) {
-        u = [...u, { ...b, mh: h }];
-        break;
+    for (let h = Math.min(space, full); full && h >= full * 0.5; h -= 30) if (put([...u, { ...b, mh: h }])) return { ...b, mh: h };
+    return null;
+  };
+  let n = lo;
+  let part: Laid["part"];
+  let tail: Block | null = null;
+  const b = l[lo];
+  if (b) {
+    // 下一块是一道题里的：整道题留给下一张，不拆开。除非这道题自己就比一张图长
+    const [g0, g1] = b.grp == null ? [lo, lo] : [l.findIndex((x) => same(x, b)), l.findLastIndex((x) => same(x, b)) + 1];
+    if (g1 > g0 && up(g0) > c0 && put([...l.slice(0, c0), ...l.slice(g0, g1)])) {
+      n = up(g0);
+      // 这样会空出四分之一以上的：题干和选项留在这张，解析接到下一张；解析有几段的，放得下几段放几段
+      put(l.slice(0, n));
+      if (free(bd) > bd.clientHeight * BLANK)
+        for (let m = lo; m > g0; m--)
+          if (l[m].grp! % 1 && !head(l[m - 1])) {
+            n = m;
+            break;
+          }
+      // 解析里的图放不下：缩一点能放就放
+      const small = n === lo ? squeeze(l.slice(0, lo), b) : null;
+      if (small) {
+        l[lo] = small;
+        n = lo + 1;
       }
-    put(u);
-  }
-  // 下一块是一大段字，放不下、剩的地方又大（或者这一页就它一段）：先放前几句，停在句号上，不留大片空白，也不让字从纸底下露出半行
-  if (b?.t === "p" && !b.q && u.length === lo && (!u.length || free(bd) > 300)) {
-    const parts = b.s.split(/(?<=[。！？；])/);
-    let [m0, m1] = [0, parts.length - 1];
-    while (m0 < m1) {
-      const m = (m0 + m1 + 1) >> 1;
-      if (put([...u, { ...b, s: parts.slice(0, m).join("") }])) m0 = m;
-      else m1 = m - 1;
+    } else {
+      const u = l.slice(0, lo);
+      const bare0 = lo <= c0;
+      const room = () => (put(u), free(bd));
+      // 下一块是表格，剩的地方又大，就先放前几行。表头和第一行不分开
+      if (b.t === "tb" && (bare0 || room() > 260))
+        for (let r = b.g!.length - 1; r > (bare0 ? 1 : 3); r--)
+          if (put([...u, { ...b, g: b.g!.slice(0, r) }])) {
+            tail = { ...b, g: b.g!.slice(0, r) };
+            part = { rows: r };
+            break;
+          }
+      const small = squeeze(u, b);
+      if (small) {
+        l[lo] = small;
+        n = lo + 1;
+      }
+      // 下一块是一大段字，放不下、剩的地方又大（或者这一页就它一段）：先放前几句，停在句号上，剩下的下一张接着排
+      if (b.t === "p" && (bare0 || room() > 300)) {
+        const parts = b.s.split(/(?<=[。！？；])/);
+        let [m0, m1] = [0, parts.length - 1];
+        while (m0 < m1) {
+          const m = (m0 + m1 + 1) >> 1;
+          if (put([...u, { ...b, s: parts.slice(0, m).join("") }])) m0 = m;
+          else m1 = m - 1;
+        }
+        if (m0 >= (bare0 ? 1 : 2)) {
+          const s = parts.slice(0, m0).join("");
+          tail = { ...b, s };
+          part = { chars: s.length };
+        }
+      }
+      if (!tail) {
+        n = up(n);
+        // 一块也放不下（一段没有句号的长字、一张很宽的表）：硬放一块，不然这张图是空的，后面也接不下去
+        if (n <= c0) n = Math.max(lo, c0 + 1);
+      }
     }
-    if (m0 >= (u.length ? 2 : 1)) u = [...u, { ...b, s: parts.slice(0, m0).join("") }];
-    put(u);
   }
-  // 标题不留在最底下；练习的题干和解析不拆开
-  const cut = [...u];
-  const last = () => cut[cut.length - 1];
-  while (cut.length && (/^h|ex/.test(last().t) || (last().q && lo < l.length && !isAnswer(last()) && !cut.slice(-1).some((x) => /解析|答案/.test(x.s))))) cut.pop();
-  if (cut.length && cut.length > u.length * 0.6) u = cut;
-  else while (u.length > 1 && /^h|ex/.test(u[u.length - 1].t)) u = u.slice(0, -1);
-  if (!u.length && l.length) u = [l[0]];
+  const u = [...l.slice(0, n), ...(tail ? [tail] : [])];
   put(u);
   // 后面那块放不下、空得多的，拉开得多一点
   if (!line) spread(bd, free(bd) > 150 ? 34 : 18);
-  return u.flatMap((x) => (x.o ? x.o.map((o) => o.n) : [x.n]));
+  const z = tail ?? (n > 0 && l[n] && same(l[n - 1], l[n]) ? l[n] : null);
+  const torn = z?.grp == null ? 0 : z.grp % 1 ? 1 : 2;
+  return { used: u.filter((x) => !x.cr).flatMap((x) => (x.o ? x.o.map((o) => o.n) : [x.n])), n, ...(part && { part }), ...(torn && { torn }) };
 }
 /** 底下还有空，就把段距拉开一点 */
 function spread(bd: HTMLElement, max: number) {
@@ -269,12 +325,13 @@ const textOf = (a: Ask) => {
 export async function draw(a: Ask): Promise<Drawn> {
   await loadFonts(FAMS[a.sty], textOf(a));
   const [e, bd] = blank(a);
-  const used = a.mode === "F" ? layBlocks(a, bd) : layNews(a, bd);
+  const laid = a.mode === "F" ? layBlocks(a, bd) : undefined;
+  const used = laid ? laid.used : layNews(a, bd);
   const marks = a.mode === "F" ? (INK[a.sty] ?? []) : inkNews(a.sty);
   ink(e, marks);
   const left = free(bd);
   const html = e.outerHTML;
   e.remove();
-  return { html, used, left, ink: marks };
+  return { html, used, left, ink: marks, ...(laid && { laid }) };
 }
 
