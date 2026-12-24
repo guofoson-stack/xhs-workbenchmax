@@ -490,6 +490,10 @@ function readPage(whole: Scan, n: number, off: Box[], S: number, logos: (b: Box)
   const imgs = clusters(p.imgs.filter((b) => b.x1 - b.x0 > 6 && b.y1 - b.y0 > 6 && !logos(b)).map((b) => ({ x0: Math.max(0, b.x0), y0: Math.max(0, b.y0), x1: Math.min(p.w, b.x1), y1: Math.min(p.h, b.y1) })), (a, b) => near(a, b, 14, 0) && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.6 * Math.min(a.y1 - a.y0, b.y1 - b.y0)).map((g) => g.reduce(join));
   const blocks: Box[] = [...figs];
   for (const b of imgs) {
+    // 垫在正文后面的水印图：上面盖着好几行字。不截，不然会多出一张和文字重复的图。整页都是图的（扫描件）不算
+    const over = chars.filter((c) => c.c.trim() && inside((c.x + c.x1) / 2, c.y - c.size * 0.35, b, 0));
+    const area = (b.x1 - b.x0) * (b.y1 - b.y0);
+    if (area < p.w * p.h * 0.6 && over.length >= 20 && levels(over.map((c) => c.y)).length >= 2 && over.reduce((n, c) => n + (c.x1 - c.x) * c.size, 0) / area > 0.12) continue;
     const text = chars.some((c) => c.c.trim() && c.y - c.size * 0.35 > b.y0 && c.y - c.size * 0.35 < b.y1 && (Math.abs(c.x - b.x1) < S * 2 || Math.abs(b.x0 - c.x1) < S * 2));
     if (b.y1 - b.y0 < S * 3.5 && text) {
       const mate = chars.filter((c) => c.c.trim() && c.y > b.y0 && c.y - c.size * 0.4 < b.y1 && (Math.abs(c.x - b.x1) < S * 2 || Math.abs(b.x0 - c.x1) < S * 2))[0];
@@ -599,6 +603,8 @@ export function read(pages: Scan[]): Read {
   const total = [...have.values()].reduce((a, b) => a + b, 0);
   pieces.forEach((p) => put(textOf(p), -1));
   put(note?.again ?? "", -1); // 跨页的表，表头印了两遍只留一遍
+  // 题目的答案统一记成“【答案】”，原文写的“参考答案：”多出来的那几个字不算漏
+  if (quiz) for (const m of kept.map((cs) => cs.map((c) => c.c).join("")).join("").match(/(?:参考|正确)?答案\s*[:：]/g) ?? []) put(m.replace("答案", ""), -1);
   const shot = pieces.flatMap((p) => p.im ?? []);
   // 截成图的字也算在内
   kept.forEach((cs, n) => put(cs.filter((c) => shot.some((b) => b.page === n + 1 && inside((c.x + c.x1) / 2, c.y - c.size * 0.35, b, 0))).map((c) => c.c).join(""), -1));
