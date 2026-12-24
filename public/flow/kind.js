@@ -22,7 +22,7 @@ const Reader = (() => {
     const opt = n(s, /(^|\s)A\s*[.．、]/gm), ans = n(s, /【(参考|正确)?答案】|答案\s*[:：]/g) || n(s, /^\s*\d{1,3}\s*[.．、]\s*[A-D](?![\w.．、])/gm);
     const mods = MOD.filter((m) => lines.some((l) => l.length < 40 && l.replace(/\s/g, "").includes(m)));
     const score = Object.fromEntries(Object.entries(WORDS).map(([k, w]) => [k, w.reduce((t, [re, p]) => t + Math.min(n(s, re), 60) * p, 0) * (1000 / Math.max(1000, len))]));
-    const days = n(s, /20\d\d年\d{1,2}月\d{1,2}日/g);
+    /* 题干一开头就是日期的也算，不写年份的也算 */ const days = Math.max(n(s, /20\d\d年\d{1,2}月\d{1,2}日/g), n(s, /^\s*\d{1,3}\s*[.．、]\s*(?:[（(][^）)]{1,6}[）)])?\s*(?:20\d\d\s*年)?\s*\d{1,2}\s*月\s*\d{1,2}\s*日/gm));
     // 大半是题：题干开头就是日期的是时政；几个模块都有的是整套卷子
     if (q >= 15 && opt >= q * 0.6) {
       if (days > q * 0.5) return { k: "时政", why: `${q} 道题，题干大多带日期`, q, sure: true };

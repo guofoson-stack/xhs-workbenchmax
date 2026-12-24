@@ -232,7 +232,7 @@ export const news = (l: News[]) => {
       if (b.t === "S") return `<div class="e"><i>${n}</i><span>${day}<span${at(b.n + ".f")}>${red(b.f)}</span>${b.x ? `<em${at(b.n + ".x")}>${plainText(b.x)}</em>` : ""}</span></div>`;
       const stem = plainText(b.s).replace("（　）", `（<b class="an">${b.a}</b>）`);
       const opts = b.o.map((o, j) => `<span class="${b.a.includes("ABCDE"[j]) ? "ok" : ""}"><i>${"ABCDE"[j]}</i><span${at(`${b.n}.o${j}`)}>${plainText(o)}</span></span>`).join("");
-      return `<div class="q${b.x ? "" : " no"}"><div class="ql"><div class="st"><i>${n}</i><span>${day}<span${at(b.n + ".s")}>${stem}</span></span></div><div class="op ${cols(b.o)}">${opts}</div></div><div class="ans"><span${at(b.n + ".x")}>${plainText(b.x)}</span></div></div>`;
+      return `<div class="q${b.x ? "" : " no"}"><div class="ql"><div class="st"><i>${n}</i><span>${day}<span${at(b.n + ".s")}>${stem}</span></span></div><div class="op ${cols(b.o)}${b.o.join("").length <= 30 ? " r4" : ""}">${opts}</div></div><div class="ans"><span${at(b.n + ".x")}>${plainText(b.x)}</span></div></div>`;
     })
     .join("");
 };

@@ -41,10 +41,19 @@ export function labelOf(s: { label: string | null; subject: string | null; area:
   return sub === "省情" || sub === "市情" ? (s.area ?? "") + sub : sub;
 }
 
-/** 印在图上的标题：资料名去掉页数和版本这类字 */
-const shortOf = (name: string) => {
-  const s = name.replace(/[（(【[].*?[)）\]】]/g, "").replace(/[《》“”"_-]/g, "").replace(/\d+\s*(页|题|道)|三色笔记|三色|新版|完整版|电子版|背诵版|高频常识|高频考点|讲义|笔记|重点|20\d\d版?|\.pdf$/gi, "").replace(/非法$/, "常识").replace(/\s+/g, "").trim();
-  return (s || name).slice(0, 10) + "重点";
+/** 印在图上的标题：文件名去掉页数、年月、版本这类字。剩下的太长或者不成话，就用这份资料叫什么 */
+export const shortOf = (name: string, label = "") => {
+  const s = name
+    .replace(/\.(pdf|docx?)$/i, "")
+    .replace(/[（(【[].*?[)）\]】]/g, "")
+    .replace(/[《》“”"_-]/g, "")
+    .replace(/\d+\s*(页|题|道)|三色笔记|三色|新版|完整版|电子版|背诵版|高频常识|高频考点|讲义|笔记|重点/g, "")
+    .replace(/(?:20)?\d\d\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?|20\d\d版?/g, "")
+    .replace(/\s+/g, "")
+    .replace(/^[—–~至到和与及、，,.·]+|[—–~至到和与及、，,.·]+$/g, "")
+    .replace(/非法$/, "常识");
+  const t = s.length >= 2 && s.length <= 12 && !/[—–~]/.test(s) ? s : label || s.slice(0, 10) || name.slice(0, 10);
+  return /(题|卷|汇总|速记|清单|手册|大全|合集)$/.test(t) ? t : t + "重点";
 };
 
 const FULL = 1000; // 一张图大约放得下多少字
@@ -162,7 +171,7 @@ export function rowsOf(extra: string[] = []): Row[] {
     const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs }] : []);
     const isNews = label.includes("时政");
     const news = isNews ? label : s.name.slice(0, 10);
-    return [...mk("F", shortOf(s.name).replace(/重点$/, ""), shortOf(s.name), c.F), ...mk("S", news + "速记", isNews ? news + "速记" : news, c.S), ...mk("Q", news + "题", isNews ? news + "必刷题" : news, c.Q)];
+    return [...mk("F", shortOf(s.name, label).replace(/重点$/, ""), shortOf(s.name, label), c.F), ...mk("S", news + "速记", isNews ? news + "速记" : news, c.S), ...mk("Q", news + "题", isNews ? news + "必刷题" : news, c.Q)];
   });
 }
 

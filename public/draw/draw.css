@@ -510,7 +510,9 @@ td:first-child{font-weight:700;text-align:left}
 
 .v11 .q.no:not(.sn){grid-template-columns:1fr!important}
 .v11 .q.no .ans{display:none!important}
-.v11 .g .q .op.two,.v11 .q.no .op.two{grid-template-columns:repeat(4,auto);justify-content:space-between}
+/* 没有解析的题整行都能用：四个选项加起来不长（r4）才排成一行，长的还是一行两个，不然会顶出纸外 */
+.v11 .g .q .op.two.r4,.v11 .q.no .op.two.r4{grid-template-columns:repeat(4,auto);justify-content:space-between}
+.v11 .op.two span{white-space:normal}
 .hh.v11 .in,.tt1.v11 .in{padding-bottom:22px}
 .H2.v11 .sc>aside{align-self:flex-start}
 .mm.v11 .tip,.mm.v11 .tip span{color:inherit}

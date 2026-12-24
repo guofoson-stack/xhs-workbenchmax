@@ -569,11 +569,13 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
   return { pieces, again };
 }
 
-/** 整份都是题的资料：题号、选项、【答案】、解析、【拓展】。不是这种就返回 null */
+/** 答案的几种写法：【答案】、【参考答案】、参考答案：、正确答案：、答案： */
+const ANS = "(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\\s*[:：])";
+/** 整份都是题的资料：题号、选项、答案、解析、【拓展】。不是这种就返回 null */
 function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): Piece[] | null {
   const all = items.flat().flatMap((i) => (i.line ? [i.line] : []));
-  const answers = all.filter((l) => l.text.includes("【答案】")).length;
-  if (answers < 20) return null;
+  const answers = all.filter((l) => new RegExp(ANS).test(l.text)).length;
+  if (answers < 10) return null;
   const parts: { head?: Line; ls: Line[]; no: number }[] = [];
   for (const l of all) {
     const m = /^(\d{1,3})[.．、]/.exec(l.text);
@@ -585,7 +587,7 @@ function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
     else parts.push({ ls: [l], no: 0 });
   }
   const qs = parts.filter((p) => p.no);
-  if (qs.length < 20 || qs.length < answers * 0.9) return null;
+  if (qs.length < 10 || qs.length < answers * 0.9) return null;
   const out: Piece[] = [];
   let bad = 0;
   for (const p of parts) {
@@ -604,7 +606,7 @@ function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
       continue;
     }
     const base = { page: p.ls[0].page, box: p.ls.filter((l) => l.page === p.ls[0].page).map((l) => l.box).reduce(join), ...(t.im.length && { im: t.im }) };
-    const m = /^\s*(\d+)[.．、]([^]*?)(?=\n?\s*A[.．、])([^]*?)【答案】\s*([A-E]+)[。.．]?([^]*?)(?:【拓展】([^]*))?$/.exec(s);
+    const m = new RegExp(`^\\s*(\\d+)[.．、]([^]*?)(?=\\n?\\s*A[.．、])([^]*?)${ANS}\\s*([A-E]+)[。.．]?([^]*?)(?:【拓展】([^]*))?$`).exec(s);
     const o = m ? m[3].split(/\s*(?<![A-Za-z])[A-E][.．、]/).slice(1) : [];
     if (!p.no || !m || o.length < 2 || [...m[4]].some((c) => c.charCodeAt(0) - 65 >= o.length)) {
       bad++;

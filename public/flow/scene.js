@@ -207,8 +207,9 @@ const Sc = (() => {
   const wrap = (e) => { const w = e.t === "text" && e.nw ? `width:max-content;max-width:${cw(Math.max((e.w || 0) + 6, W - e.x - 8))};` : `width:${cw(e.w)};`; return `left:${cw(e.x)};top:${cw(e.y)};${w}${e.t === "text" ? (e.v ? `height:${cw(e.h)};` : e.mh ? `min-height:${cw(e.mh)};` : "") : e.t === "table" ? "" : `height:${cw(e.h)};`}${e.ro ? `transform:rotate(${e.ro}deg);` : ""}${e.op != null && e.op < 100 ? `opacity:${e.op / 100};` : ""}${e.mb ? `mix-blend-mode:${e.mb};` : ""}${e.t !== "text" ? sh(e) : ""}`; };
   const el = (e, o = {}) => (e.hid || (o.fin && e.t === "img" && !e.src) ? "" : `<div class="se t-${e.t}${e.nw ? " nw" : ""}" data-id="${e.id}" style="${wrap(e)}">${body(e, o)}</div>`);
   /** 换了颜色，横线、点点这种底纹还留着；渐变底就不留了 */
-  const bgCss = (b) => { const l = b.l?.length && !b.x?.pp && !b.x?.src && (!b.x?.c || b.l.every((v) => /(^|[^-])repeat(?!-)/.test(v.replace(/no-repeat/g, "")))) ? b.l.join(",") + "," : ""; return `${l}${b.x?.c || b.c0 || "#ffffff"}`; };
-  const page = (s, o = {}) => { PW = (o.px || 1080) / 1080; return `<span class="pg sc" role="img" aria-label="${H(o.al || "")}" style="background:${bgCss(s.bg)}">${s.bg.x && (s.bg.x.pp || s.bg.x.src) ? Tu.page({ ...s.bg.x, c: s.bg.x.c || "transparent" }) : ""}${s.els.map((e) => el(e, { fin: 1, ...o })).join("")}</span>`; };
+  /* 横线、方格这些底纹单独放一层：它的尺寸是按这张图的宽度算的，直接写在图自己身上会按窗口宽度算，线就对不上字 */
+  const bgLay = (b) => (b.l?.length && !b.x?.pp && !b.x?.src && (!b.x?.c || b.l.every((v) => /(^|[^-])repeat(?!-)/.test(v.replace(/no-repeat/g, "")))) ? b.l.join(",") : ""), bgCss = (b) => b.x?.c || b.c0 || "#ffffff";
+  const page = (s, o = {}) => { PW = (o.px || 1080) / 1080; return `<span class="pg sc" role="img" aria-label="${H(o.al || "")}" style="background:${bgCss(s.bg)}">${bgLay(s.bg) ? `<span style="display:block;position:absolute;inset:0;pointer-events:none;background:${bgLay(s.bg)}"></span>` : ""}${s.bg.x && (s.bg.x.pp || s.bg.x.src) ? Tu.page({ ...s.bg.x, c: s.bg.x.c || "transparent" }) : ""}${s.els.map((e) => el(e, { fin: 1, ...o })).join("")}</span>`; };
 
   /* ================= 改 ================= */
   /** 给第 a 到 b 个字换样子，其他字不动 */
