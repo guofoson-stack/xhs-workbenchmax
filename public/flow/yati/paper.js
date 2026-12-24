@@ -19,8 +19,29 @@ export const MAT_MAX = 900;
 /** 带材料的题：材料印在这张图里这组题的第一道前面。mg 是这组题的记号，同一组挨着的只印一次 */
 export const showMat = (qs, on, i) => !!qs[on[i]].m?.length && (!i || qs[on[i - 1]].mg !== qs[on[i]].mg);
 /* 下面留的空用外面一层的内边距：用外边距的话量高度时量不到，排出来会比算的高 */
-export const matHtml = (q, esc, pad = 0, w = 0) =>
-  `<div style="padding-bottom:${pad}px;${w ? `width:${w}px;` : ""}"><div class="mt" style="border-left:3px solid #9a9a9a;padding-left:14px;color:#333"><div><b>材料</b></div>${q.m.map((t) => `<div>${esc(t)}</div>`).join("")}</div></div>`;
+export const matHtml = (q, esc, pad = 0, w = 0, grid = false) => {
+  // 连着的几行表格（用 Tab 隔开格子的）画成一张表
+  let h = "",
+    rows = [];
+  const out = () => {
+    // 不用网页的表格：画布那一版会自己重算表格的列宽和折行，高度和排版时对不上，后面的手写批注就全错位了。
+    // 用一格一格对齐的字（和选项一样的排法），字不折行。横线纸上行高和正文一样，每行都落在线上
+    const n = Math.max(...rows.map((r) => r.length));
+    if (rows.length)
+      h += `<div style="display:grid;grid-template-columns:repeat(${n},max-content);column-gap:24px;white-space:nowrap;${grid ? "" : "font-size:.88em;line-height:1.5;"}">${rows
+        .map((r) => Array.from({ length: n }, (_, i) => `<div${i ? ' style="text-align:right"' : ""}>${esc(r[i] ?? "")}</div>`).join(""))
+        .join("")}</div>`;
+    rows = [];
+  };
+  for (const t of q.m)
+    if (t.includes("\t")) rows.push(t.split("\t"));
+    else {
+      out();
+      h += `<div>${esc(t)}</div>`;
+    }
+  out();
+  return `<div style="padding-bottom:${pad}px;${w ? `width:${w}px;` : ""}"><div class="mt" style="border-left:3px solid #9a9a9a;padding-left:14px;color:#333"><div><b>材料</b></div>${h}</div></div>`;
+};
 export const said = (q) => (isJudge(q.o) ? ({ A: "√", B: "×" }[q.a] ?? q.a) : q.a);
 /** 选项够不够：四个，或者是判断题 */
 export const fullOpt = (o) => (o.length >= 4 || isJudge(o)) && o.every(Boolean);
@@ -166,7 +187,8 @@ export function parsePaper(raw, key) {
       }
     }
     if (!q) {
-      if (mcur) mcur[2].push(t);
+      // 材料里的表格：读出来是一行行、格子之间隔两个空格。留着前面的空格，空着的格子才对得上列
+      if (mcur) mcur[2].push(lines[i].replace(/\s+$/, "").split("  ").length >= 3 ? lines[i].replace(/\s+$/, "") : t);
       continue;
     }
     const an = t.match(ANS);
@@ -216,11 +238,17 @@ export function parsePaper(raw, key) {
       s = q.join("");
     let no = "";
     const mt = mat.find(([a, b]) => x.no >= a && x.no <= b),
-      ml = mt ? mt[2].map((t) => tidy(t.replaceAll(PIC, ""))).filter(Boolean) : [];
+      /* 表格的一行存成用 Tab 隔开的格子，印的时候画成表。格子里的字不能挤到一起（15103 和 －4.6 挤成 15103－4.6 就读错了） */
+      ml = mt
+        ? mt[2]
+            .map((t) => t.replaceAll(PIC, ""))
+            .map((t) => (t.split("  ").length >= 3 ? t.split("  ").map(tidy).join("\t") : tidy(t)))
+            .filter((t) => t.trim())
+        : [];
     // 材料是文字的跟着题走；材料里有图、没读到字、太长的还是用不了
     if (mt && mt[2].some((t) => t.includes(PIC))) no = "材料里有图";
     else if (mt && !ml.length) no = "要带材料";
-    else if (mt && ml.join("").length > MAT_MAX) no = "材料太长，一张图放不下";
+    else if (mt && ml.join("").replace(/\t/g, "").length > MAT_MAX) no = "材料太长，一张图放不下";
     else if (pic || /图形|问号处|下图|如图|左图|右图|所给.{0,8}图|立体图|折成|展开图/.test(s)) no = "有图片";
     else if (/[A-Za-z]{26,}/.test(s + o.join(""))) no = "英文挤在一起了";
     else if (!fullOpt(o)) no = "选项没读全";

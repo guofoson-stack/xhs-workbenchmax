@@ -751,7 +751,7 @@ export function layout(d) {
   /* 带材料的题：材料的高度单算，一张图里同一组题只印一次。不加上下的空，横线纸上每行才落在线上 */
   const mats = all.filter((s) => d.qs[s].m?.length),
     mh = {};
-  H0.innerHTML = `<div style="width:${v.tw}px;font-family:${v.pf};font-size:${v.fs}px;line-height:${v.lh}px">${mats.map((s) => matHtml(d.qs[s], esc)).join("")}</div>`;
+  H0.innerHTML = `<div style="width:${v.tw}px;font-family:${v.pf};font-size:${v.fs}px;line-height:${v.lh}px">${mats.map((s) => matHtml(d.qs[s], esc, 0, 0, v.paper === "line")).join("")}</div>`;
   [...H0.firstChild.children].forEach((e, i) => (mh[mats[i]] = e.offsetHeight));
   const need = (l) => {
     const sc = new Set(l.map((s) => d.qs[s].sec));
@@ -773,7 +773,7 @@ export function layout(d) {
         sc = q.sec;
       }
       seq++;
-      html += (showMat(d.qs, on, i) ? matHtml(q, esc) : "") + qHtml(q, s, d.num === "seq" ? seq : q.no, v, note(s));
+      html += (showMat(d.qs, on, i) ? matHtml(q, esc, 0, 0, v.paper === "line") : "") + qHtml(q, s, d.num === "seq" ? seq : q.no, v, note(s));
     }
     const paper = `background:${v.paper === "line" ? "#FFFDF6" : "#fff"}`,
       rule =
