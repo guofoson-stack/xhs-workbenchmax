@@ -57,6 +57,14 @@ const CJ = "[^\\x00-\\x7f]",
       .replace(new RegExp(`(?<=${CJ}) {1,2}(?=[\\x21-\\x7e])|(?<=[\\x21-\\x7e]) {1,2}(?=${CJ})`, "g"), "")
       .replace(/（\s*）|\(\s*\)/g, "（　　）")
       .trim();
+/** 判断题：没有选项，答案写正确、错误，或者 A（正确）。当成两个选项的题 */
+const JUDGE = ["正确", "错误"],
+  judge = (a) => (/^(正确|对|√|A)$/.test(a) ? "A" : /^(错误|错|×|B)$/.test(a) ? "B" : a);
+export const isJudge = (o) => o.length === 2 && /^(正确|对|√)$/.test(o[0]) && /^(错误|错|×)$/.test(o[1]);
+/** 选项够不够：四个，或者是判断题 */
+export const fullOpt = (o) => (o.length >= 4 || isJudge(o)) && o.every(Boolean);
+/** 题里原来有图的地方，只从存着的资料转成卷子时才有 */
+export const PIC = "\uFFFC";
 export const NEG = /错误|不正确|不符|不属于|不能|不恰当|不准确|不合适|不包括|不是|有误|违反|违法/;
 /** 从第 i 行起读答案和解析：先收答案表，再收逐题解析；题号重新从 1 开始时按顺序对应 */
 export function parseKey(lines, i = 0) {
@@ -83,7 +91,7 @@ export function parseKey(lines, i = 0) {
     }
     const m =
         t.match(
-          /^(\d{1,3})\s*[.．、:：]?\s*(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\s*[:：]?)?\s*([A-E]{1,5}|正确|错误|√|×)(?![A-Za-z、])\s*[。．.、,，]?\s*(?:【解析】|解析\s*[:：])?\s*(.*)$/,
+          /^(\d{1,3})\s*[.．、:：]?\s*(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\s*[:：]?)?\s*([A-E]{1,5}|正确|错误|√|×)(?![A-Za-z、])\s*(?:[（(]\s*(?:正确|错误|对|错)\s*[)）])?\s*[。．.、,，]?\s*(?:【解析】|解析\s*[:：])?\s*(.*)$/,
         ) || t.match(/^(\d{1,3})\s*[.．、:：]\s*(【(?:解析|详解|考点|答案)[^】]*】|解析\s*[:：])\s*(.*)$/),
       n = m && +m[1],
       mark = /^\d+\s*[.．、:：]?\s*(【|答案|参考答案|正确答案|解析)/.test(t);
@@ -123,7 +131,7 @@ export function parsePaper(lines, key) {
   for (; i < lines.length; i++) {
     const t = lines[i].trim();
     if (!t) continue;
-    if (qs.filter((x) => x.o.length).length > 2 && isAns(t)) break;
+    if (qs.filter((x) => x.o.length || /判断|是非/.test(x.sec)).length > 2 && isAns(t)) break;
     if (/^第[二三四]部分.*(申论|主观|写作|案例)|^(申论|主观题|案例分析题|作文)\s*$/.test(t)) {
       stop = true;
       q = null;
@@ -162,8 +170,10 @@ export function parsePaper(lines, key) {
     if (m) {
       const n = +m[1],
         prev = qs.at(-1);
-      if (n === 1 && !(prev && qs.some((x) => x.o.length))) qs = [];
-      if (!qs.length ? n === 1 : n === prev.no + 1 || (n === 1 && prev.o.length && prev.sec !== sec)) {
+      // 选项还没出现过，又从 1 开始：前面那几条是注意事项。前面是判断题的不算
+      const tf = !!prev && /判断|是非/.test(prev.sec);
+      if (n === 1 && !(prev && (tf ? prev.sec !== sec : qs.some((x) => x.o.length)))) qs = [];
+      if (!qs.length ? n === 1 : n === prev.no + 1 || (n === 1 && (prev.o.length || tf) && prev.sec !== sec)) {
         q = { no: n, sec, q: [m[2]], o: [], a: "", e: "" };
         qs.push(q);
         last = "q";
@@ -207,13 +217,20 @@ export function parsePaper(lines, key) {
     if (e && k && e.a !== k[1]) x.bad = "答案表和解析写的答案不一样";
   });
   const out = qs.map((x, j) => {
+    // 判断题没印选项的，补上正确、错误
+    if (!x.o.length && x.a && (/判断|是非/.test(x.sec) || /^(正确|错误|√|×)$/.test(x.a)) && /^[AB]$/.test(judge(x.a))) x.o = [...JUDGE];
+    if (isJudge(x.o)) x.a = judge(x.a);
+    const pic = [...x.q, ...x.o].some((t) => t.includes(PIC));
+    for (const k of ["q", "o"]) x[k] = x[k].map((t) => t.replaceAll(PIC, ""));
+    x.e = x.e.replaceAll(PIC, "").replace(/^[（(](正确|错误|对|错)[)）]\s*(【解析】)?/, "");
     const q = x.q.flatMap((t) => t.split(/(?=将以上\s*\d+\s*[个句])/)).map(tidy),
       o = x.o.map(tidy),
       s = q.join("");
     let no = "";
     if (mat.some(([a, b]) => x.no >= a && x.no <= b)) no = "要带材料";
-    else if (/图形|问号处|下图|如图|左图|右图|所给.{0,8}图|立体图|折成|展开图/.test(s)) no = "有图片";
-    else if (o.length < 4 || o.some((t) => !t)) no = "选项没读全";
+    else if (pic || /图形|问号处|下图|如图|左图|右图|所给.{0,8}图|立体图|折成|展开图/.test(s)) no = "有图片";
+    else if (/[A-Za-z]{26,}/.test(s + o.join(""))) no = "英文挤在一起了";
+    else if (!fullOpt(o)) no = "选项没读全";
     else if (!/^[A-E]+$/.test(x.a)) no = "没找到答案";
     else if (x.bad) no = x.bad;
     return {
@@ -233,7 +250,7 @@ export function parsePaper(lines, key) {
 }
 
 /* ---------- 一次传几份：分清哪份是题目、哪份是答案，再配成一套 ---------- */
-const good = (q) => q.o.length >= 4 && q.o.every(Boolean),
+const good = (q) => fullOpt(q.o),
   answered = (q) => /^[A-E]+$/.test(q.a),
   keyOf = (k, qs) => (j) =>
     (k.ex.length === qs.length ? k.ex[j] : k.ex.find((y) => y.no === qs[j].no)) || {

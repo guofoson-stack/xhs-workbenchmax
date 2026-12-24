@@ -95,6 +95,10 @@ export interface Row {
   past?: boolean;
   /** 旧读法读的 */
   stale?: boolean;
+  /** 像一份卷子，但是按普通资料收的 */
+  maybe?: boolean;
+  /** 已经收成了这份卷子 */
+  paper?: string;
 }
 export interface Photo {
   id: string;

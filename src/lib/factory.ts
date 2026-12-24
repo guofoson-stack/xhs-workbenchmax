@@ -237,11 +237,18 @@ export const piecesOf = (id: string): PieceRow[] =>
     warn: p.warn,
   }));
 
+/** 有几段是“12．【答案】B”这样开头的 */
+export const ANSWERS = "(select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type <> 'q' and json_extract(p.body, '$.s') glob '[0-9]*答案*')";
+/** 像不像一份卷子。只是粗看，真要收的时候再逐题认（reader/paper.ts） */
+export const maybePaper = (s: { name: string; kind: string; label: string | null; paper: string | null; answers: number; qs: number }) =>
+  !s.paper && !/时政/.test(s.name + (s.label ?? "")) && (s.answers >= 15 || (/真题|押题|模拟卷|试卷/.test(s.name) && s.answers + s.qs >= 15));
+
 /** 能拿来做图的资料。extra 是这篇已经用到的，后来改回没核对也还能显示 */
 export function rowsOf(extra: string[] = []): Row[] {
   const check = readSettings().needCheck;
-  const srcs = all<SrcDb & { status: string; past: number; ver: number; format: string }>(
-    `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status, s.past, s.ver, s.format,
+  const srcs = all<SrcDb & { status: string; past: number; ver: number; format: string; paper: string | null; answers: number; qs: number }>(
+    `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status, s.past, s.ver, s.format, s.paper, ${ANSWERS} as answers,
+       (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'q') as qs,
        (select count(*) || '.' || coalesce(sum(length(p.body)), 0) || '.' || coalesce(sum(p.off * (p.n + 1)), 0) || '.' || coalesce(max(p.edited_at), '') from pieces p where p.source_id = s.id) as rev
      from sources s where s.status <> 'loading' order by s.created_at, s.name`,
   ).filter((s) => extra.includes(s.id) || (!s.past && (!check || s.status === "ok")));
@@ -254,7 +261,7 @@ export function rowsOf(extra: string[] = []): Row[] {
       segCache.set(s.id, c);
     }
     const label = labelOf(s);
-    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev, ...(s.past && { past: true }), ...(s.format !== "Word" && s.ver < READER && { stale: true }) };
+    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev, ...(s.past && { past: true }), ...(s.format !== "Word" && s.ver < READER && { stale: true }), ...(maybePaper(s) && { maybe: true }), ...(s.past && s.paper && { paper: s.paper }) };
     const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs }] : []);
     const isNews = label.includes("时政");
     const news = isNews ? label : s.name.slice(0, 10);
@@ -447,7 +454,18 @@ function lastPick(exam_id: string | null, except: string): NoteFull["last"] {
     exam_id,
     except,
   );
-  return r?.pick ? { pick: pickOf(parseJsonCol(r.pick, {}), r.f === 2), offs: offsOf(parseJsonCol(r.offs, {})) } : null;
+  if (!r?.pick) return null;
+  const pick = pickOf(parseJsonCol(r.pick, {}), r.f === 2);
+  // 上一篇放的是当时按普通资料收的真题，现在收成卷子了，张数跟着过去
+  for (const s of all<SrcDb & { to: "yt" | "zt" }>("select s.*, p.kind as 'to' from sources s join papers p on p.id = s.paper where s.past = 1 and p.exam_id = ?", exam_id)) {
+    const k = "o:" + labelOf(s);
+    const live = all<SrcDb>("select * from sources where past = 0 and exam_id = ?", exam_id).some((o) => "o:" + labelOf(o) === k);
+    if (pick[k] && !live) {
+      pick[s.to] = (pick[s.to] ?? 0) + pick[k];
+      pick[k] = 0;
+    }
+  }
+  return { pick, offs: offsOf(parseJsonCol(r.offs, {})) };
 }
 
 /** 特1 到 特3 顶上要放图：这个考试自己的，或者它那个城市的。都没有的话，在卡片上说一声 */

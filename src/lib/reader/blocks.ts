@@ -51,6 +51,8 @@ export interface Read {
 }
 
 const IMG = "\uFFFC";
+/** 答案一条一条列着的：63．【答案】C */
+const KEYED = /^\d{1,3}\s*[.．、]\s*【(?:参考|正确)?答案】/;
 const MARK = /^(\d+[.、．]|[（(]\d+[)）]|[①-⑳]|[A-E][.、．]|【|※|◆|★|[（(][一二三四五六七八九十]+[）)]|[一二三四五六七八九十]+、|高频考点|随笔练习|正确答案)/;
 const OPTION = /^[A-E][.、．]/;
 const END = /[。：；？！:;?!）)]$/;
@@ -65,7 +67,9 @@ export const tidy = (s: string) => {
   const M = "(?:\\[\\/?[kgaw]?[du]?\\])*";
   return s
     .replace(/[ \t\u00A0]+/g, " ")
-    .replace(new RegExp(`(^|[^A-Za-z0-9.,%])(${M}) (?=\\S)`, "g"), "$1$2")
+    // 英文句子里标点后面的空格留着
+    .replace(new RegExp(`(^|[^A-Za-z0-9.,%;:?!)'])(${M}) (?=\\S)`, "g"), "$1$2")
+    .replace(new RegExp(`([;:?!)'])(${M}) (?!${M}[A-Za-z])`, "g"), "$1$2")
     .replace(new RegExp(` (?=${M}(?:[^A-Za-z0-9\\[(]|$))`, "g"), "")
     .trim();
 };
@@ -147,7 +151,10 @@ export function toLine(page: number, cs: Rich[]): Line {
   const out: Rich[] = [];
   for (const c of cs) {
     const p = out[out.length - 1];
-    if (p && p.c.trim() && c.c.trim() && c.x - p.x1 > size * 0.9) out.push({ ...c, c: "\u3000", x: p.x1, x1: c.x, mark: "", img: undefined });
+    const gap = p && p.c.trim() && c.c.trim() ? c.x - p.x1 : 0;
+    // 英文单词之间常常只隔开一点，没有真的空格
+    const word = gap > size * 0.16 && !c.img && (/[A-Za-z]/.test(c.c) ? /[A-Za-z,.;:?!)'’”]/ : /\d/.test(c.c) ? /[a-z]/ : /$^/).test(p!.c) && !p!.img && !c.math && !p!.math;
+    if (gap > size * 0.9 || word) out.push({ ...c, c: gap > size * 0.9 ? "\u3000" : " ", x: p!.x1, x1: c.x, mark: "", img: undefined });
     out.push(c);
   }
   return { page, y, size, box: real.map((c) => c.img ?? charBox(c)).reduce(join), cs: out, text: out.map((c) => (c.img ? "" : c.c)).join("").trim() };
@@ -641,7 +648,7 @@ function cellText(cs: Rich[], n: number, right: number, im: Shot[]) {
     const p = ls[i - 1];
     if (p) {
       if (p.box.x1 < right - l.size * 2 && (/[。；;]$/.test(p.text) || MARK.test(l.text))) t.raw("\n");
-      else if (/[A-Za-z]$/.test(p.text) && /^[A-Za-z]/.test(l.text)) t.raw(" ");
+      else if (/[A-Za-z][,.;:?!]?$/.test(p.text) && /^[A-Za-z]/.test(l.text)) t.raw(" ");
     }
     t.add(l.cs, n);
   });
@@ -834,9 +841,9 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
       const wasFull = prev && prev.box.x1 > (prev.full ?? full) - S * 1.6;
       const flow = prev && last?.text && !lab && (prev.page !== n || l.y - prev.y < S * 3) && l.box.x0 < Math.max(L, prev.page === n && prev.left === l.left ? Math.min(prev.box.x0, last.box.x0) : L) + S * 1.4;
       const fresh = MARK.test(l.text);
-      const cont = flow && (wasFull ? !(fresh && END.test(prev!.text)) && !OPTION.test(l.text) : !END.test(prev!.text) && prev!.text.length > 28 && !fresh);
+      const cont = flow && !KEYED.test(l.text) && (wasFull ? !(fresh && END.test(prev!.text)) && !OPTION.test(l.text) : !END.test(prev!.text) && prev!.text.length > 28 && !fresh);
       if (cont) {
-        if (/[A-Za-z]$/.test(prev!.text) && /^[A-Za-z]/.test(l.text)) last.text!.raw(" ");
+        if (/[A-Za-z][,.;:?!]?$/.test(prev!.text) && /^[A-Za-z]/.test(l.text)) last.text!.raw(" ");
         last.text!.add(cs, n);
         if (last.page === n) last.box = join(last.box, l.box);
       } else push({ t: lab ? "tip" : "p", page: n, box: l.box, s: "", ...(lab && { lab }), text: new Text().add(cs, n) });

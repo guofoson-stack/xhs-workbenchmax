@@ -18,7 +18,7 @@ const PAP = [
 ];
 const all = (L) => L.flatMap((g) => g[1]), SN = Object.fromEntries([...all(STY), ...all(PAP)]);
 /* ---------- 内容类型：通用的 c:名字，这个考试自己的 o:名字，卷子 yt、zt。名字是传资料的人自己起的 ---------- */
-const isP = (t) => t === "yt" || t === "zt", tn = (t) => (t === "yt" ? "押题卷" : t === "zt" ? "历年真题" : t.slice(2)), DEF = { "c:公基": 2, "c:行测": 2, "c:时政": 1, yt: 2, zt: 0 };
+const isP = (t) => t === "yt" || t === "zt", tn = (t) => (t === "yt" ? "押题卷" : t === "zt" ? "历年真题" : t.slice(2)), DEF = { "c:公基": 2, "c:行测": 2, "c:时政": 1, yt: 2, zt: 1 };
 const isY = Dt.isY, nm = Dt.name, MAX = 17, cleanLb = (v) => v.replace(/[\s~:：]/g, "").slice(0, 12);
 
 /* ---------- 状态 ---------- */
@@ -52,7 +52,7 @@ let tc = null; const typesOf = (x = X()) => {
 };
 const typeOf = (k) => (N().offs?.[Dt.parts(k)[1]] ? "" : Dt.catOf(k, X()));
 const exName = (id) => kit().exams.find((e) => e.id === id)?.name || "别的考试";
-const docs = (t, x = X()) => (isP(t) ? Dt.papers(t, x).map((p) => ({ id: p.id, n: p.title, c: p.order.length, lent: Dt.lent(p.id, x) && p.exam })) : [...new Map(Dt.rows(t, x).map((r) => [r.src, { id: r.src, n: r.from, stale: r.stale, lent: !!r.exam_id && r.exam_id !== x.id && exName(r.exam_id) }])).values()]);
+const docs = (t, x = X()) => (isP(t) ? Dt.papers(t, x).map((p) => ({ id: p.id, n: p.title, c: p.order.length, lent: Dt.lent(p.id, x) && p.exam })) : [...new Map(Dt.rows(t, x).map((r) => [r.src, { id: r.src, n: r.from, stale: r.stale, maybe: r.maybe, lent: !!r.exam_id && r.exam_id !== x.id && exName(r.exam_id) }])).values()]);
 /** 正在更新的旧资料，和更新到哪了 */
 const RENEW = new Map();
 const waits = (t, x = X()) => kit().wait.filter((w) => Dt.srcType(w, x) === t);
@@ -86,6 +86,11 @@ const fit = () => {
   if (!n.sty) n.sty = free(styList()); if (!n.pap) n.pap = free(PAP);
   /* 顶部：新笔记轮着配一种，免得篇篇一样；已经出过图的旧笔记还是原来的小笔栏 */ if (n.top == null) n.top = n.vers || n.far > 4 ? "" : TOPS[Dt.hash(note().id) % TOPS.length][0];
   if (!n.vers) { n.vers = [[], [], []]; n.v = 0; n.at = 0; }
+  /* 原来按普通资料收的真题、押题卷，收成卷子了：没动手改过的图拿掉，张数算到卷子那一行 */
+  const paperNow = (k) => { const r = !isY(k) && Dt.rowOf(k); return (r && r.past && r.paper && !n.sc[pkey(k, n)] && kit().papers.find((p) => p.id === r.paper)) || null; };
+  const was = {}; n.vers.forEach((l) => { const c = {}; for (const k of l) { const p = paperNow(k), t = typeOf(k); if (p && t) { const o = (c[p.kind] ||= { n: 0, t: new Set() }); o.n++; o.t.add(t); } } for (const [t, o] of Object.entries(c)) { const w = (was[t] ||= { n: 0, t: new Set() }); w.n = Math.max(w.n, o.n); o.t.forEach((q) => w.t.add(q)); } });
+  n.vers = n.vers.map((l) => l.filter((k) => !paperNow(k)));
+  for (const [t, o] of Object.entries(was)) { n.pick[t] = (Dt.papers(t, x).every((p) => kit().rows.some((r) => r.paper === p.id)) ? 0 : n.pick[t] || 0) + o.n; for (const q of o.t) if (!Dt.rows(q, x).length) n.pick[q] = 0; else if (n.pick[q]) n.pick[q] = Math.max(0, n.pick[q] - o.n); }
   /* 资料换成新读法那一份了：没动手改过的图，跟着换成新的 */
   const swapped = (k) => { const r = !isY(k) && Dt.rowOf(k); return !!r && r.past && !n.sc[pkey(k, n)] && kit().rows.some((q) => !q.past && q.from === r.from); };
   n.vers = n.vers.map((l) => l.filter((k) => typeOf(k) && !swapped(k)));
@@ -227,7 +232,7 @@ const v2 = () => {
   const n = N(), x = X(), ts = typesOf(x);
   const li = (t) => {
     const d = docs(t), w = waits(t), m = max(t), c = d.length ? cnt(t) : 0, name = esc(tn(t)), many = d.length > 1, us = d.length ? [...new Set(isP(t) ? Dt.papers(t, x, n.offs).flatMap((p) => p.order.map((q) => q.who)) : Dt.rows(t, x, n.offs).flatMap((r) => r.segs.map((s) => Dt.usedBy(`${r.mode}~${r.src}~${s.a}`))))].filter(Boolean) : [];
-    const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.stale ? (RENEW.has(y.id) ? ` <span class="tag t2" data-renew-id="${esc(y.id)}">${esc(RENEW.get(y.id))}</span>` : ` <span class="tag t2">以前读的，可以更新</span> ${btn("点一下更新", "renew", y.id, "lk", `aria-label="更新${esc(y.n)}"`)}`) : ""}${y.lent ? ` <span class="tag">从${esc(y.lent)}拿来的</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("还回去", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
+    const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.stale || y.maybe ? (RENEW.has(y.id) ? ` <span class="tag t2" data-renew-id="${esc(y.id)}">${esc(RENEW.get(y.id))}</span>` : ` <span class="tag t2">${y.maybe ? "像一份卷子，题目和答案分开了" : "以前读的，可以更新"}</span> ${btn(y.maybe ? "收成卷子" : "点一下更新", "renew", y.id, "lk", `aria-label="${y.maybe ? "收成卷子：" : "更新"}${esc(y.n)}"`)}`) : ""}${y.lent ? ` <span class="tag">从${esc(y.lent)}拿来的</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("还回去", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
     return `<li class="li ${c ? "on" : ""}"><b>${name}</b><div class="src">${d.length ? `${d.map(file).join("")}<span class="mut">${many ? "打勾的才会抽，" : ""}最多 ${m} 张</span> ${us.length ? `<span class="tag t2">${us.map(esc).join("、")}用过一部分，先抽没用过的</span>` : ""}` : `<span class="mut">${wish(t) ? `想放 ${wish(t)} 张，还没有资料` : "还没有资料"}</span>`}${w.map((q) => `<br><span class="tag t2">还没核对</span> ${esc(q.name)} <a class="lk" href="/content/${esc(q.id)}" target="_blank">打开看看</a> ${btn("没问题，能用了", "okdoc", q.id, "lk")}${ops("src", q.id, q.name)}`).join("")}</div>${d.length ? `<div class="num">${btn("−", "num", t + ",-1", "", `aria-label="${name}少一张" ${c ? "" : "disabled"}`)}<output>${c}</output>${btn("+", "num", t + ",1", "", `aria-label="${name}多一张" ${c >= m || total() >= MAX ? "disabled" : ""}`)}</div>` : upb(t, "传" + name, "gh")}</li>`;
   };
   return `<div class="hd"><h2>要放哪些内容，各几张？</h2><p>资料只分两种：所有考试通用的，和这个考试自己的。不想放的调成 0 张。同一个考试的下一篇会照这次的来。</p></div><div class="two"><div>
@@ -463,7 +468,7 @@ const A = {
   renew: (id) => {
     if (RENEW.has(id)) return; const say = (t) => { RENEW.set(id, t); const e = $(`[data-renew-id="${id}"]`); if (e) e.textContent = t; };
     say("等着更新"); S.load++; B.busy(true); draw();
-    upLine = upLine.then(async () => { const r = await B.renew(id, say); await B.reload(); const t = kit().rows.find((q) => q.src === r.id); if (t) took(Dt.srcType(t, X())); toast("更新好了，图会跟着换"); }).catch((e) => toast(e.message || "没有更新成，再点一次")).finally(() => { RENEW.delete(id); S.load--; if (!S.load) B.busy(false); if (S.step === 4) draw(); });
+    upLine = upLine.then(async () => { const maybe = kit().rows.find((q) => q.src === id)?.maybe, r = await B.renew(id, say); await B.reload(); const p = r.paper, t = kit().rows.find((q) => q.src === r.id); if (p.kind) { if (can() && N().vers) fit(); took(p.kind); return toast(`收成${tn(p.kind)}了，认出 ${p.all} 道题，能用 ${p.good} 道。题目和答案配在一起，图会跟着换`); } if (t) took(Dt.srcType(t, X())); toast(maybe && p === "no" ? "细看不是一份带答案的卷子，照旧按资料用" : "更新好了，图会跟着换"); }).catch((e) => toast(e.message || "没有更新成，再点一次")).finally(() => { RENEW.delete(id); S.load--; if (!S.load) B.busy(false); if (S.step === 4) draw(); });
   },
   okdoc: async (id) => { try { await B.api("/api/sources/" + id, { method: "PATCH", json: { status: "ok" } }); const w = kit().wait.find((q) => q.id === id), t = w && Dt.srcType(w, X()); await B.reload(); if (t) took(t); draw(); toast("能用了"); } catch (e) { toast(e.message); } },
   lend: () => { S.lq = ""; dlg(`<h2>从别的考试拿资料</h2><p class="mut">别的考试传过的资料和卷子，点一下就能在这个考试里用，不用重新传。原来的考试照常用。</p><input id="lq" type="search" placeholder="搜考试名、资料名" aria-label="搜考试名、资料名" style="margin-top:12px"><div id="lendl">${lendList()}</div><p class="row" style="margin-top:16px">${btn("好了", "close", "", "btn")}</p>`); },

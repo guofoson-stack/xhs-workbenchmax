@@ -44,6 +44,8 @@ export interface Source {
   exam: string;
   /** 旧读法读的，换成新读法会更准 */
   stale: boolean;
+  /** 像一份真题或押题卷，但是按普通资料收的 */
+  maybe: boolean;
   /** 留着的原文件，能直接重新读 */
   file: string;
 }

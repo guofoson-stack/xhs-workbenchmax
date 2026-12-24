@@ -9,6 +9,8 @@ const TH = "\u2009";
 const IMG_MAX_H = 860;
 /** 中文和数字字母之间留一点空 */
 const sp = (s: string) => s.replace(/([\u4e00-\u9fff]) *(?=[A-Za-z0-9])/g, "$1" + TH).replace(/([A-Za-z0-9%]) *(?=[\u4e00-\u9fff])/g, "$1" + TH);
+/** 长算式中间没有能换行的地方，会整串掉到下一行，把上一行的字拉得很开。在运算符后面放一个看不见的断点 */
+const loose = (s: string) => s.replace(/[\x21-\x7e×÷±≈≤≥≠²³√π]{12,}/g, (r) => r.replace(/[=+×÷≈≤≥](?=[^\s=])|(?<=[\w)%])-(?=[\w(])/g, "$&\u200b"));
 const plainText = (s: string) => esc(sp(bare(s)));
 const TOKEN = /(\[\/\]|\[(?:[kgaw][du]?|[du])\]|\[i\d+\]|\n)/;
 
@@ -31,7 +33,7 @@ const txt = (s: string, b?: Pick<Block, "im">) => {
           const p = b?.im?.[+i[1]];
           return p?.src ? `<img class="fi" data-i="${i[1]}" src="${esc(p.src)}" style="width:${Math.round(p.w * 2)}px;aspect-ratio:${p.w}/${p.h}">` : "";
         }
-        return esc(t);
+        return esc(loose(t));
       })
       .join("") + (open ? "</b>" : "")
   );

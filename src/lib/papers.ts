@@ -59,7 +59,9 @@ function toQuestions(v: unknown): Question[] {
   }));
 }
 
-const good = (q: Question) => !q.skip && !!q.q[0] && q.o.length >= 4 && /^[A-E]+$/.test(q.a);
+/** 四个选项的，或者判断题 */
+const full = (o: string[]) => o.length >= 4 || (o.length === 2 && /^(正确|对|√)$/.test(o[0]) && /^(错误|错|×)$/.test(o[1]));
+const good = (q: Question) => !q.skip && !!q.q[0] && full(q.o) && /^[A-E]+$/.test(q.a);
 
 /** 存一份读好的卷子，只给一个考试用。同一个考试再传一次就用以前那份，批注和用过的题都接着用 */
 export function savePaper(b: Record<string, unknown>, me: User) {

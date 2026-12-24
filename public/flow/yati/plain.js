@@ -72,7 +72,7 @@ const secHead = (name, secs, v) =>
 const box = (v, w, html) => `<div style="width:${w}px;font-family:${v.pf};font-size:${v.fs}px;line-height:${v.lh}px">${html}</div>`;
 /** 第一张图上面的卷头，返回占到哪一行 */
 const heads = {
-  seal: () => [
+  seal: (one) => [
     `<div style="position:absolute;left:176px;top:150px;width:838px"><table style="width:100%;border-collapse:collapse;font:19px/36px ${SE};text-align:center">${[
       ["题　号", "第一部分", "第二部分", "总　分", "核分人"],
       ["得　分", "", "", "", ""],
@@ -80,11 +80,11 @@ const heads = {
       .map((r) => `<tr>${r.map((c) => `<td style="border:1.5px solid #222;width:20%;height:37px;padding:0">${c}</td>`).join("")}</tr>`)
       .join(
         "",
-      )}</table><div style="font:18px/30px ${SE};margin-top:12px"><b>注意事项：</b>1. 本卷均为单项选择题，每题只有一个正确答案。2. 请将答案填涂在答题卡上，写在试卷上无效。</div></div>`,
+      )}</table><div style="font:18px/30px ${SE};margin-top:12px"><b>注意事项：</b>1. ${one ? "本卷均为单项选择题，每题只有一个正确答案。" : "答题前先看清每个部分的题型和作答要求。"}2. 请将答案填涂在答题卡上，写在试卷上无效。</div></div>`,
     312,
   ],
-  two: () => [
-    `<div style="position:absolute;left:54px;top:112px;width:972px;font:18px/32px ${SE};text-align:center;border-bottom:1.6px solid #222;padding-bottom:12px">（单项选择题。每题只有一个正确答案，多选、错选、不选均不得分）</div>`,
+  two: (one) => [
+    `<div style="position:absolute;left:54px;top:112px;width:972px;font:18px/32px ${SE};text-align:center;border-bottom:1.6px solid #222;padding-bottom:12px">（${one ? "单项选择题。每题只有一个正确答案，多选、错选、不选均不得分" : "请先看清题型再作答，错选、不选均不得分"}）</div>`,
     176,
   ],
   card: () => [
@@ -124,7 +124,8 @@ export function layoutPlain(d) {
     cw = v.cols ? (v.w - v.gap) / 2 : v.w,
     all = [...new Set([...(d.fix || []).flat(), ...d.order])].filter((s) => d.qs[s]),
     exam = v.ans === "last",
-    title = d.title || " ";
+    title = d.title || " ",
+    /* 全是单选才能写“均为单项选择题” */ one = all.every((s) => d.qs[s].a.length === 1 && d.qs[s].o.length > 2);
   const hOf = (html, w = cw) => size(box(v, w, html)).h;
   const qh = Object.fromEntries(all.map((s) => [s, hOf(block(d.qs[s], s, d.qs[s].no, v))])),
     sh = d.bare ? 0 : v.cols ? 34 : 42,
@@ -163,7 +164,7 @@ export function layoutPlain(d) {
       }
     return null;
   };
-  const topOf = (p) => (!p && v.head ? heads[v.head]()[1] : v.top + (v.head ? 12 : 0)),
+  const topOf = (p) => (!p && v.head ? heads[v.head](one)[1] : v.top + (v.head ? 12 : 0)),
     { plan: used, lost } = planPages(d, (l, p) => !!split(l, BOT - topOf(p))),
     got = used.flat(),
     no = (s) => (d.num === "seq" ? got.indexOf(s) + 1 : d.qs[s].no),
@@ -172,7 +173,7 @@ export function layoutPlain(d) {
   lost.forEach((s) => warn.push(`第 ${d.qs[s].no} 题这一版放不下，先拿掉了`));
   let last = null;
   for (const [p, on] of used.entries()) {
-    const hd = !p && v.head ? heads[v.head]()[0] : "",
+    const hd = !p && v.head ? heads[v.head](one)[0] : "",
       y0 = topOf(p),
       room = BOT - y0;
     let cols = split(on, room);

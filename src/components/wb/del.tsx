@@ -57,6 +57,20 @@ export function Del({ kind, items, before, onDone, onClose }: { kind: TrashKind;
   );
 }
 
+/** 表格上面那一条：全选，和选中以后能做的事。没选的时候也在，找得到 */
+export function PickBar({ p, n, unit, children }: { p: ReturnType<typeof usePick>; n: number; unit: string; children?: React.ReactNode }) {
+  const on = p.ids.length;
+  return (
+    <div className="sticky top-2 z-[9] mb-3 flex min-h-[46px] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line bg-white px-3 py-1.5 text-sm" role="group" aria-label="批量处理">
+      <button className="gh sm" onClick={p.all ? p.clear : p.pickAll}>
+        {p.all ? "取消全选" : `全选 ${n} ${unit}`}
+      </button>
+      <span className="text-muted">{on ? `选了 ${on} ${unit}` : "勾上几份，可以一起处理"}</span>
+      {children}
+    </div>
+  );
+}
+
 /** 表格里勾选好几个 */
 export function usePick(ids: string[]) {
   const [on, set] = useState<string[]>([]);
@@ -64,7 +78,9 @@ export function usePick(ids: string[]) {
   const all = !!ids.length && now.length === ids.length;
   return {
     ids: now,
+    all,
     clear: () => set([]),
+    pickAll: () => set(ids),
     box: (id: string, label: string) => <input type="checkbox" className="ckb" aria-label={`选中${label}`} checked={now.includes(id)} onChange={() => set(now.includes(id) ? now.filter((x) => x !== id) : [...now, id])} />,
     allBox: <input type="checkbox" className="ckb" aria-label="全选" checked={all} disabled={!ids.length} ref={(e) => void (e && (e.indeterminate = !!now.length && !all))} onChange={() => set(all ? [] : ids)} />,
   };

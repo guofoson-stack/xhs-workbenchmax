@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
-import { labelOf } from "@/lib/factory";
+import { ANSWERS, labelOf, maybePaper } from "@/lib/factory";
 import { textOf } from "@/lib/reader/blocks";
 import { HttpError, type User } from "@/lib/session";
 import { KIND_LABEL, READER, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
@@ -13,7 +13,7 @@ import { KIND_LABEL, READER, TEXT_KINDS, type Kind, type PieceBody, type PieceRo
 const MAX_PAGES = 400;
 const MAX_PIECES = 12000;
 
-interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam" | "stale" | "file"> {
+interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam" | "stale" | "maybe" | "file"> {
   subject: string | null;
   area: string | null;
   label: string | null;
@@ -24,6 +24,8 @@ interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delet
   ver: number;
   hash: string | null;
   file: string | null;
+  paper: string | null;
+  answers: number;
   missing: string | null;
   created_by: string | null;
   chars: number;
@@ -34,7 +36,8 @@ const SQL = `select s.*, u.name as who, c.name as checker, (select e.name from e
   (select count(*) from pieces p where p.source_id = s.id and p.warn is not null and p.off = 0) as warns,
   (select coalesce(sum(length(p.body)), 0) from pieces p where p.source_id = s.id and p.off = 0 and p.type <> 'img') as chars,
   (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'img') as pics,
-  (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'q') as qs
+  (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'q') as qs,
+  ${ANSWERS} as answers
   from sources s left join users u on u.id = s.created_by left join users c on c.id = s.checked_by`;
 
 const mayDelete = (s: { created_by: string | null }, me: User) => me.role === "admin" || s.created_by === me.id;
@@ -65,6 +68,7 @@ const toSource = (s: SourceDb, me: User): Source => ({
   exam_id: s.exam_id ?? "",
   exam: s.exam_id ? (s.exam ?? "已经删掉的考试") : "",
   stale: s.format !== "Word" && s.ver < READER,
+  maybe: maybePaper(s),
   file: s.file ?? "",
 });
 
@@ -79,7 +83,7 @@ export async function listSources(me: User): Promise<Source[]> {
   // 传到一半关掉网页的，过两小时清掉
   for (const s of all<{ id: string }>("select id from sources where status = 'loading' and created_at < datetime('now','localtime','-2 hours')")) await removeSource(s.id);
   // 被新读法换掉的，没有笔记再用了就清掉（回收站里的笔记还能找回，也算在用）
-  for (const s of all<{ id: string }>("select id from sources where past = 1 and not exists (select 1 from tickets t where t.spec like '%' || sources.id || '%')")) await removeSource(s.id);
+  for (const s of all<{ id: string }>("select id from sources where past = 1 and paper is null and not exists (select 1 from tickets t where t.spec like '%' || sources.id || '%')")) await removeSource(s.id);
   return all<SourceDb>(`${SQL} where s.status <> 'loading' and s.past = 0 order by s.created_at desc, s.name`).map((s) => toSource(s, me));
 }
 
@@ -179,7 +183,7 @@ export async function createSource(b: Record<string, unknown>, me: User) {
   const fp = createHash("sha1").update(pages + "|" + rows.map((r) => textOf(r.body)).join("|").replace(/\s/g, "")).digest("hex");
   const old = get<{ id: string; name: string; status: string; created_by: string | null; exam_id: string | null }>("select id, name, status, created_by, exam_id from sources where fp = ?", fp);
   const hash = str(b.hash, 60);
-  if (old && old.status !== "loading") run("update sources set ver = ?, hash = coalesce(hash, ?), past = 0 where id = ?", READER, hash || null, old.id);
+  if (old && old.status !== "loading") run("update sources set ver = ?, hash = coalesce(hash, ?), past = 0, paper = case when paper = '-' then '-' end where id = ?", READER, hash || null, old.id);
   if (old && old.status !== "loading") return { id: old.id, name: old.name, existed: true, exam_id: old.exam_id ?? "" };
   if (old) await removeSource(old.id); // 上次传到一半断了，重新来
   const id = newId();
@@ -290,8 +294,8 @@ export async function renewSource(id: string, b: Record<string, unknown>) {
     tx(() => {
       swap(to);
       run(
-        `insert into sources (id, name, format, label, exam_id, kind, pages, status, fp, total, missing, blank, ocr, ver, hash, file, created_by, checked_by, checked_at)
-         select ?, name, format, label, exam_id, ?, pages, status, ?, ?, ?, ?, ?, ?, hash, replace(file, ?, ?), created_by, checked_by, checked_at from sources where id = ?`,
+        `insert into sources (id, name, format, label, exam_id, kind, pages, status, fp, total, missing, blank, ocr, ver, hash, file, paper, created_by, checked_by, checked_at)
+         select ?, name, format, label, exam_id, ?, pages, status, ?, ?, ?, ?, ?, ?, hash, replace(file, ?, ?), paper, created_by, checked_by, checked_at from sources where id = ?`,
         to, b.kind === "quiz" ? "quiz" : "note", fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, pageList(b.blank), pageList(b.ocr), READER, from, into, id,
       );
       for (const p of all<SourcePage & Record<string, unknown>>("select page, path, w, h from source_pages where source_id = ?", id)) run("insert into source_pages (source_id, page, path, w, h) values (?,?,?,?,?)", to, p.page, move(p.path), p.w, p.h);
@@ -302,6 +306,15 @@ export async function renewSource(id: string, b: Record<string, unknown>) {
     throw e;
   }
   return { id: to };
+}
+
+/** 收成了一份卷子：这份资料不再单独抽，正在做的笔记换成卷子里的题 */
+export function turnedPaper(id: string, paper: string) {
+  sourceDb(id);
+  tx(() => {
+    run("insert or ignore into lends (exam_id, ref) select exam_id, ? from lends where ref = ?", paper, id);
+    run("update sources set past = 1, paper = ? where id = ?", paper, id);
+  });
 }
 
 /* ---------- 核对和修改 ---------- */
@@ -326,6 +339,8 @@ export function patchSource(id: string, b: Record<string, unknown>, me: User) {
       else run("delete from lends where ref = ?", id);
     });
   }
+  // 不是卷子，或者收错了要改回来
+  if (b.paper === false) run("update sources set paper = '-', past = 0 where id = ?", id);
   if (b.status === "ready") finishUpload(id, me);
   else if (b.status === "ok" || b.status === "check") {
     if ((s.status as string) === "loading") throw new HttpError(409, "这份资料还没传完");

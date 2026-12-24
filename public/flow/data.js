@@ -62,9 +62,9 @@ const Dt = (() => {
   /** 考场版几张题要配几张答案。没排过先按 3 张题配 1 张 */
   const ANS = {}, ansN = (id, st, pap) => ANS[JSON.stringify([id, st, pap])] ?? Math.ceil(st.length / 3);
   const makeY = async (k, l, pap, x) => {
-    const id = parts(k)[1], [E, H, L] = await yati(), P = await load(id), qs = Object.fromEntries(P.qs.filter((q) => !q.skip && q.o.length >= 4 && q.a).map((q) => [q.src, q])), all = Object.keys(qs).map(Number).sort((a, b) => a - b);
+    const id = parts(k)[1], [E, H, L] = await yati(), P = await load(id), qs = Object.fromEntries(P.qs.filter((q) => !q.skip && (q.o.length >= 4 || q.o.length === 2) && q.a).map((q) => [q.src, q])), all = Object.keys(qs).map(Number).sort((a, b) => a - b);
     /* 只量起点附近的题，整份都量太慢 */ const st = starts(group(k, l)), near = new Set(st.flatMap((s) => { const i = all.indexOf(s); return all.slice(Math.max(0, i - 14), i + 26); })), order = all.filter((s) => near.has(s));
-    const text = JSON.stringify([...near].map((s) => [qs[s], P.notes[s]])) + x.ex + "参考答案与解析本页题号第一二三部分总核分人得注意事项均为单项选择每只有个正确请将填涂在卡上写试卷无效右侧把所母黑修改时用橡皮擦干净姓名准考证报岗位密封线多错不页共【】①②③④押题练习历年真题卷";
+    const text = JSON.stringify([...near].map((s) => [qs[s], P.notes[s]])) + x.ex + "参考答案与解析本页题号第一二三部分总核分人得注意事项均为单项选择每只有个正确请将填涂在卡上写试卷无效答题前先看清部分型和作答要求错再右侧把所母黑修改时用橡皮擦干净姓名准考证报岗位密封线多错不页共【】①②③④押题练习历年真题卷";
     await E.fonts(text, [E.SERIF, E.SANS, E.KAI]); if (pap[0] === "a") await E.fonts(text, H.HF.map(([f]) => `'WB Hand ${f}'`));
     for (let i = 0; i < 40 && !H.canMeasure(); i++) await sleep(250);
     const d = { style: NUM(pap), font: "", ans: "", ink: null, title: `${x.ex}${P.kind === "zt" ? "历年真题" : "押题卷"}`, secs: [...new Set(P.qs.map((q) => q.sec))], mode: "auto", pages: st.length, num: "seq", bare: 1, order, starts: st, fix: [], nofill: [], marks: true, qs, notes: P.notes, ov: {} };

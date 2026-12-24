@@ -421,6 +421,8 @@ function migrate(d: Database) {
   if (!colsOf("sources").has("file")) d.exec("alter table sources add column file text");
   if (!colsOf("sources").has("swap")) d.exec("alter table sources add column swap text");
   if (!colsOf("sources").has("past")) d.exec("alter table sources add column past integer not null default 0");
+  // 已经收成了哪份卷子（这时 past 也是 1）；写 - 的是看过了，不是卷子
+  if (!colsOf("sources").has("paper")) d.exec("alter table sources add column paper text");
   // 押题卷 yt、历年真题 zt，给哪个考试用
   const paperCols = colsOf("papers");
   if (!paperCols.has("kind")) d.exec("alter table papers add column kind text not null default 'yt'");

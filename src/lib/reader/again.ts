@@ -59,16 +59,18 @@ function lineOf(s: string, page: number, box: Box, im?: Shot[]): Line[] {
   if (!cs.some((c) => c.c.trim())) return [];
   return splitAnswer(toLine(page, cs)).map((l) => ({ ...l, page, box }));
 }
-/** 存着的一段拆成一行行：已经拆好的题还原成题干、选项、答案，再和别的一起重新读 */
-function linesOf(p: Kept): Line[] {
-  const { q, g, lab, s, box, im } = p.body;
+/** 存着的一段是哪几行字：已经拆好的题还原成题干、选项、答案。带着记号 */
+export function rowsOf(p: Pick<Kept, "body">): string[] {
+  const { q, g, lab, s } = p.body;
   const rows = q
     ? [`${q.n}.${q.s}`, ...q.o.map((o, i) => `${"ABCDE"[i]}.${o}`), `【答案】${q.a}。${q.e}`, ...(q.x ? [`【拓展】${q.x}`] : [])]
     : g
       ? g.map((r) => r.map((c) => c ?? "").join("  "))
       : [(lab ? `【${lab}】` : "") + s];
-  return rows.flatMap((r) => r.split("\n")).flatMap((r) => lineOf(r, p.page, box, im));
+  return rows.flatMap((r) => r.split("\n"));
 }
+/** 拆成一行行，再和别的一起重新读 */
+const linesOf = (p: Kept): Line[] => rowsOf(p).flatMap((r) => lineOf(r, p.page, p.body.box, p.body.im));
 const seenLines = (p: Scan, n: number) => toLines(n, p.chars.map((c) => ({ ...c, mark: "", tag: false }))).flatMap(splitAnswer);
 
 /** 逐字对一遍，看有没有漏的 */

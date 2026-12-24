@@ -43,3 +43,5 @@ const Reader = (() => {
   }
   return { guess, odd };
 })();
+/* 素材库里也用它认，那边是当模块读的 */
+globalThis.Reader = Reader;

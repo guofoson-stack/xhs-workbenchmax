@@ -6,7 +6,7 @@ type Row = { name: string; state: "wait" | "run" | "ok" | "old" | "bad"; say: st
 const TONE = { wait: "text-muted", run: "text-ink", ok: "text-[#1e6b45]", old: "text-[#8a5200]", bad: "text-brand" };
 
 /** 传资料：可以一次选几份，一份一份读 */
-export default function Upload({ onClose, onDone }: { onClose: () => void; onDone: (ids: string[], open: boolean) => void }) {
+export default function Upload({ exams, onClose, onDone }: { exams: { id: string; name: string }[]; onClose: () => void; onDone: (ids: string[], open: boolean) => void }) {
   const box = useRef<HTMLDialogElement>(null);
   const stop = useRef(false);
   const live = useRef(true);
@@ -48,6 +48,10 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
         const word = /\.docx$/i.test(f.name) ? await import("@/lib/reader/word") : null;
         const r = word ? await word.uploadWord(await word.readWord(f), now[i].name) : await uploadPdf(f, now[i].name, (say) => set(i, { say }), () => stop.current);
         set(i, r.existed ? { state: "old", say: r.name === now[i].name ? "已经传过，不用再传" : `已经传过，叫“${r.name}”`, id: r.id } : { state: "ok", say: "again" in r && r.again ? "用新的读法重新读了，旧的已经换掉，去核对" : "kept" in r && r.kept ? "用新的读法重新读了。旧的那份改过字，先留着，不要了就删掉" : "读好了，去核对", id: r.id });
+        // 是真题或押题卷的，直接收成卷子，题目和答案配在一起
+        const p = await (await import("@/lib/reader/paper")).toPaper(r.id, { exams });
+        if (typeof p === "object") set(i, { state: "ok", id: undefined, say: `是一份${p.kind === "zt" ? "历年真题" : "押题卷"}，已经收成卷子。认出 ${p.all} 道题，能用 ${p.good} 道` });
+        else if (p === "exam") set(i, { state: "old", id: undefined, say: "是一份卷子。关掉这个框，在它名字旁边点“收成卷子”，选好给哪个考试用" });
       } catch (e) {
         set(i, { state: "bad", say: e instanceof Stopped ? "停下了，没有保存" : (e as Error).message });
       }
@@ -112,7 +116,7 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
           ))}
         </ul>
       )}
-      <p className="mt-3 text-[13px] text-muted">读文字、看图认字、分段都在你这台电脑上完成，不联网。扫描件也能传，一页要几秒到十几秒。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份，以前读得不好的会换成新读的。押题卷和真题在做笔记时传，会自动认出来。"}</p>
+      <p className="mt-3 text-[13px] text-muted">读文字、看图认字、分段都在你这台电脑上完成，不联网。扫描件也能传，一页要几秒到十几秒。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份，以前读得不好的会换成新读的。真题和押题卷会自动认出来，收到下面的卷子里。"}</p>
     </dialog>
   );
 }
