@@ -13,6 +13,8 @@ export interface Drawn {
   used: number[];
   /** 底下还空多少 */
   left: number;
+  /** 哪些字用荧光笔、画线、画圈，拆成能改的元素时要用 */
+  ink: Mark[];
 }
 export interface Ask {
   sty: Sty;
@@ -27,7 +29,7 @@ export interface Ask {
 
 /** 横线纸和方格纸：每一行都要落在线上 */
 const LINE: Partial<Record<Sty, number>> = { H1: 37, H5: 36 };
-type Mark = [string, "h" | "u" | "o", string];
+export type Mark = [string, "h" | "u" | "o", string];
 /** 哪些字用荧光笔、画线、画圈 */
 const INK: Partial<Record<Sty, Mark[]>> = {
   H1: [[".a", "u", R], [".w", "u", R]],
@@ -244,10 +246,11 @@ export async function draw(a: Ask): Promise<Drawn> {
   await loadFonts(FAMS[a.sty], textOf(a));
   const [e, bd] = blank(a);
   const used = a.mode === "F" ? layBlocks(a, bd) : layNews(a, bd);
-  ink(e, a.mode === "F" ? (INK[a.sty] ?? []) : inkNews(a.sty));
+  const marks = a.mode === "F" ? (INK[a.sty] ?? []) : inkNews(a.sty);
+  ink(e, marks);
   const left = free(bd);
   const html = e.outerHTML;
   e.remove();
-  return { html, used, left };
+  return { html, used, left, ink: marks };
 }
 

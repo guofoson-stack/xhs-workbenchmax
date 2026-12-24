@@ -26,13 +26,12 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
 
   async function start(list: File[]) {
     if (busy || !list.length) return;
-    const word = list.find((f) => /\.docx?$/i.test(f.name));
-    if (word) return setErr("Word 还不能直接读，先在 Word 里另存为 PDF 再传。");
-    const files = list.filter((f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name));
-    if (!files.length) return setErr("这里只收 PDF。");
+    if (list.some((f) => /\.doc$/i.test(f.name))) return setErr("老格式的 .doc 读不了，先在 Word 里另存为 .docx 再传。");
+    const files = list.filter((f) => f.type === "application/pdf" || /\.(pdf|docx)$/i.test(f.name));
+    if (!files.length) return setErr("这里只收 PDF 和 Word。");
     setErr("");
     stop.current = false;
-    const now: Row[] = files.map((f) => ({ name: f.name.replace(/\.pdf$/i, "").slice(0, 60), state: "wait", say: "排队" }));
+    const now: Row[] = files.map((f) => ({ name: f.name.replace(/\.(pdf|docx)$/i, "").slice(0, 60), state: "wait", say: "排队" }));
     const set = (i: number, r: Partial<Row>) => {
       now[i] = { ...now[i], ...r };
       setRows([...now]); // 切走了也记着，回来看到的不会一直是“正在存”
@@ -46,7 +45,8 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
       }
       set(i, { state: "run", say: "正在打开" });
       try {
-        const r = await uploadPdf(f, now[i].name, (say) => set(i, { say }), () => stop.current);
+        const word = /\.docx$/i.test(f.name) ? await import("@/lib/reader/word") : null;
+        const r = word ? await word.uploadWord(await word.readWord(f), now[i].name) : await uploadPdf(f, now[i].name, (say) => set(i, { say }), () => stop.current);
         set(i, r.existed ? { state: "old", say: r.name === now[i].name ? "已经传过，不用再传" : `已经传过，叫“${r.name}”`, id: r.id } : { state: "ok", say: "读好了，去核对", id: r.id });
       } catch (e) {
         set(i, { state: "bad", say: e instanceof Stopped ? "停下了，没有保存" : (e as Error).message });
@@ -83,10 +83,10 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
           void start([...e.dataTransfer.files]);
         }}
       >
-        点这里选 PDF，或者把文件拖进来。可以一次选几份
+        点这里选 PDF 或 Word，或者把文件拖进来。可以一次选几份
         <input
           type="file"
-          accept=".pdf,application/pdf"
+          accept=".pdf,.docx"
           multiple
           disabled={busy}
           className="sr-only"
@@ -112,7 +112,7 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
           ))}
         </ul>
       )}
-      <p className="mt-3 text-[13px] text-muted">读文字、分段都在你这台电脑上完成，不用 AI。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份。"}</p>
+      <p className="mt-3 text-[13px] text-muted">读文字、分段都在你这台电脑上完成，不用 AI。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份。押题卷和真题在做笔记时传，会自动认出来。"}</p>
     </dialog>
   );
 }

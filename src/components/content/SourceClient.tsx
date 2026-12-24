@@ -179,7 +179,7 @@ export default function SourceClient({ id }: { id: string }) {
               )}
             </div>
           ) : (
-            <div className="card text-sm text-muted">这一页的图没存下来</div>
+            <div className="card text-sm text-muted">这一页没有原图。Word 资料都这样，核对时打开原来的 Word 对着看，里面的图片和公式没有收进来</div>
           )}
         </section>
         <section>

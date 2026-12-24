@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 画布和原型同一套，直接给浏览器用，不经过构建
+    "public/flow/**",
   ]),
 ]);
 

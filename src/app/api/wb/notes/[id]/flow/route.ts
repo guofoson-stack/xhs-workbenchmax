@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { get, parseJsonCol, run, tx } from "@/lib/db";
-import { noteOf } from "@/lib/factory";
-import type { Spec } from "@/lib/factoryTypes";
+import { get, run, tx } from "@/lib/db";
+import { noteOf, specOf } from "@/lib/factory";
 import { HttpError, errorResponse, requireAdmin, requireUser } from "@/lib/session";
 import { canEdit, log, patchTicket, ticketOf } from "@/lib/tickets";
 import { MAX_TITLE } from "@/lib/ticketTypes";
@@ -32,8 +31,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         mine();
         need("making");
         if (!t.owner_id) throw new HttpError(400, "先定好谁做，再提交");
-        const spec = parseJsonCol<Spec | null>(t.spec, null);
-        const want = spec?.vers[spec.v]?.length ?? 0;
+        const spec = specOf(t.spec);
+        const want = spec?.vers?.[spec.v]?.length ?? 0;
         const have = get<{ n: number }>("select count(*) as n from ticket_images where ticket_id = ?", id)!.n;
         if (!want) throw new HttpError(400, "还没有次图，先到第 4 步选内容");
         if (!t.cover_path || have !== want) throw new HttpError(409, "图没有传全，再点一次提交");

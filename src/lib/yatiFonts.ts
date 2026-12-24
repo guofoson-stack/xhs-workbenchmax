@@ -2,6 +2,7 @@ import "server-only";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { WORKBENCH_HOME } from "@/lib/config";
 
 /** 做图要用的字体：印刷体直接用依赖包里切好的，手写体由 scripts/fonts.mjs 切。装不上的字体不列出来，页面会用别的代替 */
 const ROOT = process.cwd();
@@ -19,7 +20,53 @@ const PRINT: { fam: string; pkg: string; css: string; weight: string; dir?: stri
   { fam: "WB Xiaolai", pkg: "@chinese-fonts/xiaolai", css: "dist/Xiaolai/result.css", weight: "400", dir: "dist/Xiaolai" },
   { fam: "WB Kuaile", pkg: "@fontsource/zcool-kuaile", css: "400.css", weight: "400" },
   { fam: "WB Huangyou", pkg: "@fontsource/zcool-qingke-huangyou", css: "400.css", weight: "400" },
+  // 画布上选字体用的，名字和原来的一样
+  { fam: "Ma Shan Zheng", pkg: "@fontsource/ma-shan-zheng", css: "400.css", weight: "400" },
+  { fam: "Long Cang", pkg: "@fontsource/long-cang", css: "400.css", weight: "400" },
+  { fam: "Liu Jian Mao Cao", pkg: "@fontsource/liu-jian-mao-cao", css: "400.css", weight: "400" },
+  { fam: "Zhi Mang Xing", pkg: "@fontsource/zhi-mang-xing", css: "400.css", weight: "400" },
+  { fam: "ZCOOL XiaoWei", pkg: "@fontsource/zcool-xiaowei", css: "400.css", weight: "400" },
+  { fam: "Bebas Neue", pkg: "@fontsource/bebas-neue", css: "400.css", weight: "400" },
+  { fam: "Montserrat", pkg: "@fontsource-variable/montserrat", css: "index.css", weight: "100 900" },
+  { fam: "Oswald", pkg: "@fontsource-variable/oswald", css: "index.css", weight: "200 700" },
+  { fam: "Playfair Display", pkg: "@fontsource-variable/playfair-display", css: "index.css", weight: "400 900" },
+  { fam: "Caveat", pkg: "@fontsource-variable/caveat", css: "index.css", weight: "400 700" },
+  ...["400", "700", "900"].flatMap((w) => [
+    { fam: "Poppins", pkg: "@fontsource/poppins", css: `${w}.css`, weight: w },
+    { fam: "Barlow Condensed", pkg: "@fontsource/barlow-condensed", css: `${w}.css`, weight: w },
+  ]),
 ];
+
+/** 26 款好看的中文字体，一共 80 多 MB，不跟着程序走：谁先用到哪款就下载哪款，存在数据文件夹里，全组共用 */
+const MORE = path.join(/*turbopackIgnore: true*/ WORKBENCH_HOME, "data", "字体");
+const FROM = ["https://raw.githubusercontent.com/guofoson-stack/xhs-workbenchmax/flow-fonts", "https://cdn.jsdelivr.net/gh/guofoson-stack/xhs-workbenchmax@flow-fonts"];
+const loading = new Map<string, Promise<Buffer | null>>();
+async function moreFile(file: string) {
+  const at = path.join(/*turbopackIgnore: true*/ MORE, file);
+  const have = await fs.promises.readFile(at).catch(() => null);
+  if (have) return have;
+  const old = loading.get(file);
+  if (old) return old;
+  const job = (async () => {
+    for (const base of FROM) {
+      try {
+        const r = await fetch(`${base}/${file}`, { signal: AbortSignal.timeout(60000) });
+        const buf = r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+        if (!buf || buf.toString("latin1", 0, 4) !== "wOF2") continue;
+        await fs.promises.mkdir(MORE, { recursive: true });
+        await fs.promises.writeFile(`${at}.${process.pid}`, buf);
+        await fs.promises.rename(`${at}.${process.pid}`, at);
+        return buf;
+      } catch {
+        // 这个地址连不上，换下一个
+      }
+    }
+    return null;
+  })();
+  loading.set(file, job);
+  void job.finally(() => loading.delete(file));
+  return job;
+}
 
 const read = (...p: string[]) => fs.readFileSync(path.join(/*turbopackIgnore: true*/ ROOT, ...p), "utf8");
 const face = (fam: string, weight: string, url: string, range: string) => `@font-face{font-family:'${fam}';font-weight:${weight};font-display:swap;src:url(/api/yati/fonts/${url}) format('woff2');unicode-range:${range}}`;
@@ -59,6 +106,10 @@ export function fontCss() {
       if (key === "J8") out.push(face("WB Hand8", "400", `hand/${key}-${i + 1}.woff2`, plainOnly(range)));
     });
   }
+  // 画布上能选的字体：名单在 public/flow/fonts.css
+  try {
+    out.push(read("public", "flow", "fonts.css"));
+  } catch {}
   return out.join("\n");
 }
 
@@ -76,6 +127,7 @@ export async function fontFile(dir: string, file: string): Promise<Buffer | null
   if (!/^[\w.-]+\.woff2$/.test(file)) return null;
   const print = PRINT[Number(dir.match(/^p(\d+)$/)?.[1] ?? -1)];
   if (print) return fs.promises.readFile(path.join(/*turbopackIgnore: true*/ MODULES, print.pkg, print.dir ?? "files", file)).catch(() => null);
+  if (dir === "more") return moreFile(file);
   if (dir !== "hand") return null;
   const at = path.join(/*turbopackIgnore: true*/ CACHE, file);
   for (let i = 0; i < 240; i++) {

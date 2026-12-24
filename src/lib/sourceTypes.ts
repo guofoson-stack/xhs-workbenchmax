@@ -1,3 +1,4 @@
+import type { Subject } from "@/lib/factoryTypes";
 import type { Box, Fill } from "@/lib/reader/scan";
 import type { Kind, Piece, Quiz, Shot } from "@/lib/reader/blocks";
 
@@ -31,6 +32,9 @@ export interface Source {
   /** 要留意的有几段 */
   warns: number;
   can_delete: boolean;
+  /** 哪一类，省情市情还要写是哪里的 */
+  subject: Subject;
+  area: string;
 }
 
 export interface PieceRow {

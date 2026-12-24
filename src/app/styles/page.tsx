@@ -1,26 +1,29 @@
 "use client";
 import { useState } from "react";
-import { Shot } from "@/components/wb/note/Shot";
-import type { Look } from "@/components/wb/note/asks";
 import { Dlg, Err, Wait, toast, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
-import { LAY, STY, TOPS, canTop, type Lay, type Mode, type Sty, type Top } from "@/lib/draw/meta";
-import type { Img, Kit } from "@/lib/factoryTypes";
+import { PAPERS, STY } from "@/lib/draw/meta";
+import type { Kit } from "@/lib/factoryTypes";
 
-type See = { sty: Sty; lay: Lay | "Z" | "TOP" };
-/** 样式和排版：14 种样式配 4 种排版，用你们自己的资料出的样图 */
+const GROUPS: { title: string; note: string; list: [string, string][] }[] = [
+  ...STY.map((g) => ({ title: g.group, note: g.group === "地标风景" ? "知识点用，要先传这个城市的照片" : "知识点用", list: g.list.map(([k, no, n]): [string, string] => [k, `${no} ${n}`]) })),
+  { title: "手写批注", note: "卷子用", list: PAPERS.filter((p) => p[0][0] === "a") },
+  { title: "红字答案", note: "卷子用", list: PAPERS.filter((p) => p[0][0] === "b") },
+  { title: "正式考场", note: "卷子用，答案在最后一张", list: PAPERS.filter((p) => p[0][0] === "c") },
+];
+const Img = ({ k, name }: { k: string; name: string }) => (
+  <span className="pg sh">
+    {/* eslint-disable-next-line @next/next/no-img-element -- 跟着程序走的样图 */}
+    <img src={`/flow/i/s-${k}.webp`} alt={name} loading="lazy" />
+  </span>
+);
+
+/** 样式和版式：知识点 14 种样式，卷子 16 种版式。样图里的字是举例，不是真资料 */
 export default function StylesPage() {
   const { d, err, load, put } = useLoad<{ kit: Kit }>("/api/wb/kit");
-  const [see, setSee] = useState<See | null>(null);
+  const [see, setSee] = useState<[string, string] | null>(null);
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
   const kit = d.kit;
-  const img = (m: Mode): Img | null => {
-    const r = kit.rows.find((x) => x.mode === m && x.subject === "公基") ?? kit.rows.find((x) => x.mode === m);
-    return r ? { id: "sample" + m, src: r.src, mode: m, a: r.segs[0].a } : null;
-  };
-  const ex = kit.exams.find((e) => kit.photos.some((p) => p.city === e.city)) ?? kit.exams[0];
-  const look = (sty: Sty, lay: Lay, top: Top = ""): Look => ({ sty, lay, top, ex: ex?.short || ex?.name || "考试名", city: ex?.city ?? "" });
-  const F = img("F");
   const flip = async (k: string) => {
     const on = kit.off.includes(k);
     const off = on ? kit.off.filter((x) => x !== k) : [...kit.off, k];
@@ -33,92 +36,42 @@ export default function StylesPage() {
       load();
     }
   };
-  const name = (s: Sty) => STY.flatMap((g) => g.list).find((x) => x[0] === s)!;
-  const big = see && {
-    title: `${name(see.sty)[1]} ${name(see.sty)[2]}`,
-    list:
-      see.lay === "Z"
-        ? (["S", "Q"] as const).map((m) => ({ k: m === "S" ? "时政速记" : "时政题", i: img(m), l: look(see.sty, "A") }))
-        : see.lay === "TOP"
-          ? TOPS.map(([t, n]) => ({ k: n, i: F, l: look(see.sty, "A", t) }))
-          : [{ k: LAY.find((l) => l[0] === see.lay)![1], i: F, l: look(see.sty, see.lay) }],
-  };
   return (
     <>
-      <div className="hd">
-        <p className="mut">
-          点图放大。{kit.me.admin ? "点“开着”可以关掉一个搭配，关掉后做图时会标成不建议。" : "关了的搭配，做图时会标成不建议。开关由管理员定。"}
-        </p>
-      </div>
-      {!F && <p className="card">还没有能用的资料，先去“内容”里传一份，这里才能出样图。</p>}
-      <div className="scroll">
-        <table className="mx">
-          <thead>
-            <tr>
-              <th>样式</th>
-              {LAY.map((l) => (
-                <th key={l[0]} style={{ textAlign: "center" }}>
-                  {l[1]}
-                </th>
-              ))}
-              <th style={{ textAlign: "center" }}>时政两种</th>
-              <th style={{ textAlign: "center" }}>顶部四种</th>
-            </tr>
-          </thead>
-          <tbody>
-            {STY.flatMap((g) => g.list).map(([s, no, n]) => (
-              <tr key={s}>
-                <td>
-                  <b>
-                    {no} {n}
-                  </b>
-                </td>
-                {LAY.map(([l, ln]) => {
-                  const off = kit.off.includes(s + l);
-                  return (
-                    <td key={l}>
-                      <span style={{ display: "inline-grid", gap: 6, justifyItems: "center" }}>
-                        <button className="th" disabled={!F} aria-label={`放大 ${no} ${ln}`} onClick={() => setSee({ sty: s, lay: l })}>
-                          {F ? <Shot kit={kit} img={F} list={[F]} look={look(s, l)} label={`${no} ${n}，${ln}`} /> : <span className="pg sh" />}
-                        </button>
-                        <button className="sw" aria-pressed={!off} disabled={!kit.me.admin} aria-label={`${no} 配 ${ln}：${off ? "关了" : "开着"}`} onClick={() => flip(s + l)}>
-                          {off ? "关了" : "开着"}
-                        </button>
-                      </span>
-                    </td>
-                  );
-                })}
-                <td>
-                  <button className="gh sm" disabled={!img("S")} onClick={() => setSee({ sty: s, lay: "Z" })}>
-                    看两张
-                  </button>
-                </td>
-                <td>
-                  {canTop(s) ? (
-                    <button className="gh sm" disabled={!F} onClick={() => setSee({ sty: s, lay: "TOP" })}>
-                      看四张
-                    </button>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {big && (
-        <Dlg big title={big.title} onClose={() => setSee(null)}>
-          <div className={big.list.length > 1 ? "two" : ""} style={big.list.length > 1 ? undefined : { maxWidth: 720, margin: "auto" }}>
-            {big.list.map((x) =>
-              x.i ? (
-                <figure key={x.k} style={{ margin: 0 }}>
-                  <Shot kit={kit} img={x.i} list={[x.i]} look={x.l} label={x.k} />
-                  <figcaption className="mut" style={{ marginTop: 6 }}>
-                    {x.k}
-                  </figcaption>
-                </figure>
-              ) : null,
-            )}
+      <p className="mut" style={{ marginBottom: 16 }}>
+        点图放大。样图里的字只是举例。{kit.me.admin ? "点“开着”可以关掉一种，关掉后做图时会标成不建议。" : "哪几种不建议用，由管理员定。"}
+      </p>
+      {GROUPS.map((g) => (
+        <section key={g.title} style={{ marginBottom: 26 }}>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <h2>{g.title}</h2>
+            <span className="mut">{g.note}</span>
           </div>
+          <div className="pk w">
+            {g.list.map(([k, n]) => {
+              const off = kit.off.includes(k + "B");
+              return (
+                <div key={k} className="st" style={{ gap: 8 }}>
+                  <button aria-label={`放大 ${n}`} onClick={() => setSee([k, n])}>
+                    <Img k={k} name={n} />
+                  </button>
+                  <div className="row sp">
+                    <b>{n}</b>
+                    {(kit.me.admin || off) && (
+                      <button className="sw" aria-pressed={!off} disabled={!kit.me.admin} aria-label={`${n}：${off ? "关了" : "开着"}`} onClick={() => flip(k + "B")}>
+                        {off ? "关了" : "开着"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+      {see && (
+        <Dlg title={see[1]} onClose={() => setSee(null)}>
+          <Img k={see[0]} name={see[1]} />
         </Dlg>
       )}
     </>

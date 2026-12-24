@@ -1,89 +1,57 @@
 "use client";
 import { api } from "@/lib/api";
-import { COVER_H, COVER_W, coverFams, coverHtml, engine } from "@/lib/draw/cover";
-import { IMG_H, IMG_W } from "@/lib/draw/meta";
-import { FAMS, snap, type Out } from "@/lib/draw/stage";
+import { snap, type Out } from "@/lib/draw/stage";
 import type { Kit, NoteFull } from "@/lib/factoryTypes";
 import { fileUrl } from "@/lib/ticketTypes";
-import { drawImg } from "./asks";
+import type { FlowApi } from "./bridge";
 
 /** 出图：导出、提交、打包 */
 
-/** 自己传的首图：居中裁成 3:4 */
-async function crop(path: string, o: Out): Promise<Blob> {
-  const im = new Image();
-  im.src = fileUrl(path);
-  await im.decode().catch(() => {
-    throw new Error("自己传的首图打不开了，重新传一张");
-  });
-  const w = o.w ?? IMG_W;
-  const h = Math.round((w * IMG_H) / IMG_W);
-  const k = Math.max(w / im.naturalWidth, h / im.naturalHeight);
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const x = c.getContext("2d")!;
-  x.fillStyle = "#fff";
-  x.fillRect(0, 0, w, h);
-  x.imageSmoothingQuality = "high";
-  x.drawImage(im, (w - im.naturalWidth * k) / 2, (h - im.naturalHeight * k) / 2, im.naturalWidth * k, im.naturalHeight * k);
-  return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("首图没有导出来，再点一次试试"))), o.type === "PNG" ? "image/png" : "image/jpeg", o.quality === "标准" ? 0.82 : 0.94));
-}
 /** 导出一张。i 为 -1 是首图 */
-export async function render(note: NoteFull, kit: Kit, i: number, o: Out): Promise<Blob> {
-  const s = note.spec;
-  if (i < 0) {
-    if (s.cov.own) return crop(s.cov.own, o);
-    const html = await coverHtml(s.cov, note.city);
-    return snap(html, coverFams(html), o, COVER_W, COVER_H);
-  }
-  const list = s.vers[s.v];
-  const d = await drawImg(kit, list[i], list, { sty: s.sty, lay: s.lay, top: s.top, ex: note.ex, city: note.city, ed: s.ed[list[i].id] });
-  return snap(d.html, FAMS[s.sty], o);
+export async function render(flow: FlowApi, i: number, o: Out): Promise<Blob> {
+  const [html, extra] = [await flow.html(i), await flow.extra()];
+  return snap(html, extra, o);
 }
-const ext = (o: Out) => (o.type === "PNG" ? "png" : "jpg");
+export const ext = (o: Out) => (o.type === "PNG" ? "png" : "jpg");
 
 /** 把成品一张一张存到主机上 */
-export async function saveFinal(note: NoteFull, kit: Kit, o: Out, tell: (n: number, all: number) => void) {
-  const all = note.spec.vers[note.spec.v].length + 1;
+export async function saveFinal(id: string, flow: FlowApi, o: Out, tell: (n: number, all: number) => void) {
+  const all = flow.count() + 1;
   for (let i = 0; i < all; i++) {
     tell(i + 1, all);
     const f = new FormData();
     f.set("kind", "final");
     f.set("i", String(i));
-    f.set("file", new File([await render(note, kit, i - 1, o)], `${i}.${ext(o)}`));
-    await api(`/api/wb/notes/${note.id}/images`, { form: f });
+    f.set("file", new File([await render(flow, i - 1, o)], `${i}.${ext(o)}`));
+    await api(`/api/wb/notes/${id}/images`, { form: f });
   }
 }
 
-/* 今日里的小图：改完停两秒，在后台换掉。离开这一页也会接着做完 */
-const last = new Map<string, string>();
-const wait = new Map<string, ReturnType<typeof setTimeout>>();
-export function thumbLater(note: NoteFull, kit: Kit) {
-  const s = note.spec;
-  const list = s.vers[s.v];
-  const sig = JSON.stringify([s.cov, s.sty, s.top, s.lay, list[0], list[0] && s.ed[list[0].id], note.ex]);
-  if (last.get(note.id) === sig || (!last.has(note.id) && note.thumb)) {
-    last.set(note.id, sig);
-    return;
+/* 今日里的小图：改完停一会儿，在后台换掉。画过什么记在浏览器里，没变就不重画 */
+const KEY = "wb-thumb:";
+const hash = (s: string) => {
+  let h = 7;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return String(h);
+};
+const busy = new Set<string>();
+export async function saveThumb(id: string, flow: FlowApi) {
+  const sig = hash(flow.sig());
+  if (busy.has(id) || flow.busy() || localStorage.getItem(KEY + id) === sig) return;
+  busy.add(id);
+  try {
+    const o: Out = { type: "JPG", quality: "标准", w: 360 };
+    const f = new FormData();
+    f.set("kind", "thumb");
+    f.set("cover", new File([await render(flow, -1, o)], "c.jpg"));
+    if (flow.count()) f.set("inner", new File([await render(flow, 0, o)], "i.jpg"));
+    await api(`/api/wb/notes/${id}/images`, { form: f });
+    localStorage.setItem(KEY + id, sig);
+  } catch {
+    // 小图没换成不影响做笔记，下次改动时再试
+  } finally {
+    busy.delete(id);
   }
-  clearTimeout(wait.get(note.id));
-  wait.set(
-    note.id,
-    setTimeout(async () => {
-      try {
-        const o: Out = { type: "JPG", quality: "标准", w: 360 };
-        const f = new FormData();
-        f.set("kind", "thumb");
-        f.set("cover", new File([await render(note, kit, -1, o)], "c.jpg"));
-        if (list[0]) f.set("inner", new File([await render(note, kit, 0, o)], "i.jpg"));
-        await api(`/api/wb/notes/${note.id}/images`, { form: f });
-        last.set(note.id, sig);
-      } catch {
-        // 小图没换成不影响做笔记，下次改动时再试
-      }
-    }, 2000),
-  );
 }
 
 export function download(b: Blob, name: string) {
@@ -96,15 +64,15 @@ export function download(b: Blob, name: string) {
 export const safeName = (s: string) => s.replace(/[\\/:*?"<>|\s]+/g, " ").trim().slice(0, 40) || "笔记";
 /** 图片包：按发布顺序编号，再放一份文案 */
 export async function pack(note: NoteFull) {
-  const { zip } = await engine();
-  const files: { name: string; data: Uint8Array }[] = [];
+  const { default: Zip } = await import("jszip");
+  const zip = new Zip();
   for (const [i, p] of note.images.entries()) {
     const r = await fetch(fileUrl(p));
     if (!r.ok) throw new Error(`第 ${i + 1} 张图没有读到，再点一次`);
-    files.push({ name: `${String(i + 1).padStart(2, "0")}${i ? "" : "-首图"}.${p.split(".").pop()}`, data: new Uint8Array(await r.arrayBuffer()) });
+    zip.file(`${String(i + 1).padStart(2, "0")}${i ? "" : "-首图"}.${p.split(".").pop()}`, await r.arrayBuffer());
   }
-  files.push({ name: "标题和正文.txt", data: new TextEncoder().encode("\ufeff" + `${note.title}\r\n\r\n${copyBody(note).replace(/\n/g, "\r\n")}`) });
-  download(zip(files), `${safeName(note.ex)} ${safeName(note.title ?? "")}.zip`);
+  zip.file("标题和正文.txt", "\ufeff" + `${note.title}\r\n\r\n${copyBody(note).replace(/\n/g, "\r\n")}`);
+  download(await zip.generateAsync({ type: "blob" }), `${safeName((note.title ?? "").includes(note.ex) ? note.title! : `${note.ex} ${note.title ?? ""}`)}.zip`);
 }
 export const copyBody = (n: NoteFull) => [n.body.trim(), n.tags.map((t) => "#" + t).join(" ")].filter(Boolean).join("\n\n");
 /** 用局域网地址打开时，浏览器不给直接复制，换老办法 */
@@ -122,3 +90,18 @@ export async function copyText(t: string) {
   a.remove();
   if (!ok) throw new Error("浏览器没让复制，请手动选中再复制");
 }
+
+/* 格式和质量：每个人在自己电脑上记住上次选的，没选过就按设置里的来 */
+const OUT = "wb-out";
+export function outOf(kit: Kit): Out {
+  try {
+    const o = JSON.parse(localStorage.getItem(OUT) ?? "");
+    if (/^(PNG|JPG)$/.test(o.type) && /^(高|标准)$/.test(o.quality)) return o;
+  } catch {}
+  return { type: kit.set.type, quality: kit.set.quality };
+}
+export const setOut = (o: Out) => {
+  try {
+    localStorage.setItem(OUT, JSON.stringify({ type: o.type, quality: o.quality }));
+  } catch {}
+};

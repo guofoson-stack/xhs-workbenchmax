@@ -67,10 +67,10 @@ const allFaces = (): Promise<Face[]> =>
         .map((b): Face => ({
           css: b,
           fam: b.match(/font-family:'([^']+)'/)![1],
-          weight: b.match(/font-weight:([^;]+)/)![1],
+          weight: b.match(/font-weight:([^;}]+)/)![1],
           url: b.match(/url\(([^)]+)\)/)![1],
-          range: b
-            .match(/unicode-range:([^}]+)/)![1]
+          // 没写范围的，就是所有字都归它管
+          range: (b.match(/unicode-range:([^;}]+)/)?.[1] ?? "U+0-10FFFF")
             .split(",")
             .map((x) => {
               const [a, z = a] = x.trim().slice(2).split("-").map((h) => parseInt(h, 16));
@@ -142,24 +142,50 @@ export interface Out {
   /** 出多宽，默认 1242 */
   w?: number;
 }
-/** 把用到的字体和图片都嵌进去，再画到画布上。w、h 是网页本身的大小 */
-export async function snap(html: string, fams: string[], o: Out, w = IMG_W, h = IMG_H): Promise<Blob> {
-  await sheet();
+/** 画布成品要的东西：样式表，和用户自己传的字体（已经是能嵌进去的写法） */
+export interface Extra {
+  css: string;
+  mine: string[];
+}
+/** 要哪几个字体文件：名字、字、粗细都对得上的 */
+async function facesOf(html: string, text: string, fams: string[]) {
+  const chars = [...new Set(text)].map((c) => c.codePointAt(0)!);
+  const weights = [400, ...[...html.matchAll(/font-weight:\s*(\d+|bold)/g)].map((m) => (m[1] === "bold" ? 700 : +m[1]))];
+  const mine = (await allFaces()).filter((f) => fams.includes(f.fam) && chars.some((c) => f.range.some(([a, b]) => c >= a && c <= b)));
+  const fits = (f: Face) => {
+    const [a, b = a] = f.weight.trim().split(/\s+/).map(Number);
+    return weights.some((w) => w >= a && w <= b);
+  };
+  const need = mine.filter((f) => fits(f) || !mine.some((o) => o.fam === f.fam && fits(o)));
+  return Promise.all(need.map(async (f) => "@font-face" + f.css.replace(/url\([^)]+\)/, `url(${await (f.data ??= base64(f.url).catch((e) => ((f.data = undefined), Promise.reject(e))))})`)));
+}
+/** 导出画布上的一张。画面里的长度单位跟着宽度走，先换成死的像素，再把用到的字体和图片都嵌进去 */
+export async function snap(html: string, x: Extra, o: Out): Promise<Blob> {
+  const [w, h] = [IMG_W, IMG_H];
+  const px = (s: string) => s.replace(/(-?[\d.]+(?:e-?\d+)?)cqw/g, (_, v) => `${+((+v * w) / 100).toFixed(3)}px`);
   const d = document.createElement("div");
-  d.innerHTML = html;
+  d.innerHTML = px(html);
   const page = d.firstElementChild as HTMLElement;
-  const text = new Set([...((page.textContent ?? "") + "：.、备忘录完成0123456789")].map((c) => c.codePointAt(0)!));
-  const need = (await allFaces()).filter((f) => fams.includes(f.fam) && [...text].some((c) => f.range.some(([a, b]) => c >= a && c <= b)));
-  const fonts = await Promise.all(need.map(async (f) => "@font-face" + f.css.replace(/url\([^)]+\)/, `url(${await (f.data ??= base64(f.url).catch((e) => ((f.data = undefined), Promise.reject(e))))})`)));
+  const fams = [...new Set([...html.matchAll(/(?:&quot;|&#34;|&#39;|["'])((?:WB|Zk|My) [\w ]+?|Ma Shan Zheng|Long Cang|Liu Jian Mao Cao|Zhi Mang Xing|ZCOOL XiaoWei|Bebas Neue|Montserrat|Oswald|Playfair Display|Caveat|Poppins|Barlow Condensed)(?:&quot;|&#34;|&#39;|["'])/g)].map((m) => m[1]).concat("WB Sans"))];
+  const fonts = await facesOf(html, (page.textContent ?? "") + "0123456789.、：", fams);
   await Promise.all(
     [...page.querySelectorAll("img")].map(async (i) => {
       const src = i.getAttribute("src");
       if (src && !src.startsWith("data:")) i.setAttribute("src", await base64(src));
     }),
   );
+  // 写在样式里的图片
+  for (const e of [page, ...page.querySelectorAll<HTMLElement>("[style*='url(']")]) {
+    const s = e.getAttribute("style") ?? "";
+    const urls = [...new Set([...s.matchAll(/url\((["']?)(?!data:|#)([^)"']+)\1\)/g)].map((m) => m[2]))];
+    if (!urls.length) continue;
+    let now = s;
+    for (const u of urls) now = now.replaceAll(u, await base64(u));
+    e.setAttribute("style", now);
+  }
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
-  const W = o.w ?? IMG_W;
+  const W = o.w ?? w;
   const H = Math.round((W * h) / w);
   svg.setAttribute("width", String(W));
   svg.setAttribute("height", String(H));
@@ -168,7 +194,7 @@ export async function snap(html: string, fams: string[], o: Out, w = IMG_W, h = 
   fo.setAttribute("width", String(w));
   fo.setAttribute("height", String(h));
   const st = document.createElement("style");
-  st.textContent = fonts.join("") + cssText;
+  st.textContent = `${fonts.join("")}${x.mine.filter((f) => fams.some((n) => f.includes(`'${n}'`))).join("")}${px(x.css)}.pg.sc{width:${w}px!important;height:${h}px!important;aspect-ratio:auto!important;border-radius:0!important;box-shadow:none!important;container-type:normal!important}`;
   fo.append(st, page);
   svg.append(fo);
   const img = new Image();
@@ -179,7 +205,8 @@ export async function snap(html: string, fams: string[], o: Out, w = IMG_W, h = 
     URL.revokeObjectURL(url);
   }
   await img.decode();
-  await new Promise((r) => setTimeout(r, 120));
+  // 嵌进去的字体要一会儿才生效
+  await new Promise((r) => setTimeout(r, 150));
   const cv = document.createElement("canvas");
   cv.width = W;
   cv.height = H;

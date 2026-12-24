@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 const TABS = [
   ["/content", "内容"],
   ["/photos", "地标照片"],
-  ["/styles", "样式和排版"],
+  ["/styles", "样式和版式"],
   ["/hits", "爆款对标"],
 ] as const;
 

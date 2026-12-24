@@ -30,6 +30,7 @@ export const decomposeSystem = () => readPrompt("拆解提示词.md");
 export const researchSystem = () => readPrompt("考情研究提示词.md");
 export const paperSystem = () => readPrompt("题型题量提示词.md");
 export const ticketCopySystem = () => readPrompt("文案提示词.md");
+export const paperNoteSystem = () => readPrompt("押题批注提示词.md");
 
 export function decomposeUser(input: {
   title: string;

@@ -1,9 +1,9 @@
 "use client";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { refreshMe } from "@/components/useMe";
 import AddHit, { type FromBook } from "@/components/wb/AddHit";
-import NewNote from "@/components/wb/NewNote";
-import { Pic } from "@/components/wb/note/Shot";
+import { Pic } from "@/components/wb/note/Pic";
 import { Ask, Dlg, Err, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import type { Hit } from "@/lib/factoryTypes";
@@ -13,7 +13,7 @@ export default function HitsPage() {
   const { d, err, load } = useLoad<{ hits: Hit[]; days: number; heat: number; admin: boolean }>("/api/wb/hits");
   const [add, setAdd] = useState<FromBook | true | null>(null);
   const [see, setSee] = useState<Hit | null>(null);
-  const [make, setMake] = useState<Hit | null>(null);
+  const router = useRouter();
   const [del, setDel] = useState<Hit | null>(null);
   const [q, setQ] = useState("");
   const [n, setN] = useState(60);
@@ -103,7 +103,7 @@ export default function HitsPage() {
                       </button>
                     )
                   ) : h.fit ? (
-                    <button className="gh sm" onClick={() => setMake(h)}>
+                    <button className="gh sm" onClick={() => router.push(`/note/new?hit=${h.id}`)}>
                       照它新建笔记
                     </button>
                   ) : (
@@ -162,7 +162,7 @@ export default function HitsPage() {
                   </>
                 )}
                 {see.fit && (
-                  <button className="btn" onClick={() => (setMake(see), setSee(null))}>
+                  <button className="btn" onClick={() => router.push(`/note/new?hit=${see.id}`)}>
                     照它新建笔记
                   </button>
                 )}
@@ -176,7 +176,6 @@ export default function HitsPage() {
           </div>
         </Dlg>
       )}
-      {make && <NewNote hit={make} onClose={() => setMake(null)} />}
       {add && <AddHit key={add === true ? "add" : "book"} from={add === true ? undefined : add} onClose={() => setAdd(null)} onDone={load} />}
       {del && (
         <Ask

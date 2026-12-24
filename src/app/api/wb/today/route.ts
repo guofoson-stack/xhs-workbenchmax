@@ -11,8 +11,8 @@ export async function GET() {
   try {
     const me = await requireUser();
     const s = readSettings();
-    const cards = all<TicketDb & { kind: string | null; spec: string | null; sty: string | null; lay: string | null; cov: number | null; thumb: string | null; owner: string | null }>(
-      `select t.*, u.name as owner from tickets t left join users u on u.id = t.owner_id
+    const cards = all<TicketDb & { kind: string | null; spec: string | null; sty: string | null; lay: string | null; imgs: number; draft: string | null; cov: string | null; thumb: string | null; owner: string | null }>(
+      `select t.id, t.exam_id, t.exam_name, t.owner_id, t.status, t.due_at, t.sty, t.lay, t.cov, t.imgs, t.thumb, t.cover_path, t.review_note, t.title, u.name as owner from tickets t left join users u on u.id = t.owner_id
        where t.status in ('making','review','approved') or (t.status = 'published' and date(t.published_at) = date('now','localtime'))
        order by t.due_at is null, t.due_at, t.created_at`,
     ).map((t) => cardOf(t, me));

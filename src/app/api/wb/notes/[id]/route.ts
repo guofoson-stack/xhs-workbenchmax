@@ -1,6 +1,5 @@
 import { NextResponse, connection } from "next/server";
 import { all, get, run, tx } from "@/lib/db";
-import { isKind } from "@/lib/draw/meta";
 import { cleanSpec, dueOf, namesOf, noteOf, saveSpec } from "@/lib/factory";
 import { HttpError, errorResponse, requireUser } from "@/lib/session";
 import { canEdit, editable, examOf, log, patchTicket, removeImage, ticketOf } from "@/lib/tickets";
@@ -40,9 +39,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
       log(id, me, u.name ? `换成 ${u.name} 做` : "放回待做");
     }
     let again = false;
-    if (["exam_id", "kind", "note_id", "title", "body", "tags", "titles", "spec"].some((k) => b[k] !== undefined)) {
+    if (["exam_id", "note_id", "title", "body", "tags", "titles", "spec"].some((k) => b[k] !== undefined)) {
       editable(id, me);
-      if (isKind(b.kind)) cols.kind = b.kind;
       if (b.note_id !== undefined) {
         if (b.note_id && !get("select id from notes where id = ? and review <> 'rejected'", String(b.note_id))) throw new HttpError(404, "这篇对标不在了，换一篇");
         cols.note_id = b.note_id ? String(b.note_id) : null;
@@ -55,7 +53,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       if (b.exam_id !== undefined) {
         const e = examOf(String(b.exam_id));
         if (!e) throw new HttpError(400, "这个考试不在了，刷新一下");
-        // 图上、首图上、标题正文里写的考试名一起换掉
+        // 标题正文里写的考试名一起换掉。图上的由页面来换
         const [was, now] = [namesOf(t), namesOf({ exam_id: e.id, exam_name: e.name })];
         const swap = (s: string) => s.replaceAll(was.ex, now.ex);
         cols.exam_id = e.id;
@@ -68,7 +66,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       }
     }
     patchTicket(id, cols);
-    if (b.spec !== undefined) saveSpec(id, cleanSpec(b.spec, id), b.ends ?? {});
+    if (b.spec !== undefined) saveSpec(id, cleanSpec(b.spec, id), b.uses);
     // 只有换了考试或对标，页面才需要重新拿一遍
     if (again) return NextResponse.json(noteOf(id, me));
     return NextResponse.json({ ok: true, ...(b.title !== undefined || b.body !== undefined || b.tags !== undefined ? { checks: noteOf(id, me).note.checks } : {}) });
@@ -88,6 +86,7 @@ export async function DELETE(_req: Request, ctx: Ctx) {
     const imgs = all<{ path: string }>("select path from ticket_images where ticket_id = ?", id);
     tx(() => {
       run("delete from uses where ticket_id = ?", id);
+      run("delete from paper_uses where ticket_id = ?", id);
       run("delete from ticket_images where ticket_id = ?", id);
       patchTicket(id, { status: "dropped" });
       log(id, me, "不做了");

@@ -1,0 +1,53 @@
+"use client";
+import type { Drawn } from "@/lib/draw/page";
+import type { RowAsk } from "@/lib/draw/row";
+import type { Extra } from "@/lib/draw/stage";
+import type { Kit, NoteFull, Row, Spec, UseSet } from "@/lib/factoryTypes";
+import type { Word } from "@/lib/reader/word";
+
+/** 前 7 步在 public/flow/ 里（和原型是同一套代码），放在一个框里跑。这里是两边说话的约定 */
+
+/** 框里能叫的 */
+export interface Bridge {
+  note(): NoteFull | null;
+  kit(): Kit;
+  lane(): string;
+  api(url: string, opts?: { method?: string; json?: unknown }): Promise<unknown>;
+  url(path: string): string;
+  /** 排一张知识点 */
+  draw(row: Row, o: RowAsk): Promise<Drawn>;
+  save(spec: Spec, uses: UseSet): void;
+  /** 重新拿一遍资料、考试、照片 */
+  reload(): Promise<void>;
+  go(step: number): void;
+  create(exam: string): Promise<void>;
+  exam(id: string): Promise<void>;
+  putImage(data: string): Promise<string>;
+  readWord(f: File): Promise<Word>;
+  saveWord(w: Word, name: string, more: Record<string, string>): Promise<{ id: string; existed: boolean }>;
+  savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean }>;
+  download(i: number): Promise<void>;
+  /** 正在读文件，关网页要拦一下 */
+  busy(on: boolean): void;
+  size(): void;
+  ready(f: FlowApi): void;
+}
+/** 外面能叫的 */
+export interface FlowApi {
+  show(step: number): number;
+  /** 还差什么：[说明, 第几步, 第几张] */
+  problems(): [string, number, number][];
+  saveNow(): void;
+  settled(): Promise<void>;
+  refresh(): void;
+  count(): number;
+  html(i: number): Promise<string>;
+  extra(): Promise<Extra>;
+  sig(): string;
+  busy(): number;
+}
+declare global {
+  interface Window {
+    __flow?: Bridge;
+  }
+}

@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddExam } from "@/components/wb/AddExam";
-import NewNote from "@/components/wb/NewNote";
 import { Ask, Err, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import type { ExamRow } from "@/lib/factoryTypes";
@@ -11,8 +11,10 @@ import type { ExamRow } from "@/lib/factoryTypes";
 export default function HotPage() {
   const { d, err, load } = useLoad<{ exams: ExamRow[]; today: string }>("/api/wb/exams");
   const [sel, setSel] = useState("");
-  const [dlg, setDlg] = useState<{ t: "new"; id: string } | { t: "add" } | { t: "edit" } | { t: "del" } | null>(null);
+  const [dlg, setDlg] = useState<{ t: "add" } | { t: "edit" } | { t: "del" } | null>(null);
   const [act, busy, bad] = useAct();
+  const router = useRouter();
+  const start = (exam_id: string) => act(async () => router.push(`/note/${(await api<{ id: string }>("/api/wb/notes", { json: { exam_id } })).id}?s=2`));
   const [past, setPast] = useState(false);
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
   const left = (e: ExamRow) => Math.round((Date.parse(e.date) - Date.parse(d.today)) / 86400000);
@@ -59,7 +61,7 @@ export default function HotPage() {
                       <Tag t={x.photos ? "t4" : "t2"}>{x.photos ? "资料和照片都齐" : "缺地标照片"}</Tag>
                     </td>
                     <td className="r">
-                      <button className="gh sm" onClick={() => setDlg({ t: "new", id: x.id })}>
+                      <button className="gh sm" disabled={busy} onClick={() => start(x.id)}>
                         新建笔记
                       </button>
                     </td>
@@ -107,7 +109,7 @@ export default function HotPage() {
                 </li>
               </ul>
               {bad && <p className="bad">{bad}</p>}
-              <button className="btn" onClick={() => setDlg({ t: "new", id: e.id })}>
+              <button className="btn" disabled={busy} onClick={() => start(e.id)}>
                 用这个考试新建笔记
               </button>
               <div className="row">
@@ -137,7 +139,6 @@ export default function HotPage() {
           )}
         </div>
       )}
-      {dlg?.t === "new" && <NewNote exam={dlg.id} onClose={() => setDlg(null)} />}
       {dlg?.t === "add" && (
         <AddExam
           onClose={() => setDlg(null)}

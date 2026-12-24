@@ -1,329 +1,326 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBusy } from "@/components/content/useBusy";
 import { refreshMe } from "@/components/useMe";
 import { Dlg, Err, Tag, Wait, toast, useAct } from "@/components/wb/ui";
 import { api } from "@/lib/api";
-import { drawn, peek } from "@/lib/draw/cache";
-import { COVERS, layName, styNo } from "@/lib/draw/meta";
-import { rowOf, segOf } from "@/lib/factoryPick";
-import { LANES, STEPS, type Img, type Kit, type NoteFull } from "@/lib/factoryTypes";
-import { askOf, type Look } from "./asks";
-import Edit from "./Edit";
-import { download, render, safeName, thumbLater } from "./out";
-import { Cover, Pic, Shot } from "./Shot";
-import { STEP } from "./steps";
-import { useNote, type NoteApi } from "./useNote";
+import { drawRow } from "@/lib/draw/row";
+import { LANES, type NoteFull } from "@/lib/factoryTypes";
+import { fileUrl } from "@/lib/ticketTypes";
+import type { Bridge, FlowApi } from "./bridge";
+import { download, ext, outOf, render, safeName, saveThumb } from "./out";
+import { Pic } from "./Pic";
+import Publish from "./Publish";
+import { useNote, type Both, type NoteApi } from "./useNote";
+import Words from "./Words";
 
 export interface StepProps {
   api: NoteApi;
   note: NoteFull;
-  kit: Kit;
-  /** 现在这一版的图 */
-  list: Img[];
-  look: (i?: Img) => Look;
+  flow: FlowApi | null;
+  /** 一共几张次图 */
+  count: number;
   go: (step: number) => void;
-  /** 右边大图看第几张，-1 是首图 */
-  big: number;
-  setBig: (i: number) => void;
-  open: (d: Open) => void;
   again: () => void;
 }
-export type Open = { t: "zoom"; i: number } | { t: "edit"; i: number } | null;
 
-export const nameOf = (kit: Kit, i: Img) => rowOf(kit.rows, i)?.name ?? (i.src ? "资料不在了" : "旧版做的图");
-export const segName = (kit: Kit, i: Img) => segOf(kit.rows, i)?.title ?? "";
-
-/** 组装台：一篇笔记从第 1 步做到第 8 步 */
-export default function Note({ id }: { id: string }) {
+/**
+ * 一篇笔记从第 1 步做到第 9 步。
+ * 前 7 步在框里（public/flow/，和原型同一套），第 8、9 步在下面。id 为空是新建，选好考试才有编号。
+ */
+export default function Note({ id }: { id: string | null }) {
   const router = useRouter();
   const q = useSearchParams();
   const n = useNote(id);
-  const [dlg, open] = useState<Open>(null);
-  const [act, busy, err] = useAct();
-  const steps = useRef<HTMLElement>(null);
-  const note = n.s?.note;
-  const kit = n.s?.kit;
+  const { save, flush, load, put, cur, asking } = n;
+  const [flow, setFlow] = useState<FlowApi | null>(null);
+  const [ask, setAsk] = useState(false);
+  const [reading, setReading] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const thumb = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const live = useRef<FlowApi | null>(null);
+  useBusy(!!n.lost || reading);
+
+  const note = n.s?.note ?? null;
+  const can = !!note?.can_edit;
   const at = Number(q.get("s") ?? NaN);
-  const step = at >= 1 && at <= 8 ? at - 1 : note && note.st > 1 ? 7 : 0;
-  useBusy(!!n.lost);
-  // 右边大图：选样式、内容、排版和写标题时先看第 1 张次图，其他步骤看首图；点过小图就按点的来
-  const [seen, setSeen] = useState<{ step: number; i: number } | null>(null);
-  const big = seen?.step === step ? seen.i : step > 1 && step !== 7 ? 0 : -1;
-  const setBig = useCallback((i: number) => setSeen({ step, i }), [step]);
+  const [first, setFirst] = useState(0);
+  if (note && !first) setFirst(Math.min(9, Math.max(2, note.spec?.far ?? 2))); // 没写第几步，就从上次做到的地方接着
+  // 交上去的只看第 9 步；别人在做的只看图
+  const step = !note ? 1 : note.st > 1 ? 9 : !can ? 7 : at >= 1 && at <= 9 ? at : first;
 
-  const go = useCallback(
-    (i: number) => {
-      if (i === step) return;
-      history.pushState(null, "", `/note/${id}?s=${i + 1}`);
-      scrollTo(0, 0);
-    },
-    [id, step],
-  );
-  // 窄屏上步骤条是横着滑的，把现在这步露出来
-  useEffect(() => {
-    const c = steps.current?.querySelector<HTMLElement>("[aria-current]");
-    if (c && c.parentElement!.scrollWidth > c.parentElement!.clientWidth) c.parentElement!.scrollLeft = c.offsetLeft - 60;
-  }, [step, note?.id]);
+  const go = useCallback((s: number) => history.pushState(null, "", `/note/${id}?s=${s}`), [id]);
+  const size = useCallback(() => {
+    const f = frame.current;
+    const nav = f?.contentDocument?.getElementById("steps");
+    if (f && nav) f.style.setProperty("--nav", `${Math.ceil(nav.getBoundingClientRect().height)}px`);
+  }, []);
 
-  const spec = note?.spec;
-  // 旧版做好的笔记只有图，没有排版记录，按存好的图来看
-  const list = useMemo(() => {
-    const l = spec?.vers[spec.v] ?? NONE;
-    const more = note && note.st > 1 ? note.images.length - 1 - l.length : 0;
-    return more > 0 ? [...l, ...Array.from({ length: more }, (_, i): Img => ({ id: `old${i}`, src: "", mode: "F", a: 0 }))] : l;
-  }, [spec, note]);
-  const look = useCallback((i?: Img): Look => ({ sty: spec!.sty, lay: spec!.lay, top: spec!.top, ex: note!.ex, city: note!.city, ed: i && spec!.ed[i.id] }), [spec, note]);
-
-  // 图排好以后，记下每张实际用到第几段；今日里的小图也跟着换
-  const { ends, setSpec } = n;
-  const can = note?.can_edit;
-  useEffect(() => {
-    if (!note || !kit || !can) return;
-    let on = true;
-    const l = note.spec.vers[note.spec.v];
-    const asks = l.map((i) => ({ i, a: askOf(kit, i, l, { ...note.spec, ex: note.ex, city: note.city, ed: note.spec.ed[i.id] }) }));
-    Promise.all(asks.map(async ({ i, a }) => (a ? ([i, peek(a.key) ?? (await drawn(a.key, a.ask))] as const) : null))).then(
-      (r) => {
-        if (!on) return;
-        let news = false;
-        for (const x of r) {
-          if (!x || !x[1].used.length) continue;
-          const b = Math.max(...x[1].used);
-          if (ends.current[x[0].id] !== b) news = true;
-          ends.current[x[0].id] = b;
-        }
-        if (news) setSpec((s) => s);
-        thumbLater(note, kit);
+  // 框里的页面靠它拿数据、存数据。要在框打开之前放好
+  const from = q.get("again");
+  const hit = q.get("hit");
+  useLayoutEffect(() => {
+    const B: Bridge = {
+      note: () => cur.current?.note ?? null,
+      kit: () => cur.current!.kit,
+      lane: () => LANES[cur.current?.note?.st ?? 0],
+      api,
+      url: fileUrl,
+      draw: drawRow,
+      save: (spec, uses) => {
+        save({ spec, uses });
+        clearTimeout(thumb.current);
+        thumb.current = setTimeout(() => id && live.current && saveThumb(id, live.current), 2500);
       },
-      () => {},
-    );
-    return () => {
-      on = false;
+      reload: load,
+      go,
+      size,
+      create: async (exam) => {
+        const j = await api<{ id: string }>("/api/wb/notes", { json: { exam_id: exam, ...(from ? { again: from } : {}), ...(hit ? { note_id: hit } : {}) } });
+        router.replace(`/note/${j.id}?s=2`);
+      },
+      exam: async (exam) => {
+        await flush();
+        put(await api<Both>(`/api/wb/notes/${id}`, { method: "PATCH", json: { exam_id: exam } }));
+      },
+      putImage: async (data) => {
+        const f = new FormData();
+        f.set("kind", "own");
+        f.set("file", new File([await (await fetch(data)).blob()], "p"));
+        return (await api<{ path: string }>(`/api/wb/notes/${id}/images`, { form: f })).path;
+      },
+      readWord: async (f) => (await import("@/lib/reader/word")).readWord(f),
+      saveWord: async (w, name, more) => (await import("@/lib/reader/word")).uploadWord(w, name, more),
+      savePdf: async (f, name, say, more) => (await import("@/lib/reader/upload")).uploadPdf(f, name, say, () => false, more),
+      download: async (i) => {
+        const c = cur.current!;
+        const o = outOf(c.kit);
+        await flush().catch(() => {});
+        download(await render(live.current!, i, o), `${safeName(c.note!.ex)} ${i + 2}.${ext(o)}`);
+      },
+      busy: setReading,
+      ready: (f) => {
+        live.current = f;
+        setFlow(f);
+      },
     };
-  }, [note, kit, can, ends, setSpec]);
+    window.__flow = B;
+    asking(() => live.current?.saveNow());
+    return () => {
+      // 离开这一页前，框里还没存的先交出来
+      live.current?.saveNow();
+      if (window.__flow === B) delete window.__flow;
+      live.current = null;
+    };
+  }, [cur, asking, save, load, flush, put, go, size, id, router, from, hit]);
 
-  if (n.err && !n.s) return <Err text={n.err} retry={n.load} />;
-  if (!note || !kit || !spec) return <Wait />;
+  // 换步骤。到不了的（前面还没做），框里会退回到能到的那一步
+  useEffect(() => {
+    if (!flow) return;
+    // 去过别的页面再回来，页面是留着的，要重新接上
+    live.current = flow;
+    const now = flow.show(step);
+    size();
+    if (now !== step && note && can) history.replaceState(null, "", `/note/${id}?s=${now}`);
+    if (now > 7) load(); // 标题正文的初稿是主机按图写的，拿最新的
+    scrollTo(0, 0);
+    // 只在换步骤时叫一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow, step]);
+  // 资料、考试、照片有变化，框里跟着换
+  const kit = n.s?.kit;
+  const had = useRef(kit);
+  useEffect(() => {
+    if (flow && kit && had.current && kit !== had.current) flow.refresh();
+    had.current = kit;
+  }, [flow, kit]);
+  useEffect(() => {
+    addEventListener("resize", size);
+    return () => removeEventListener("resize", size);
+  }, [size]);
+  if (n.err && !n.s) return <Err text={n.err} retry={load} />;
+  if (!n.s) return <Wait />;
 
-  const again = () =>
-    act(async () => {
-      await n.flush().catch(() => {});
-      const { id: next } = await api<{ id: string }>("/api/wb/notes", { json: { again: id } });
-      toast("新的一篇开好了：样式、首图和内容都换了");
-      router.push(`/note/${next}?s=6`);
-    });
-  const small = [
-    note.kind,
-    spec.cov.own ? "自己传的" : COVERS[spec.cov.i],
-    styNo(spec.sty) + (spec.top ? " 换了顶部" : ""),
-    `${list.length} 张`,
-    layName(spec.lay),
-    `第 ${spec.v + 1} 版`,
-    `${[...(note.title ?? "")].length} 个字`,
-    LANES[note.st],
-  ];
-  const wide = step === 5;
-  const P = STEP[step];
-  const props: StepProps = { api: n, note, kit, list, look, go, big: Math.min(big, list.length - 1), setBig, open, again };
-  const saved = note.st > 1;
-
+  const count = note?.spec?.vers?.[note.spec.v]?.length ?? 0;
+  const props: StepProps | null = note && { api: n, note, flow, count, go, again: () => setAsk(true) };
   return (
-    <>
-      <div className="hd">
-        <div>
+    <div className={`flowbox ${step > 7 ? "mini" : ""}`}>
+      <div className="fh">
+        <div className="row">
           <Link href="/" className="lk">
             返回今日
           </Link>
-          <h1>{note.exam}</h1>
+          <h1>{note ? note.exam : from ? "再来一篇" : "新建笔记"}</h1>
+          {note && <Tag t={note.st > 2 ? "t4" : note.st > 1 ? "t3" : "t2"}>{LANES[note.st]}</Tag>}
         </div>
-        <div className="row">
-          <Tag t={note.st > 2 ? "t4" : note.st > 1 ? "t3" : "t2"}>{LANES[note.st]}</Tag>
-          <button className="gh" disabled={busy} onClick={again}>
+        {note && (
+          <button className="gh sm" onClick={() => setAsk(true)}>
             再来一篇
           </button>
-        </div>
+        )}
       </div>
-      {err && <p className="warn">{err}</p>}
       {n.lost && (
         <div className="warn" role="alert">
           刚才的改动没有存上：{n.lost}。会自动再试，先别关网页。
-          <button className="gh sm" onClick={() => n.flush().catch(() => {})}>
+          <button className="gh sm" onClick={() => flush().catch(() => {})}>
             现在再试
           </button>
         </div>
       )}
-      <Gate note={note} n={n} step={step} />
-      {!kit.rows.length && (
-        <p className="warn">
-          还没有能用的资料，次图排不出来。到素材库的内容里传一份，核对完就能用。
-          <Link href="/content" className="gh sm">
-            去内容
-          </Link>
-        </p>
-      )}
-      <nav className="steps" aria-label="步骤" ref={steps}>
-        {STEPS.map((x, i) => (
-          <button key={x} onClick={() => go(i)} className={i < step ? "ok" : ""} aria-current={i === step ? "step" : undefined}>
-            <b>
-              {i + 1} {x}
-            </b>
-            <small>{small[i]}</small>
-          </button>
-        ))}
-      </nav>
-      <div className={wide ? "" : "work"}>
-        <section>
-          {/* 第 8 步的按钮按状态来，不跟着锁 */}
-          <fieldset disabled={!note.can_edit && step < 7 && step !== 5}>
-            <P {...props} />
-          </fieldset>
-          <div className="next">
-            {step > 0 && (
-              <button className="gh" onClick={() => go(step - 1)}>
-                上一步
-              </button>
-            )}
-            {step < 7 && (
-              <button className="btn" onClick={() => go(step + 1)}>
-                下一步：{STEPS[step + 1]}
-              </button>
+      {note && <Gate note={note} n={n} step={step} />}
+      {/* 能不能改变了，框里要重新打开 */}
+      <iframe key={String(can)} ref={frame} className="flow" src="/flow/index.html" title="做图" onLoad={size} />
+      {props && step > 7 && (
+        <div className={`after ${step === 8 ? "two2" : ""}`}>
+          <div>
+            {step === 8 ? <Words {...props} /> : <Publish {...props} />}
+            {can && (
+              <div className="next">
+                <button className="gh" onClick={() => go(step - 1)}>
+                  上一步
+                </button>
+                {step === 8 && (
+                  <button className="btn" onClick={() => go(9)}>
+                    下一步，审核发布
+                  </button>
+                )}
+              </div>
             )}
           </div>
-        </section>
-        {!wide && <Pre {...props} saved={saved} />}
-      </div>
-      {dlg?.t === "zoom" && <Zoom {...props} i={dlg.i} saved={saved} onClose={() => open(null)} />}
-      {dlg?.t === "edit" && list[dlg.i] && <Edit key={dlg.i} {...props} i={dlg.i} />}
-    </>
-  );
-}
-const NONE: Img[] = [];
-
-/** 不能改的时候说清楚为什么，给一个能点的办法 */
-function Gate({ note, n, step }: { note: NoteFull; n: NoteApi; step: number }) {
-  const [act, busy, err] = useAct();
-  if (note.can_edit && note.owner_id) return note.back && step < 7 ? <p className="warn">被退回了，要改：{note.back}</p> : null;
-  const flow = (action: string, say: string) =>
-    act(async () => {
-      n.put(await api(`/api/wb/notes/${note.id}/flow`, { json: { action } }));
-      toast(say);
-      refreshMe();
-    });
-  if (!note.owner_id && note.status === "making")
-    return (
-      <div className="warn">
-        还没人领这一篇。{err && <span className="bad">{err}</span>}
-        <button className="gh sm" disabled={busy} onClick={() => flow("take", "归你做了")}>
-          我来做
-        </button>
-      </div>
-    );
-  if (step === 7) return null;
-  const mine = note.mine || note.can_review;
-  return (
-    <div className="warn">
-      {note.status === "dropped" ? "这篇已经不做了。" : note.status === "published" ? "已经发布了，这里只能看。要做新的，点“再来一篇”。" : !mine ? `这篇是${note.who ?? "别人"}在做的，你能看，不能改。` : note.status === "review" ? "已经提交审核了，要改先撤回来。" : "已经审核通过了，要改先撤回来，改完再提交。"}
-      {err && <span className="bad">{err}</span>}
-      {mine && (note.status === "review" || note.status === "approved") && (
-        <button className="gh sm" disabled={busy} onClick={() => flow("withdraw", "撤回来了，可以改了")}>
-          撤回来改
-        </button>
+          <Whole note={note!} flow={flow} />
+        </div>
       )}
+      {ask && note && <Again note={note} n={n} flow={flow} onClose={() => setAsk(false)} />}
     </div>
   );
 }
 
-/** 一张图：提交以后看存好的，之前看现排的。i 为 -1 是首图 */
-export function One({ note, kit, list, look, i, saved, label }: Pick<StepProps, "note" | "kit" | "list" | "look"> & { i: number; saved?: boolean; label?: string }) {
-  const name = label ?? (i < 0 ? "首图" : `第 ${i + 1} 张，${list[i] ? nameOf(kit, list[i]) : ""}`);
-  if (saved && note.images[i + 1]) return <Pic path={note.images[i + 1]} label={name} />;
-  if (i < 0) return <Cover c={note.spec.cov} city={note.city} label={name} />;
-  return list[i] ? <Shot kit={kit} img={list[i]} list={list} look={look(list[i])} label={name} /> : null;
-}
-
-/** 右边：这篇现在的样子 */
-function Pre(p: StepProps & { saved: boolean }) {
-  const { big, setBig, list, saved, open } = p;
+/** 这一篇的全部图：交上去以后看存好的，之前现画小图 */
+function Whole({ note, flow }: { note: NoteFull; flow: FlowApi | null }) {
+  const [l, set] = useState<string[]>([]);
+  const [bad, setBad] = useState("");
+  const [big, setBig] = useState(-1);
+  const saved = note.st > 1;
+  useEffect(() => {
+    if (saved || !flow) return;
+    let on = true;
+    const made: string[] = [];
+    (async () => {
+      for (let i = -1; on && i < flow.count(); i++) {
+        const u = URL.createObjectURL(await render(flow, i, { type: "JPG", quality: "高", w: 720 }));
+        made.push(u);
+        if (on) set([...made]);
+      }
+    })().catch((e: Error) => on && setBad(e.message));
+    return () => {
+      on = false;
+      made.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [saved, flow]);
+  const all = saved ? note.images : l;
+  const pic = (i: number, label: string) =>
+    saved ? (
+      <Pic path={note.images[i]} label={label} />
+    ) : (
+      <span className="pg sh">
+        {/* eslint-disable-next-line @next/next/no-img-element -- 刚画好的图 */}
+        <img src={l[i]} alt={label} />
+      </span>
+    );
+  const name = (i: number) => (i ? `第 ${i} 张次图` : "首图");
   return (
-    <aside className="pre" aria-label="这篇现在的样子">
-      <div className="row sp" style={{ marginBottom: 8 }}>
-        <h2>这篇现在的样子</h2>
-        <span className="mut">{big < 0 ? "首图" : `次图第 ${big + 1} 张`}</span>
+    <aside aria-label="这篇的图">
+      <div className="row sp" style={{ marginBottom: 10 }}>
+        <h2>这篇的图</h2>
+        <span className="mut">{all.length ? `${all.length} 张，点开放大` : ""}</span>
       </div>
-      <button className="big1" style={{ display: "block", width: "100%" }} aria-label="放大看" onClick={() => open({ t: "zoom", i: big })}>
-        <One {...p} i={big} saved={saved} />
-      </button>
-      <div className="sm8">
-        {[-1, ...list.map((_, i) => i)].map((i) => (
-          <button key={i} aria-current={i === big || undefined} aria-label={i < 0 ? "首图" : `第 ${i + 1} 张`} onClick={() => setBig(i)}>
-            <One {...p} i={i} saved={saved} />
+      {bad && <p className="bad">{bad}</p>}
+      {!all.length && !bad && <p className="mut">{saved ? "没有存下图片" : "正在出图…"}</p>}
+      <div className="all">
+        {all.map((_, i) => (
+          <button key={i} aria-label={`放大${name(i)}`} onClick={() => setBig(i)}>
+            {pic(i, name(i))}
           </button>
         ))}
       </div>
+      {all[big] && (
+        <Dlg
+          big
+          title={name(big)}
+          onClose={() => setBig(-1)}
+          head={
+            <>
+              <button className="gh sm" disabled={big < 1} onClick={() => setBig(big - 1)}>
+                上一张
+              </button>
+              <button className="gh sm" disabled={big >= all.length - 1} onClick={() => setBig(big + 1)}>
+                下一张
+              </button>
+            </>
+          }
+        >
+          <div style={{ maxWidth: "min(100%, calc((92vh - 90px) * .75))", margin: "auto" }}>{pic(big, name(big))}</div>
+        </Dlg>
+      )}
     </aside>
   );
 }
 
-function Zoom(p: StepProps & { i: number; saved: boolean; onClose: () => void }) {
-  const { note, kit, list, saved, i, open, onClose } = p;
+/** 再来一篇：考试照旧，或者换一个 */
+function Again({ note, n, flow, onClose }: { note: NoteFull; n: NoteApi; flow: FlowApi | null; onClose: () => void }) {
+  const router = useRouter();
   const [act, busy, err] = useAct();
+  const start = (same: boolean) =>
+    act(async () => {
+      flow?.saveNow();
+      await n.flush().catch(() => {});
+      if (!same) return router.push(`/note/new?again=${note.id}`);
+      const { id } = await api<{ id: string }>("/api/wb/notes", { json: { again: note.id } });
+      router.push(`/note/${id}?s=2`);
+    });
   return (
-    <Dlg
-      big
-      title={i < 0 ? "首图" : `第 ${i + 1} 张：${nameOf(kit, list[i])}`}
-      onClose={onClose}
-      head={
-        <>
-          <button className="gh sm" disabled={i < 0} onClick={() => open({ t: "zoom", i: i - 1 })}>
-            上一张
+    <Dlg title="再来一篇" onClose={onClose}>
+      <div className="st">
+        <p>首图类型和内容清单照旧，首图换一版，次图换没用过的内容和样式。</p>
+        {err && <p className="bad">{err}</p>}
+        <div className="row">
+          <button className="btn" disabled={busy} onClick={() => start(true)}>
+            还是{note.ex}
           </button>
-          <button className="gh sm" disabled={i >= list.length - 1} onClick={() => open({ t: "zoom", i: i + 1 })}>
-            下一张
+          <button className="gh" disabled={busy} onClick={() => start(false)}>
+            换一个考试
           </button>
-          {!saved && (
-            <button
-              className="gh sm"
-              disabled={busy}
-              onClick={() =>
-                act(async () => {
-                  const o = outOf(kit);
-                  download(await render(note, kit, i, o), `${safeName(note.ex)} ${i + 2}.${o.type === "PNG" ? "png" : "jpg"}`);
-                })
-              }
-            >
-              {busy ? "正在导出…" : "下载这张"}
-            </button>
-          )}
-          {i >= 0 && note.can_edit && (
-            <button className="gh sm" onClick={() => open({ t: "edit", i })}>
-              改字
-            </button>
-          )}
-        </>
-      }
-    >
-      {err && <p className="bad">{err}</p>}
-      <div style={{ maxWidth: "min(100%, calc((92vh - 90px) * .75))", margin: "auto" }}>
-        <One {...p} i={i} saved={saved} />
+        </div>
       </div>
     </Dlg>
   );
 }
 
-/* 格式和质量：每个人在自己电脑上记住上次选的，没选过就按设置里的来 */
-const OUT = "wb-out";
-export function outOf(kit: Kit): { type: "PNG" | "JPG"; quality: "高" | "标准" } {
-  try {
-    const o = JSON.parse(localStorage.getItem(OUT) ?? "");
-    if (/^(PNG|JPG)$/.test(o.type) && /^(高|标准)$/.test(o.quality)) return o;
-  } catch {}
-  return { type: kit.set.type, quality: kit.set.quality };
+/** 不能改的时候说清楚为什么，给一个能点的办法 */
+function Gate({ note, n, step }: { note: NoteFull; n: NoteApi; step: number }) {
+  const [act, busy, err] = useAct();
+  if (note.status === "making" && !note.owner_id)
+    return (
+      <div className="warn">
+        还没人领这一篇。{err && <span className="bad">{err}</span>}
+        <button
+          className="gh sm"
+          disabled={busy}
+          onClick={() =>
+            act(async () => {
+              n.put(await api(`/api/wb/notes/${note.id}/flow`, { json: { action: "take" } }));
+              toast("归你做了");
+              refreshMe();
+            })
+          }
+        >
+          我来做
+        </button>
+      </div>
+    );
+  if (note.can_edit) return note.back && step < 8 ? <p className="warn">被退回了，要改：{note.back}</p> : null;
+  if (note.status === "making") return <div className="warn">这篇是{note.who ?? "别人"}在做的，你能看，不能改。</div>;
+  return null;
 }
-export const setOut = (o: ReturnType<typeof outOf>) => {
-  try {
-    localStorage.setItem(OUT, JSON.stringify(o));
-  } catch {}
-};

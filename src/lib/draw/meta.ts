@@ -24,7 +24,8 @@ export const LAY: [Lay, string, string][] = [
   ["C", "排3 双栏", "左右两栏，大表格通栏"],
   ["D", "排4 左标题右正文", "左边是小标题，方便找"],
 ];
-export const layName = (k: string) => LAY.find((l) => l[0] === k)?.[1] ?? "";
+/** 知识点的排版，或者卷子的版式 */
+export const layName = (k: string) => LAY.find((l) => l[0] === k)?.[1] ?? PAPERS.find((l) => l[0] === k)?.[1] ?? "";
 export const TOPS: [Top, string][] = [
   ["", "顶1 小笔栏"],
   ["A", "顶2 一行蓝色栏"],
@@ -33,20 +34,30 @@ export const TOPS: [Top, string][] = [
 ];
 export const canTop = (s: string) => /^H[1256]$/.test(s);
 export const needPhoto = (s: string) => s.startsWith("T");
-/** 首图款式，顺序和 public/yati/covers.js 里的一样 */
-export const COVERS = ["大字留白", "便利贴", "红笔批卷", "横格本", "夜间备忘录", "撞色对半", "大数字", "日历页", "聊天气泡", "荧光条", "黑板", "文件夹", "头条", "打勾清单", "快乐手帐"];
-export const COVER_COLORS: [string, string][] = [["粉", "#FFBFD3"], ["蓝", "#9CCDF5"], ["黄", "#FFE27A"], ["绿", "#A6DBB3"], ["白", "#FFFFFF"], ["黑", "#17181C"]];
+/** 卷子的 16 种版式 */
+export const PAPERS: [string, string][] = [
+  ["a1", "批1 左边大字母"], ["a2", "批2 右边大字母"], ["a3", "批3 写在括号里"], ["a4", "批4 圈选项字母"], ["a5", "批5 页脚答案条"], ["a6", "批6 右侧批注栏"], ["a7", "批7 右边圈字母"], ["a8", "批8 左边打勾"],
+  ["b1", "红1 题下红字解析"], ["b2", "红2 括号里写答案"], ["b3", "红3 左题右解析"], ["b4", "红4 答案集中在下面"],
+  ["c1", "考1 密封线试卷"], ["c2", "考2 双栏试卷"], ["c3", "考3 右侧涂卡"], ["c4", "考4 姓名考号栏"],
+];
 
 export const IMG_W = 1242;
 export const IMG_H = 1656;
 /** 小红书一篇最多 18 张图，首图占 1 张 */
 export const MAX_IMGS = 17;
 
-/** 写什么：公基、行测、时政各几张 */
-export const KINDS = {
-  重点笔记: { text: "公基和行测为主，带两张时政", plan: { 公基: 2, 行测: 2, S: 1, Q: 1 } },
-  时政: { text: "速记和题目各一半", plan: { 公基: 0, 行测: 0, S: 3, Q: 2 } },
-  行测: { text: "判断、言语、数量、资料分析", plan: { 公基: 0, 行测: 5, S: 0, Q: 0 } },
-} as const;
-export type KindName = keyof typeof KINDS;
-export const isKind = (v: unknown): v is KindName => typeof v === "string" && Object.hasOwn(KINDS, v);
+/** 这篇主要是什么，标题和正文的初稿按它写 */
+export const KINDS = ["重点笔记", "时政", "行测", "押题卷"] as const;
+export type KindName = (typeof KINDS)[number];
+export const isKind = (v: unknown): v is KindName => KINDS.includes(v as KindName);
+/** 按各类放了几张来定 */
+export function kindOf(pick: Partial<Record<"gj" | "zc" | "sz" | "sh" | "sq" | "yt" | "zt", number>>): KindName {
+  const n = (k: keyof typeof pick) => pick[k] ?? 0;
+  const [paper, base] = [n("yt") + n("zt"), n("gj") + n("sh") + n("sq")];
+  const all = paper + base + n("zc") + n("sz");
+  if (!all) return "重点笔记";
+  if (paper * 2 > all) return "押题卷";
+  if (n("sz") * 2 > all) return "时政";
+  if (n("zc") * 2 > all) return "行测";
+  return "重点笔记";
+}

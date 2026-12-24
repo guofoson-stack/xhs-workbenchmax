@@ -41,7 +41,7 @@ function cut(from: HTMLCanvasElement, x: number, y: number, w: number, h: number
 }
 
 /** 读一份 PDF 并存进内容库。读文字、拆段都在这台电脑的浏览器里做，不用 AI */
-export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean): Promise<{ id: string; name: string; existed: boolean }> {
+export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean, more: Record<string, string> = {}): Promise<{ id: string; name: string; existed: boolean }> {
   const { pdfjs, doc, task } = await loadPdf(file);
   const halt = () => {
     if (stopped()) throw new Stopped();
@@ -64,7 +64,7 @@ export async function uploadPdf(file: File, name: string, say: (s: string) => vo
     if (!pages.some((p) => p.chars.some((c) => c.c.trim()))) throw new Error("这份是扫描件，整页都是图，读不到文字。换一份能选中文字的 PDF");
     const r = read(pages);
     say("正在保存");
-    const made = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, kind: r.kind, pages: pages.length, total: r.total, missing: r.missing, blank: r.blank, pieces: r.pieces } });
+    const made = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, kind: r.kind, pages: pages.length, total: r.total, missing: r.missing, blank: r.blank, pieces: r.pieces, ...more } });
     if (made.existed) return made;
     id = made.id;
     const shots: { n: number; i: number; at: Shot }[] = r.pieces.flatMap((p, n) => (p.im ?? []).map((at, i) => ({ n, i, at })));

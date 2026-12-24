@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createNote } from "@/lib/factory";
 import { errorResponse, requireUser } from "@/lib/session";
 
-/** 新建一篇：{ exam_id, kind, due, note_id?, owner_id? }；再来一篇：{ again } */
+/** 新建一篇：{ exam_id, due?, note_id?, owner_id? }；再来一篇：{ again, exam_id? } */
 export async function POST(req: Request) {
   try {
     const me = await requireUser();

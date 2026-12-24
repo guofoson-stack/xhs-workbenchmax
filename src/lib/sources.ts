@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
+import { subjectOf } from "@/lib/factory";
 import { textOf } from "@/lib/reader/blocks";
+import { SUBJECTS } from "@/lib/factoryTypes";
 import { HttpError, type User } from "@/lib/session";
 import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
 
@@ -12,7 +14,9 @@ import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type 
 const MAX_PAGES = 400;
 const MAX_PIECES = 12000;
 
-interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "cards"> {
+interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "cards" | "subject" | "area"> {
+  subject: string | null;
+  area: string | null;
   blank: string | null;
   missing: string | null;
   created_by: string | null;
@@ -50,6 +54,8 @@ const toSource = (s: SourceDb, me: User): Source => ({
   used: get<{ n: number }>("select count(*) as n from uses u join tickets t on t.id = u.ticket_id where u.source_id = ? and t.status <> 'dropped'", s.id)?.n ?? 0,
   warns: s.warns,
   can_delete: mayDelete(s, me),
+  subject: subjectOf(s),
+  area: s.area ?? "",
 });
 
 const imagesOf = (id: string) => path.join(/*turbopackIgnore: true*/ COVER_DIR, "资料", id);
@@ -112,6 +118,9 @@ function cleanBody(v: unknown): PieceBody {
   };
 }
 
+const isSubject = (v: unknown): v is string => SUBJECTS.includes(v as (typeof SUBJECTS)[number]);
+const areaOf = (v: unknown) => str(v, 12).trim().replace(/(省|市)$/, "") || null;
+
 const isKind = (v: unknown): v is Kind => typeof v === "string" && v in KIND_LABEL;
 
 /** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份 */
@@ -129,8 +138,8 @@ export async function createSource(b: Record<string, unknown>, me: User) {
   const name = str(b.name, 60).trim() || "没起名字的资料";
   tx(() => {
     run(
-      "insert into sources (id, name, format, kind, pages, fp, total, missing, blank, created_by) values (?,?,?,?,?,?,?,?,?,?)",
-      id, name, "PDF", b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, JSON.stringify((Array.isArray(b.blank) ? b.blank : []).slice(0, MAX_PAGES).map(num)), me.id,
+      "insert into sources (id, name, format, subject, area, kind, pages, fp, total, missing, blank, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+      id, name, b.format === "Word" ? "Word" : "PDF", isSubject(b.subject) ? b.subject : null, areaOf(b.area), b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, JSON.stringify((Array.isArray(b.blank) ? b.blank : []).slice(0, MAX_PAGES).map(num)), me.id,
     );
     rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", id, n, r.page, r.t, JSON.stringify(r.body), r.off, r.warn));
   });
@@ -139,7 +148,7 @@ export async function createSource(b: Record<string, unknown>, me: User) {
 
 /** 正在传的那一份，只有传的人能接着传 */
 export function uploading(id: string, me: User) {
-  const s = get<{ status: string; created_by: string | null; pages: number }>("select status, created_by, pages from sources where id = ?", id);
+  const s = get<{ status: string; created_by: string | null; pages: number; format: string }>("select status, created_by, pages, format from sources where id = ?", id);
   if (!s) throw new HttpError(404, "这份资料不在了，重新传一次");
   if (s.status !== "loading" || s.created_by !== me.id) throw new HttpError(409, "这份资料已经传完了");
   return s;
@@ -163,7 +172,8 @@ export function addPage(id: string, page: SourcePage, shots: { n: number; i: num
 export function finishUpload(id: string, me: User) {
   const s = uploading(id, me);
   const n = get<{ n: number }>("select count(*) as n from source_pages where source_id = ?", id)!.n;
-  if (n < s.pages) throw new HttpError(409, `还差 ${s.pages - n} 页没传完`);
+  // Word 没有整页的图，只存文字
+  if (s.format !== "Word" && n < s.pages) throw new HttpError(409, `还差 ${s.pages - n} 页没传完`);
   run("update sources set status = 'check' where id = ?", id);
 }
 
@@ -175,6 +185,8 @@ export function patchSource(id: string, b: Record<string, unknown>, me: User) {
     if (!name) throw new HttpError(400, "名字不能空着");
     run("update sources set name = ? where id = ?", name, id);
   }
+  if (isSubject(b.subject)) run("update sources set subject = ? where id = ?", b.subject, id);
+  if (b.area !== undefined) run("update sources set area = ? where id = ?", areaOf(b.area), id);
   if (b.status === "ready") finishUpload(id, me);
   else if (b.status === "ok" || b.status === "check") {
     if ((s.status as string) === "loading") throw new HttpError(409, "这份资料还没传完");

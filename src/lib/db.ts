@@ -210,6 +210,15 @@ create table if not exists paper_notes (
   primary key (paper_id, src)
 );
 
+-- 押题卷和真题用在了哪篇：srcs 是用到的题，让每个人的题目错开
+create table if not exists paper_uses (
+  ticket_id text not null references tickets(id) on delete cascade,
+  paper_id text not null references papers(id) on delete cascade,
+  srcs text not null,
+  at text not null default (datetime('now','localtime')),
+  primary key (ticket_id, paper_id)
+);
+
 -- 做好的图。kind：hand 押题 | cover 首图 | inner 其他次图（type 是哪一类）| tpl 存成模板的首图。srcs 是押题图用了哪些题，用来让每个人的题目错开
 create table if not exists yati_docs (
   id text primary key,
@@ -374,6 +383,15 @@ function migrate(d: Database) {
   for (const [c, t] of Object.entries(more)) if (!ticketCols.has(c)) d.exec(`alter table tickets add column ${c} ${t}`);
   // 资料是哪一科，空着就按名字认
   if (!colsOf("sources").has("subject")) d.exec("alter table sources add column subject text");
+  // 省情、市情是哪里的
+  if (!colsOf("sources").has("area")) d.exec("alter table sources add column area text");
+  // 押题卷 yt、历年真题 zt，给哪个考试用
+  const paperCols = colsOf("papers");
+  if (!paperCols.has("kind")) d.exec("alter table papers add column kind text not null default 'yt'");
+  if (!paperCols.has("exam_id")) d.exec("alter table papers add column exam_id text");
+  if (!colsOf("tickets").has("imgs")) d.exec("alter table tickets add column imgs integer not null default 0");
+  // 自动写的标题正文是按什么写的：类型|几张|第几批
+  if (!colsOf("tickets").has("draft")) d.exec("alter table tickets add column draft text");
   // 考试在哪个城市，用来带出地标照片
   if (!colsOf("exams").has("city")) d.exec("alter table exams add column city text");
   // 视图每次启动重建，保证带上新字段

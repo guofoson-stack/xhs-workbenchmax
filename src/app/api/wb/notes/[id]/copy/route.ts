@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { chatJson } from "@/lib/ai";
-import { get, parseJsonCol } from "@/lib/db";
-import { segOf, rowOf } from "@/lib/factoryPick";
-import { namesOf, rowsOf } from "@/lib/factory";
-import type { Spec } from "@/lib/factoryTypes";
+import { get } from "@/lib/db";
+import { namesOf, specOf } from "@/lib/factory";
 import { ticketCopySystem } from "@/lib/prompts";
 import { avoidList } from "@/lib/sensitive";
 import { allRules } from "@/lib/sensitiveStore";
@@ -31,9 +29,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const body = String(b.body ?? t.body ?? "").trim();
 
     const bench = benchOf(t);
-    const spec = parseJsonCol<Spec | null>(get<{ spec: string | null }>("select spec from tickets where id = ?", id)?.spec, null);
-    const rows = rowsOf(spec?.vers.flat().map((i) => i.src) ?? []);
-    const images = (spec?.vers[spec.v] ?? []).map((i) => [rowOf(rows, i)?.name, segOf(rows, i)?.title].filter(Boolean).join("，"));
+    const spec = specOf(get<{ spec: string | null }>("select spec from tickets where id = ?", id)?.spec ?? null);
+    const images = spec?.names ?? [];
     const { ex } = namesOf(t);
     const today = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
     const el = bench?.elements;
@@ -47,7 +44,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
             `【今天】${today}${t.due_at ? `　【计划发布】${t.due_at.slice(0, 10)}（写「还有几天」按这天算）` : ""}`,
             `【目标考情】\n${factsOf(t)}`,
             `【选题场景】${t.scene ?? "备考方法"}（${stageOf(examOf(t.exam_id)).reason}）`,
-            `【图序】\n图 1：首图${spec && !spec.cov.own ? `，写着「${spec.cov.big.replace(/\n/g, " ")}｜${spec.cov.small}」` : ""}${images.map((x, i) => `\n图 ${i + 2}：${x || "没标内容，不要猜，也不要单独提"}`).join("")}\n一共 ${images.length + 1} 张图。考试名写「${ex}」。`,
+            `【图序】\n图 1：首图${spec?.words ? `，写着「${spec.words.replace(/\s+/g, " ").slice(0, 600)}」` : ""}${images.map((x, i) => `\n图 ${i + 2}：${x || "没标内容，不要猜，也不要单独提"}`).join("")}\n一共 ${images.length + 1} 张图。考试名写「${ex}」。`,
             bench
               ? [
                   `【对标爆款】\n标题：${bench.title}`,

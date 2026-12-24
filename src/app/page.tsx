@@ -2,9 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import NewNote from "@/components/wb/NewNote";
-import { Pic } from "@/components/wb/note/Shot";
-import { Reject } from "@/components/wb/note/steps";
+import { Pic } from "@/components/wb/note/Pic";
+import { Reject } from "@/components/wb/note/Reject";
 import { Dlg, Err, Tag, Wait, atText, toast, useAct, useLoad } from "@/components/wb/ui";
 import { refreshMe } from "@/components/useMe";
 import { api } from "@/lib/api";
@@ -23,7 +22,6 @@ interface Today {
 export default function TodayPage() {
   const router = useRouter();
   const { d, err, load } = useLoad<Today>("/api/wb/today");
-  const [add, setAdd] = useState(false);
   const [see, setSee] = useState<NoteCard | null>(null);
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
   const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric" }) + " " + new Date().toLocaleDateString("zh-CN", { weekday: "short" });
@@ -36,7 +34,7 @@ export default function TodayPage() {
             {day}，每人目标 {d.per} 篇
           </p>
         </div>
-        <button className="btn" onClick={() => setAdd(true)}>
+        <button className="btn" onClick={() => router.push("/note/new")}>
           新建笔记
         </button>
       </div>
@@ -74,7 +72,7 @@ export default function TodayPage() {
                 <span>{c.length}</span>
               </h2>
               {c.map((x) => (
-                <button key={x.id} className={`tk ${x.mine ? "mine" : ""}`} onClick={() => (x.mine ? router.push(`/note/${x.id}?s=${x.st > 1 ? 8 : 6}`) : setSee(x))}>
+                <button key={x.id} className={`tk ${x.mine ? "mine" : ""}`} onClick={() => (x.mine ? router.push(`/note/${x.id}`) : setSee(x))}>
                   {(x.cover || x.thumb) && (
                     <span className="im">
                       {x.cover && <Pic path={x.cover} label="首图" />}
@@ -115,7 +113,6 @@ export default function TodayPage() {
           );
         })}
       </section>
-      {add && <NewNote onClose={() => (setAdd(false), load())} />}
       {see && <See c={see} admin={d.me.admin} onClose={() => setSee(null)} reload={load} />}
     </>
   );
@@ -135,11 +132,11 @@ function See({ c, admin, onClose, reload }: { c: NoteCard; admin: boolean; onClo
           <p>还没人领，{atText(c.at)}。</p>
           {err && <p className="bad">{err}</p>}
           <div className="row">
-            <button className="btn" disabled={busy} onClick={() => act(async () => (await api(`/api/wb/notes/${c.id}/flow`, { json: { action: "take" } }), router.push(`/note/${c.id}?s=1`)))}>
+            <button className="btn" disabled={busy} onClick={() => act(async () => (await api(`/api/wb/notes/${c.id}/flow`, { json: { action: "take" } }), router.push(`/note/${c.id}`)))}>
               我来做
             </button>
             {admin && (
-              <button className="gh" onClick={() => router.push(`/note/${c.id}?s=1`)}>
+              <button className="gh" onClick={() => router.push(`/note/${c.id}`)}>
                 打开看看
               </button>
             )}
@@ -168,9 +165,9 @@ function See({ c, admin, onClose, reload }: { c: NoteCard; admin: boolean; onClo
           <>
             <h3>{n.title}</h3>
             {c.st > 1 && <p style={{ whiteSpace: "pre-wrap" }}>{n.body}</p>}
-            {c.sty && (
+            {(c.sty || c.lay) && (
               <p className="mut">
-                {styName(c.sty)}，{layName(c.lay ?? "")}
+                {[c.sty && styName(c.sty), c.lay && layName(c.lay)].filter(Boolean).join("，")}
               </p>
             )}
           </>
@@ -202,7 +199,7 @@ function See({ c, admin, onClose, reload }: { c: NoteCard; admin: boolean; onClo
             <span className="mut">{LANES[c.st]}。{admin ? "" : "别人的笔记你能看，不能改。"}</span>
           )}
           {(admin || c.st > 1) && (
-            <button className="gh" onClick={() => router.push(`/note/${c.id}?s=${c.st > 1 ? 8 : 6}`)}>
+            <button className="gh" onClick={() => router.push(`/note/${c.id}`)}>
               打开整篇
             </button>
           )}

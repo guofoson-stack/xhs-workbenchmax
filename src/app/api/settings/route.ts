@@ -47,7 +47,7 @@ export async function POST(req: Request) {
   if (b.imgType === "PNG" || b.imgType === "JPG") patch.imgType = b.imgType;
   if (b.imgQuality === "高" || b.imgQuality === "标准") patch.imgQuality = b.imgQuality;
   for (const k of ["needCheck", "aiMark"] as const) if (typeof b[k] === "boolean") patch[k] = b[k];
-  if (Array.isArray(b.offCombos)) patch.offCombos = [...new Set(b.offCombos.map(String))].filter((x) => /^[A-Z]\d[A-D]$/.test(x));
+  if (Array.isArray(b.offCombos)) patch.offCombos = [...new Set(b.offCombos.map(String))].filter((x) => /^([A-Z]\d[A-D]|[abc]\dB)$/.test(x));
   if (patch.designUrl && !/^https?:\/\//.test(patch.designUrl)) patch.designUrl = "https://" + patch.designUrl;
   if (typeof b.xhsSearch === "boolean") patch.xhsSearch = b.xhsSearch;
   for (const k of SECRET_KEYS) {

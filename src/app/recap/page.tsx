@@ -46,7 +46,7 @@ export default function RecapPage() {
                 <tr>
                   <th>笔记</th>
                   <th>谁发的</th>
-                  <th>样式和排版</th>
+                  <th>样式和版式</th>
                   <th className="r">赞</th>
                   <th className="r">藏</th>
                   <th className="r">评</th>
@@ -67,7 +67,7 @@ export default function RecapPage() {
                       {x.due && <Tag t="t2">该填了</Tag>}
                     </td>
                     <td data-l="谁发的">{x.who ?? "已停用的同事"}</td>
-                    <td data-l="样式和排版">{x.sty ? `${NO[x.sty] ?? ""}，${layName(x.lay ?? "")}` : "旧版做的"}</td>
+                    <td data-l="样式和版式">{[x.sty && NO[x.sty], x.lay && layName(x.lay)].filter(Boolean).join("，") || "旧版做的"}</td>
                     <td className="r" data-l="赞">
                       {x.filled ? x.likes : "没填"}
                     </td>

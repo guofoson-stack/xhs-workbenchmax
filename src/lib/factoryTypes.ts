@@ -1,40 +1,60 @@
-import type { KindName, Lay, Mode, Sty, Top } from "@/lib/draw/meta";
+import type { KindName, Mode } from "@/lib/draw/meta";
+import type { ExamInfo } from "@/lib/examInfo";
 import type { Check, TicketStatus } from "@/lib/ticketTypes";
 
 /** 组装台前后端共用的类型 */
 
 export const LANES = ["待做", "制作中", "待审核", "待发布", "已发布"] as const;
-export const STEPS = ["新建笔记", "定首图", "选样式", "选内容", "选排版", "看成品", "标题正文", "审核发布"] as const;
-export type Subject = "公基" | "行测" | "时政" | "其他";
-export const SUBJECTS: Subject[] = ["公基", "行测", "时政", "其他"];
+export const STEPS = ["选考试", "写文案，挑一版", "图上修改", "选内容", "选版式", "出图", "修改定稿", "标题正文", "审核发布"] as const;
+export type Subject = "公基" | "行测" | "时政" | "省情" | "市情" | "其他";
+export const SUBJECTS: Subject[] = ["公基", "行测", "时政", "省情", "市情", "其他"];
 
-/** 一张次图：从哪份资料的第几段开始排 */
+/** 一段内容：从哪份资料的第几段开始排 */
 export interface Img {
   id: string;
   src: string;
   mode: Mode;
   a: number;
 }
-export interface CoverSpec2 {
-  /** 第几款、第几种颜色 */
-  i: number;
-  pal: number;
-  big: string;
-  small: string;
-  /** 自己传的图 */
-  own?: string;
-}
+/** 内容类型：公基、职测、时政、省情、市情、押题卷、历年真题 */
+export type Cat = "gj" | "zc" | "sz" | "sh" | "sq" | "yt" | "zt";
+/**
+ * 一篇笔记的做图记录，前端 public/flow 在用。
+ * 图的编号：知识点是“F~资料~从第几段”，卷子是“Y~卷子~从哪道题起”，答案页是“Y~卷子~A0”。
+ * 画面（sc、pgx、phx、cov）的格式见 public/flow/scene.js，主机只管存。
+ */
 export interface Spec {
-  sty: Sty;
-  lay: Lay;
-  top: Top;
-  cov: CoverSpec2;
-  vers: Img[][];
+  f: 2;
+  /** 图上写的考试名，换了考试要跟着换 */
+  ex: string;
+  /** 做到过第几步 */
+  far: number;
+  pick: Partial<Record<Cat, number>>;
+  sty: string;
+  pap: string;
+  vers: string[][] | null;
   v: number;
-  /** 改过的字：图的编号 → 段落 → 新的文字 */
-  ed: Record<string, Record<string, string>>;
+  at: number;
+  cov: Record<string, unknown> | null;
+  sc: Record<string, unknown>;
+  ed: Record<string, unknown>;
+  pgx?: unknown;
+  phx?: Record<string, unknown>;
+  /** 图上用的图片：编号 → 存在主机上的路径 */
+  pics: Record<string, string>;
+  /** 批注看过了的卷子 */
+  seen: Record<string, 1>;
+  /** 首图上写了什么，查违禁词和写文案用 */
+  words: string;
+  /** 每张次图是什么，给写文案的 AI 看 */
+  names: string[];
   /** 标题换到第几批 */
   tset: number;
+}
+/** 传给主机：这一版实际用到了哪些内容 */
+export interface UseSet {
+  segs: { img: string; src: string; mode: Mode; a: number; b: number }[];
+  papers: { id: string; srcs: number[] }[];
 }
 /** 哪几段被用过：a 到 b */
 export interface Use {
@@ -61,6 +81,8 @@ export interface Row {
   /** 印在图上的标题 */
   short: string;
   subject: Subject;
+  /** 省情、市情是哪里的 */
+  area: string;
   /** 资料改过就会变，用来判断要不要重排 */
   rev: string;
   segs: Seg[];
@@ -101,14 +123,30 @@ export interface ExamRow {
   checked: boolean;
   can_delete: boolean;
 }
+/** 一份押题卷或者真题 */
+export interface PaperInfo {
+  id: string;
+  title: string;
+  kind: "yt" | "zt";
+  exam_id: string | null;
+  exam: string;
+  /** 能用的题：第几道、哪个模块、谁用过 */
+  order: { src: number; sec: string; who: string }[];
+  /** 一共几道，读不全的有几道 */
+  total: number;
+  can_delete: boolean;
+}
 /** 做一篇要用到的零件 */
 export interface Kit {
   rows: Row[];
   uses: Use[];
   /** 今天谁用过哪种样式、哪种搭配、哪款首图 */
-  today: { sty: string | null; lay: string | null; cov: number | null; who: string; mine: boolean; id: string }[];
+  today: { sty: string | null; lay: string | null; cov: string | null; exam_id: string | null; who: string; mine: boolean; id: string }[];
+  papers: PaperInfo[];
   photos: Photo[];
-  exams: { id: string; name: string; short: string; city: string }[];
+  exams: { id: string; name: string; short: string; city: string; who: string; by: string[] }[];
+  /** 还没核对、或者没分类的资料 */
+  wait: { id: string; name: string; subject: string; area: string; ok: boolean }[];
   hits: Hit[];
   people: { id: string; name: string }[];
   accounts: string[];
@@ -146,7 +184,10 @@ export interface NoteFull extends NoteCard {
   due: string;
   kind: KindName;
   note_id: string | null;
-  spec: Spec;
+  /** 还没开始做的是空的 */
+  spec: Spec | null;
+  /** 考情里查到的，填首图用 */
+  facts: ExamInfo | null;
   titles: string[];
   body: string;
   tags: string[];
