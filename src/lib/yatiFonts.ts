@@ -68,6 +68,11 @@ async function moreFile(file: string) {
   return job;
 }
 
+/** 依赖包里的黑体、宋体、楷体没带的符号（希腊字母、罗马数字、少见的数学符号）：从思源黑体、思源宋体里切出来放在 public/draw/sym，挂在同名字体下面。
+    不然遇到 π、Ⅲ 就换成电脑自带的字，每台电脑宽窄不一样 */
+const SYM = "U+391-3a1,U+3a3-3a9,U+3b1-3c9,U+20de,U+2100,U+210a,U+210f,U+2127,U+212e,U+2135,U+213b,U+2160-216b,U+2170-217b,U+2195,U+21b8-21b9,U+21c5-21c6,U+21cb,U+21f5,U+2203,U+2209-220b,U+2213,U+2226,U+222c-222d,U+2243,U+2245,U+2262,U+2272-2273,U+2276-2277,U+2284-2287,U+228a-228b,U+2296,U+2298,U+22a0,U+22da-22db,U+2305-2306,U+2329-232a,U+23b0-23b1,U+23be-23cc,U+23ce,U+23da-23db,U+2423,U+2472-2473,U+249c-24b7,U+24b9-24c1,U+24c3-24c6,U+24c8,U+24ca-24cf,U+24d1,U+24d3,U+24d5-24d7,U+24d9-24dc,U+24df-24e2,U+24e4-24e5,U+24e7,U+24e9-24ff,U+2527,U+2535,U+2538-253a,U+2549,U+254c-254f,U+2552-2553,U+2555-2556,U+2558-2559,U+255c,U+255e,U+2561,U+2564,U+2568,U+256b,U+2574-2578,U+257a-257f,U+2596-259f,U+25a2,U+25a4-25a8,U+25b1,U+25cc,U+25d2-25d3,U+2616-2617,U+2641,U+266e,U+2672-267a,U+267c-267d,U+277f,U+2783-2789,U+278d,U+278f-2793,U+29bf,U+29fa-29fb,U+2b1a,U+2b95";
+const SYM_FOR = [["WB Sans", "100 900", "sans"], ["WB Serif", "200 900", "serif"], ["WB Kai", "400 700", "serif"], ["WB Wenkai", "400 500", "serif"]];
+
 const read = (...p: string[]) => fs.readFileSync(path.join(/*turbopackIgnore: true*/ ROOT, ...p), "utf8");
 const face = (fam: string, weight: string, url: string, range: string) => `@font-face{font-family:'${fam}';font-weight:${weight};font-display:swap;src:url(/api/yati/fonts/${url}) format('woff2');unicode-range:${range}}`;
 
@@ -96,6 +101,7 @@ export function fontCss() {
       if (file && range) out.push(face(f.fam, f.weight, `p${i}/${file}`, range.replace(/\s/g, "")));
     }
   }
+  for (const [fam, weight, file] of SYM_FOR) out.push(face(fam, weight, `sym/${file}.woff2`, SYM));
   const parts: string[] = JSON.parse(read("scripts", "font-parts.json"));
   const hands: Record<string, string> = JSON.parse(read("scripts", "hand-fonts.json"));
   for (const [key, pkg] of Object.entries(hands)) {
@@ -128,6 +134,7 @@ export async function fontFile(dir: string, file: string): Promise<Buffer | null
   const print = PRINT[Number(dir.match(/^p(\d+)$/)?.[1] ?? -1)];
   if (print) return fs.promises.readFile(path.join(/*turbopackIgnore: true*/ MODULES, print.pkg, print.dir ?? "files", file)).catch(() => null);
   if (dir === "more") return moreFile(file);
+  if (dir === "sym") return fs.promises.readFile(path.join(/*turbopackIgnore: true*/ ROOT, "public", "draw", "sym", file)).catch(() => null);
   if (dir !== "hand") return null;
   const at = path.join(/*turbopackIgnore: true*/ CACHE, file);
   for (let i = 0; i < 240; i++) {
