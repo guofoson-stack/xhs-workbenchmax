@@ -47,7 +47,8 @@ export interface FlowApi {
   busy(): number;
 }
 declare global {
-  interface Window {
+  interface HTMLIFrameElement {
+    /** 挂在框自己身上，不放在 window 上：离开的页面还留着，几篇会同时在，放一起会接错 */
     __flow?: Bridge;
   }
 }

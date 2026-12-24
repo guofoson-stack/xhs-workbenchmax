@@ -1,4 +1,4 @@
-/* 把真实的资料和卷子排成画面。知识点用工作台原来的排版引擎（parent.__flow.draw），卷子用 yati/ 里的，
+/* 把真实的资料和卷子排成画面。知识点用工作台原来的排版引擎（__flow.draw），卷子用 yati/ 里的，
    排好以后拆成一样样能改的元素（scene.js）。排好的画面记在 Dt.pic 里，不存到主机，随时能重新排 */
 /* 省和市，用来认考试是哪里的 */
 const PROV = { 广东: "广州 深圳 揭阳 汕头 潮州 汕尾 佛山 东莞 中山 珠海 惠州 江门 湛江 茂名 肇庆 清远 韶关 梅州 河源 阳江 云浮", 湖北: "武汉 宜昌 襄阳 荆州 黄冈 孝感 十堰", 湖南: "长沙 株洲 湘潭 衡阳 岳阳 常德 郴州", 江西: "南昌 赣州 九江 上饶 宜春 吉安", 福建: "福州 厦门 泉州 漳州 莆田 龙岩", 浙江: "杭州 宁波 温州 嘉兴 绍兴 金华", 江苏: "南京 苏州 无锡 常州 徐州 南通", 山东: "济南 青岛 烟台 潍坊 临沂", 河南: "郑州 洛阳 开封 南阳", 河北: "石家庄 唐山 保定 邯郸", 四川: "成都 绵阳 宜宾 泸州", 广西: "南宁 柳州 桂林", 安徽: "合肥 芜湖 阜阳", 云南: "昆明 大理", 贵州: "贵阳 遵义", 陕西: "西安 咸阳", 山西: "太原 大同", 辽宁: "沈阳 大连", 吉林: "长春", 黑龙江: "哈尔滨", 海南: "海口 三亚", 甘肃: "兰州", 北京: "北京", 上海: "上海", 天津: "天津", 重庆: "重庆" };
@@ -6,7 +6,7 @@ const areaOf = (s) => { if (/国家|全国|国考|中央/.test(s)) return "全�
 const provOf = (a) => Object.keys(PROV).find((p) => p === a || PROV[p].split(" ").includes(a)) || "";
 
 const Dt = (() => {
-  const B = window.parent.__flow, BASE = new Map(), ERR = new Map(), busy = new Set();
+  const B = window.frameElement?.__flow, BASE = new Map(), ERR = new Map(), busy = new Set();
   let done = () => {}, rootP = null, line = Promise.resolve();
   const sleep = (n) => new Promise((r) => setTimeout(r, n)), nap = (p, n) => Promise.race([p, sleep(n)]);
   const hash = (s) => { let h = 7; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; };

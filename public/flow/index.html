@@ -13,7 +13,7 @@
 <footer id="foot"></footer>
 <dialog id="dlg" aria-label="弹窗"></dialog>
 <div id="toast" role="status" hidden></div>
-<script>if (!window.parent.__flow) location.replace("/");</script>
+<script>if (window.parent === window) location.replace("/");</script>
 <script src="kind.js"></script>
 <script src="fonts.js"></script>
 <script src="text.js"></script>

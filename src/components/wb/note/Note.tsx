@@ -39,6 +39,7 @@ export default function Note({ id }: { id: string | null }) {
   const [ask, setAsk] = useState(false);
   const [reading, setReading] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const bridge = useRef<Bridge>(undefined);
   const thumb = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef<FlowApi | null>(null);
   useBusy(!!n.lost || reading);
@@ -57,8 +58,18 @@ export default function Note({ id }: { id: string | null }) {
     const nav = f?.contentDocument?.getElementById("steps");
     if (f && nav) f.style.setProperty("--nav", `${Math.ceil(nav.getBoundingClientRect().height)}px`);
   }, []);
+  const hold = useCallback((f: HTMLIFrameElement | null) => {
+    frame.current = f;
+    if (f) f.__flow = bridge.current;
+  }, []);
+  /** 框里只能是做图那一页，跑到别处去了就拉回来 */
+  const loaded = useCallback(() => {
+    const f = frame.current;
+    if (f?.contentWindow && !f.contentWindow.location.pathname.startsWith("/flow/")) f.src = "/flow/index.html";
+    else size();
+  }, [size]);
 
-  // 框里的页面靠它拿数据、存数据。要在框打开之前放好
+  // 框里的页面靠它拿数据、存数据。要在框打开之前放好，离开页面也不拿掉（框可能还在加载）
   const from = q.get("again");
   const hit = q.get("hit");
   useLayoutEffect(() => {
@@ -106,12 +117,12 @@ export default function Note({ id }: { id: string | null }) {
         setFlow(f);
       },
     };
-    window.__flow = B;
+    bridge.current = B;
+    if (frame.current) frame.current.__flow = B;
     asking(() => live.current?.saveNow());
     return () => {
       // 离开这一页前，框里还没存的先交出来
       live.current?.saveNow();
-      if (window.__flow === B) delete window.__flow;
       live.current = null;
     };
   }, [cur, asking, save, load, flush, put, go, size, id, router, from, hit]);
@@ -171,7 +182,7 @@ export default function Note({ id }: { id: string | null }) {
       )}
       {note && <Gate note={note} n={n} step={step} />}
       {/* 能不能改变了，框里要重新打开 */}
-      <iframe key={String(can)} ref={frame} className="flow" src="/flow/index.html" title="做图" onLoad={size} />
+      <iframe key={String(can)} ref={hold} className="flow" src="/flow/index.html" title="做图" onLoad={loaded} />
       {props && step > 7 && (
         <div className={`after ${step === 8 ? "two2" : ""}`}>
           <div>

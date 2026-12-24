@@ -1,7 +1,7 @@
-/* 做一篇笔记的前 7 步。在“一篇笔记”页面里的框里跑，数据、接口、换步骤都走 parent.__flow（src/components/wb/note/bridge.ts）。
+/* 做一篇笔记的前 7 步。在“一篇笔记”页面里的框里跑，数据、接口、换步骤都走外面那个框身上的 __flow（src/components/wb/note/bridge.ts）。
    第 8、9 步是外面的页面，这里只画步骤条 */
 {
-const B = window.parent.__flow;
+const B = window.frameElement?.__flow;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`), clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -485,5 +485,5 @@ const start = () => {
     const x = X(); if (n0.ex && n0.ex !== x.ex) reEx(n0.ex, x, !n0.vers); n0.ex = x.ex; if (n0.far < 2 && can()) n0.far = 2; }
   document.fonts?.ready.then(() => Cover.fit()); Zt.mine().then(() => { if (Object.values(Zt.M).some((m) => m[1] === "我传的") && S.step < 8) draw(); }); B.ready(window.Flow);
 };
-if (!B) location.replace("/"); else start();
+if (B) start();
 }
