@@ -1,6 +1,8 @@
 import "server-only";
 import { readSettings } from "@/lib/config";
-import { all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
+import fs from "node:fs";
+import path from "node:path";
+import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { runChecks } from "@/lib/checks";
 import { bare, isShortFact, isShortQuiz, toFact } from "@/lib/draw/blocks";
 import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Mode, type Sty } from "@/lib/draw/meta";
@@ -58,10 +60,18 @@ export const shortOf = (name: string, label = "") => {
 
 const FULL = 1000; // 一张图大约放得下多少字
 const STEM = /^\s*(\[[a-z]+\])*\s*(\d+[.、．]|【例)/;
+/** 表格一行占多少：再短也要占一行多 */
+const rowW = (r: (string | null)[]) => Math.max(40, r.reduce((m, c) => m + bare(c ?? "").length, 0) * 1.15);
 const weigh = (p: PieceRow) => {
   const b = p.body;
-  if (p.t === "img") return 230;
-  const g = b.g ? b.g.reduce((n, r) => n + Math.max(24, r.reduce((m, c) => m + bare(c ?? "").length, 0) * 1.15), 0) : 0;
+  if (p.t === "img") {
+    // 按图排出来大概多高算（和 draw/forms.ts 里定大小的办法一样）
+    const m = b.im?.[0];
+    const [pw, ph] = m ? (m.pw && m.ph ? [m.pw / 4, m.ph / 4] : [m.x1 - m.x0, m.y1 - m.y0]) : [0, 0];
+    if (!(pw > 0 && ph > 0)) return 230;
+    return Math.round(Math.min(860, ((pw > 420 ? 1000 : Math.min(640, pw * 1.6)) * ph) / pw) / 1.3) + 40;
+  }
+  const g = b.g ? b.g.reduce((n, r) => n + rowW(r), 0) : 0;
   return Math.max(16, bare(b.s).length) + g + (b.im?.some((m) => m.y1 - m.y0 > 60) ? 200 : 0);
 };
 const clip = (s: string, n = 18) => {
@@ -78,12 +88,15 @@ export function noteSegs(rows: PieceRow[]): Seg[] {
   let quiz = false;
   let head = "";
   let headAt = 0;
-  const push = (to: number) => {
+  // 这一段是从一张长表的中间起的：起点记成“第几段.第几行”，比如 12.008 是第 12 段那张表的第 8 行
+  let mid: number | null = null;
+  const push = (to: number, end?: number) => {
     const part = l.slice(from, to);
     if (!part.length) return;
     const h = part.find((p) => /^h/.test(p.t) || p.t === "ex");
     const own = h && part.indexOf(h) <= 2 ? clip(h.body.s) : "";
-    out.push({ a: part[0].n, b: part[part.length - 1].n, title: own || (head ? clip(head, 14) + "（接着）" : clip(part[0].body.s)) });
+    out.push({ a: mid ?? part[0].n, b: end ?? part[part.length - 1].n, title: mid != null ? (head ? clip(head, 14) : clip((part[0].body.g?.[0] ?? []).join(" "))) + "（接着）" : own || (head ? clip(head, 14) + "（接着）" : clip(part[0].body.s)) });
+    mid = null;
   };
   l.forEach((p, i) => {
     const isHead = /^h/.test(p.t);
@@ -98,11 +111,34 @@ export function noteSegs(rows: PieceRow[]): Seg[] {
       if (headAt < i) head = l.slice(0, i).findLast((x) => /^h/.test(x.t))?.body.s ?? "";
       headAt = i;
     }
-    w += weigh(p);
+    const g = p.t === "tb" && !p.body.im?.length ? p.body.g : null;
+    if (!g || g.length < 9 || g.length > 999 || weigh(p) < FULL * 1.1) {
+      w += weigh(p);
+      return;
+    }
+    // 一张图放不下的长表：分成几段接着排，表头每段都带上。不然只有前面一截能上图
+    let room = Math.max(FULL * 0.35, FULL - w);
+    let acc = rowW(g[0]);
+    let since = 0;
+    for (let r = 1; r < g.length; r++) {
+      if (acc + rowW(g[r]) > room && since >= 4 && g.length - r >= 3) {
+        push(i + 1, Number((p.n + r / 1000 - 0.0005).toFixed(4)));
+        head = l.slice(0, i + 1).findLast((x) => /^h/.test(x.t))?.body.s ?? "";
+        headAt = i;
+        from = i;
+        mid = Number((p.n + r / 1000).toFixed(3));
+        room = FULL * 0.9;
+        acc = rowW(g[0]);
+        since = 0;
+      }
+      acc += rowW(g[r]);
+      since++;
+    }
+    w = acc;
   });
   // 最后剩一小点就不单独成一张；剩大半张的，往前多带几条，把这一张排满
   if (w >= FULL * 0.45 || !out.length) {
-    if (out.length && w < FULL * 1.25) {
+    if (out.length && w < FULL * 1.25 && mid == null) {
       const prev = l.findIndex((p) => p.n === out[out.length - 1].a);
       const ok = (i: number) => /^h/.test(l[i].t) || (l[i].t === "p" && !/^h|ex/.test(l[i - 1].t));
       let best = 0;
@@ -139,12 +175,43 @@ function quizSegs(rows: PieceRow[], mode: "S" | "Q"): Seg[] {
 }
 
 const segCache = new Map<string, { rev: string; F: Seg[]; S: Seg[]; Q: Seg[] }>();
+/** 一张 PNG 真正的宽高，只读文件头。排版要按它来，不然图会被裁掉两边 */
+const picSizes = new Map<string, [number, number] | null>();
+function picSize(rel: string): [number, number] | null {
+  if (!picSizes.has(rel)) {
+    let v: [number, number] | null = null;
+    try {
+      const file = path.resolve(/*turbopackIgnore: true*/ COVER_DIR, rel);
+      if (file.startsWith(path.resolve(/*turbopackIgnore: true*/ COVER_DIR) + path.sep)) {
+        const fd = fs.openSync(file, "r");
+        const b = Buffer.alloc(24);
+        fs.readSync(fd, b, 0, 24, 0);
+        fs.closeSync(fd);
+        if (b.toString("latin1", 1, 4) === "PNG") v = [b.readUInt32BE(16), b.readUInt32BE(20)];
+      }
+    } catch {
+      v = null;
+    }
+    if (picSizes.size > 5000) picSizes.clear();
+    // 读不到的不记：图可能还在传
+    if (!v) return null;
+    picSizes.set(rel, v);
+  }
+  return picSizes.get(rel) ?? null;
+}
+const withSizes = (b: PieceBody): PieceBody => {
+  for (const m of b.im ?? []) {
+    const z = m.path ? picSize(m.path) : null;
+    if (z && z[0] > 0 && z[1] > 0) [m.pw, m.ph] = z;
+  }
+  return b;
+};
 export const piecesOf = (id: string): PieceRow[] =>
   all<{ n: number; page: number; type: Kind; body: string; orig: string | null; off: number; warn: string | null }>("select n, page, type, body, orig, off, warn from pieces where source_id = ? order by n", id).map((p) => ({
     n: p.n,
     page: p.page,
     t: p.type,
-    body: JSON.parse(p.body) as PieceBody,
+    body: withSizes(JSON.parse(p.body) as PieceBody),
     edited: !!p.orig,
     off: !!p.off,
     warn: p.warn,
@@ -230,7 +297,7 @@ function examTeam() {
     by.set(t.exam_id, [...(by.get(t.exam_id) ?? []), t.who]);
   return { by, who: new Map(all<{ id: string; who: string }>("select e.id, u.name as who from exams e join users u on u.id = e.created_by").map((e) => [e.id, e.who])) };
 }
-export const photoRows = () => all<Photo & Record<string, unknown>>("select id, city, path, y from photos order by city, created_at");
+export const photoRows = () => all<Photo & Record<string, unknown>>("select id, city, path, y, exam_id, kind from photos order by city, created_at");
 
 interface HitDb {
   id: string;
@@ -363,11 +430,11 @@ function lastPick(exam_id: string | null, except: string): NoteFull["last"] {
   return r?.pick ? { pick: pickOf(parseJsonCol(r.pick, {}), r.f === 2), offs: offsOf(parseJsonCol(r.offs, {})) } : null;
 }
 
-/** 景1 到 景3 要用照片，这个城市还没有的话，在卡片上说一声 */
+/** 特1 到 特3 顶上要放图：这个考试自己的，或者它那个城市的。都没有的话，在卡片上说一声 */
 function lackPhoto(t: NoteDb) {
   if (!t.sty?.startsWith("T") || (t.status !== "making" && t.status !== "review")) return null;
   const { city } = namesOf(t);
-  return get("select 1 from photos where city = ?", city) ? null : city || "这个城市";
+  return get("select 1 from photos where exam_id = ? or (exam_id is null and city = ? and city <> '')", t.exam_id, city) ? null : "这个考试";
 }
 
 export function cardOf(t: NoteDb, me: User): NoteCard {
@@ -457,7 +524,7 @@ const int = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Ma
 const own = (v: unknown, id: string) => typeof v === "string" && v.startsWith(`选题单/${id}/`) && !v.includes("..");
 
 /** 图的编号，格式见 Spec */
-const KEY = /^([FSQ]~[\w-]{1,40}~\d{1,7}|Y~[\w-]{1,40}~(\d{1,4}|A\d))$/;
+const KEY = /^([FSQ]~[\w-]{1,40}~\d{1,7}(\.\d{1,3})?|Y~[\w-]{1,40}~(\d{1,4}|A\d))$/;
 const MAX_SPEC = 24_000_000;
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 

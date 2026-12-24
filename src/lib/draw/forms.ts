@@ -5,6 +5,8 @@ import { esc } from "./chrome";
 
 const NUM = "一二三四五六七八九十";
 const TH = "\u2009";
+/** 一张图在纸上最高多少（纸高 1656） */
+const IMG_MAX_H = 860;
 /** 中文和数字字母之间留一点空 */
 const sp = (s: string) => s.replace(/([\u4e00-\u9fff]) *(?=[A-Za-z0-9])/g, "$1" + TH).replace(/([A-Za-z0-9%]) *(?=[\u4e00-\u9fff])/g, "$1" + TH);
 const plainText = (s: string) => esc(sp(bare(s)));
@@ -90,7 +92,8 @@ export const one = (b: Block, o: Fit): string => {
   if (b.t === "img") {
     const p = b.im?.[0];
     if (!p?.src) return "";
-    const w = p.w > 420 ? (o.full ?? 1000) : Math.min(o.iw ?? 640, p.w * (o.k ?? 1.6));
+    // 特别高的图限高，不然一张图就把整页顶出去
+    const w = Math.min(p.w > 420 ? (o.full ?? 1000) : Math.min(o.iw ?? 640, p.w * (o.k ?? 1.6)), (Math.min(IMG_MAX_H, b.mh ?? IMG_MAX_H) * p.w) / p.h);
     return `<div class="im"><img src="${esc(p.src)}" style="width:${Math.round(w)}px;aspect-ratio:${p.w}/${p.h}"></div>`;
   }
   if (b.t === "op") return `<div class="ops ${cols(b.o!.map((x) => bare(x.s)))}">${b.o!.map((x) => `<span${at(x.n)}>${txt(x.s)}</span>`).join("")}</div>`;

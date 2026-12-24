@@ -61,7 +61,7 @@ export function toTrash(kind: TrashKind, id: string, me: User): string {
     if (!row) throw new HttpError(404, d.none);
     const mine = row.created_by === me.id && (kind !== "hit" || row.review === "pending");
     if (me.role !== "admin" && !mine) throw new HttpError(403, d.no);
-    keep(String(kind === "photo" ? `${row.city}的地标照片` : (row.name ?? row.title ?? "")), {
+    keep(String(kind === "photo" ? (row.exam_id ? `${get<{ n: string }>("select coalesce(short_name, name) as n from exams where id = ?", String(row.exam_id))?.n ?? "考试"}的${row.kind === "logo" ? "标志" : "图片"}` : `${row.city}的地标照片`) : (row.name ?? row.title ?? "")), {
       rows: Object.fromEntries([[d.table, [row]], ...d.more.map(([t, c]) => [t, pick(t, c, id)])]),
       links: d.links.map(([t, c]) => [t, c, all<{ id: string }>(`select id from ${t} where ${c} = ?`, id).map((x) => x.id)]),
     });

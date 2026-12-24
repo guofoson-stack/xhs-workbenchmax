@@ -299,6 +299,10 @@ create table if not exists photos (
   w integer not null,
   h integer not null,
   y real not null default 0.5,
+  -- 只给一个考试用的图（标志、厂区、产品）记考试；空的是这个城市的地标照片
+  exam_id text,
+  -- photo 实景照片，铺满横幅；logo 标志，完整放着不裁
+  kind text not null default 'photo',
   created_by text,
   created_at text not null default (datetime('now','localtime'))
 );
@@ -391,6 +395,9 @@ function migrate(d: Database) {
   for (const c of ["collect_ticket", "collect_at"]) if (!userCols.has(c)) d.exec(`alter table users add column ${c} text`);
   // 次图是从哪一页素材挑来的
   if (!colsOf("ticket_images").has("page_id")) d.exec("alter table ticket_images add column page_id text");
+  // 考试自己的图片：以前照片只按城市放
+  if (!colsOf("photos").has("exam_id")) d.exec("alter table photos add column exam_id text");
+  if (!colsOf("photos").has("kind")) d.exec("alter table photos add column kind text not null default 'photo'");
   // 做好的图最早只有押题一种
   const docCols = colsOf("yati_docs");
   if (!docCols.has("kind")) d.exec("alter table yati_docs add column kind text not null default 'hand'");

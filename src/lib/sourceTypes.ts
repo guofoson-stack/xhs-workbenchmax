@@ -5,7 +5,8 @@ import type { Kind, Piece, Quiz, Shot } from "@/lib/reader/blocks";
 
 export type SourceStatus = "check" | "ok";
 export const STATUS = { check: { text: "要核对", tone: "t2" }, ok: { text: "可以用", tone: "t4" } } as const;
-export type PieceImage = Shot & { path?: string };
+/** pw、ph 是截下来那张图真正的宽高（像素）。截图会去掉四周的白边，所以和 x0 到 x1 那个框的比例不一定一样 */
+export type PieceImage = Shot & { path?: string; pw?: number; ph?: number };
 export type PieceBody = Pick<Piece, "s" | "lab" | "g" | "w" | "q" | "box"> & { im?: PieceImage[] };
 
 export interface Source {

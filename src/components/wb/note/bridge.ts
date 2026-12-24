@@ -13,7 +13,7 @@ export interface Bridge {
   note(): NoteFull | null;
   kit(): Kit;
   lane(): string;
-  api(url: string, opts?: { method?: string; json?: unknown }): Promise<unknown>;
+  api(url: string, opts?: { method?: string; json?: unknown; form?: FormData }): Promise<unknown>;
   url(path: string): string;
   /** 排一张知识点 */
   draw(row: Row, o: RowAsk): Promise<Drawn>;

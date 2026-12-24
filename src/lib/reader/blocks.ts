@@ -278,9 +278,166 @@ function furniture(pages: Scan[]) {
   return edge.map((l) => l.filter((x) => /^[-—–\s·第页共/\d]+$/.test(x.text) || (seen.get(key(x)) ?? 0) >= Math.min(3, pages.length)).map((x) => x.box));
 }
 
-function readPage(p: Scan, n: number, off: Box[], S: number, logos: (b: Box) => boolean): Item[] {
+
+/* ---------- 画出来的图 ---------- */
+const CAPTION = /^(图|表|附图|Figure|Fig\.?)\s*[\d一二三四五六七八九十]/;
+const HEADING = /^(第[一二三四五六七八九十百\d]+[章节部分篇]|[一二三四五六七八九十]+[、.．]|[（(][一二三四五六七八九十]+[）)]|\d+[.．、])/;
+/** 时间线、流程图、柱状图这类用线、框、圆、色块画出来的图：找出它占的那一块，整块照原样截，里面的字不拆出来 */
+function figures(p: Scan, chars: Char[], S: number, logos: (b: Box) => boolean): Box[] {
+  if (!p.draws?.length || p.draws.length > 6000) return [];
+  const w = (b: Box) => b.x1 - b.x0;
+  const h = (b: Box) => b.y1 - b.y0;
+  const real = chars.filter((c) => c.c.trim());
+  const at = (c: Char) => ({ x: (c.x + c.x1) / 2, y: c.y - c.size * 0.35 });
+  const within = (b: Box, pad = 0) => real.filter((c) => inside(at(c).x, at(c).y, b, pad));
+  const tabs = tables(p).tables;
+  // 格子大半是空的“表”，其实是方框加连线的图
+  const hollow = (t: Table) => {
+    const cells = (t.xs.length - 1) * (t.ys.length - 1);
+    if (cells < 4) return false;
+    return new Set(within(t.box).map((c) => `${t.ys.filter((v) => v < at(c).y).length},${t.xs.filter((v) => v < at(c).x).length}`)).size / cells < 0.5;
+  };
+  // 一个字都没有的“表”，是图里的网格线
+  const empty = (t: Table) => !within(t.box).length;
+  const good = tabs.filter((t) => !hollow(t) && !empty(t));
+  const bad = tabs.filter(hollow);
+  // 整页的边框、通栏的横线、每页都有的装饰、正经表格里的线不算
+  const parts = p.draws.filter((d) => !(w(d) > p.w * 0.85 && (h(d) > p.h * 0.8 || h(d) < 3)) && !(h(d) > p.h * 0.8 && w(d) < 3) && !logos(d) && !good.some((t) => inside(mid(d).x, mid(d).y, t.box, 2)));
+  const seed = (d: Scan["draws"][number]) => (d.odd ? Math.min(w(d), h(d)) >= 3 : !!d.fill && hsl(d.fill).l < 0.97 && Math.min(w(d), h(d)) > 5 && !within(d).length);
+  const found: Box[] = [];
+  // 够不上一张图的零碎（图例的小色块这些），挨着图的时候并进去
+  const bits: Box[] = [];
+  for (const g of clusters(parts, (a, b) => near(a, b, 5, 5))) {
+    let b = g.map(only).reduce(join);
+    const box = bad.filter((t) => near(b, t.box, 0, 0));
+    const n = g.filter(seed).length;
+    // 折线图：一条大的折线，加上坐标轴、网格线
+    const curve = g.length >= 3 && g.some((d) => d.odd && !d.fill && w(d) >= 100 && h(d) >= 30);
+    if (n < 3 && !box.length && !curve) {
+      if (n) bits.push(b);
+      continue;
+    }
+    b = box.map((t) => t.box).reduce(join, b);
+    found.push(b);
+  }
+  /** 图外面紧挨着的标注（年份、数字、小字说明）一起带上；标题、图注、正文不带 */
+  const grow = (b: Box): Box => {
+    for (let pass = 0; pass < 2; pass++) {
+      const out = real.filter((c) => !inside(at(c).x, at(c).y, b, 1));
+      const close = out.filter((c) => Math.max(charBox(c).y0 - b.y1, b.y0 - charBox(c).y1) <= S * 1.5 && c.x1 > b.x0 - S * 3 && c.x < b.x1 + S * 3);
+      let got = b;
+      for (const y of levels(close.map((c) => c.y))) {
+        const row = out.filter((c) => Math.abs(c.y - y) < 3).sort((a, c) => a.x - c.x);
+        if (!row.length || row.length > 60 || row.some((c) => c.size > S * 1.12)) continue;
+        const text = row.map((c) => c.c).join("");
+        if (CAPTION.test(text) || HEADING.test(text)) continue;
+        const chunks: Char[][] = [];
+        for (const c of row) {
+          const l = chunks[chunks.length - 1];
+          if (l && c.x - l[l.length - 1].x1 <= S * 1.2) l.push(c);
+          else chunks.push([c]);
+        }
+        const x0 = (cs: Char[]) => cs[0].x;
+        const x1 = (cs: Char[]) => cs[cs.length - 1].x1;
+        const side = charBox(row[0]).y0 > b.y0 - S * 0.5 && charBox(row[0]).y1 < b.y1 + S * 0.5;
+        const take = side
+          ? chunks.filter((cs) => cs.length <= 8 && (Math.abs(x1(cs) - b.x0) < S * 2.5 || Math.abs(x0(cs) - b.x1) < S * 2.5))
+          : chunks.length >= 2
+            ? chunks.every((cs) => cs.length <= 14 && (x0(cs) + x1(cs)) / 2 > b.x0 - S * 2 && (x0(cs) + x1(cs)) / 2 < b.x1 + S * 2)
+              ? chunks
+              : []
+            : x0(row) >= b.x0 + S * 0.5 && x1(row) <= b.x1 - S * 0.5 && x1(row) - x0(row) < 0.5 * w(b)
+              ? chunks
+              : [];
+        for (const cs of take) got = cs.map(charBox).reduce(join, got);
+      }
+      if (got === b) break;
+      b = got;
+    }
+    return b;
+  };
+  const out: Box[] = [];
+  for (const g of clusters(found, (a, b) => near(a, b, S * 1.2, S * 1.2))) {
+    let b = g.reduce(join);
+    for (const x of bits) if (near(b, x, S * 6, 0) && x.y0 >= b.y0 - S && x.y1 <= b.y1 + S) b = join(b, x);
+    // 没连上的坐标轴、网格线：和图差不多宽（高）的细线
+    for (let pass = 0; pass < 3; pass++)
+      for (const d of parts) {
+        if (Math.min(w(d), h(d)) >= 3 || inside(mid(d).x, mid(d).y, b, 0) || !near(b, d, S * 2.5, S * 2.5)) continue;
+        const flat = w(d) > h(d);
+        if (flat ? w(d) > 0.6 * w(b) && d.x0 > b.x0 - S * 4 && d.x1 < b.x1 + S * 4 : h(d) > 0.6 * h(b) && d.y0 > b.y0 - S * 4 && d.y1 < b.y1 + S * 4) b = join(b, d);
+      }
+    b = grow(b);
+    if (w(b) < 80 || h(b) < S * 2.4) continue;
+    const cs = within(b, 1);
+    // 里面满满都是字的，是加了框的正文，不是图
+    if (cs.reduce((n, c) => n + (c.x1 - c.x) * c.size, 0) / (w(b) * h(b)) > 0.35) continue;
+    // 只有一行连着的字：带装饰的标题
+    const one = levels(cs.map((c) => c.y)).length === 1 && [...cs].sort((a, c) => a.x - c.x).every((c, i, l) => !i || c.x - l[i - 1].x1 <= S * 1.2);
+    if (cs.length ? one : h(b) < 50) continue;
+    out.push({ x0: Math.max(0, b.x0 - 3), y0: Math.max(0, b.y0 - 3), x1: Math.min(p.w, b.x1 + 3), y1: Math.min(p.h, b.y1 + 3) });
+  }
+  return out;
+}
+
+/** 没画竖线的表（三线表、用空格对齐的几列）：连着三行以上、每行都分成同样的三列以上、各列上下对得齐，就当表格 */
+function plainTables(lines: Line[], S: number): Item[] {
+  type Row = { l: Line; k: Rich[][] };
+  const cols = (l: Line) => {
+    const out: Rich[][] = [];
+    for (const c of l.cs.filter((c) => c.c.trim() || c.img)) {
+      const g = out[out.length - 1];
+      if (g && c.x - g[g.length - 1].x1 <= l.size * 1.5) g.push(c);
+      else out.push([c]);
+    }
+    return out;
+  };
+  const span = (g: Rich[]) => ({ x0: g[0].x, x1: g[g.length - 1].x1 });
+  const items: Item[] = [];
+  let run: Row[] = [];
+  let range: { x0: number; x1: number }[] = [];
+  const asLine = (l: Line): Item => ({ y: l.y - l.size * 0.4, line: l });
+  const flush = () => {
+    if (run.length >= 3) {
+      const xs = [range[0].x0 - 2, ...range.slice(1).map((r, i) => (range[i].x1 + r.x0) / 2), range[range.length - 1].x1 + 2];
+      const ys = [run[0].l.box.y0 - 1, ...run.slice(1).map((r, i) => (run[i].l.box.y1 + r.l.box.y0) / 2), run[run.length - 1].l.box.y1 + 1];
+      items.push({ y: run[0].l.y - run[0].l.size * 0.4, table: { t: { box: { x0: xs[0], y0: ys[0], x1: xs[xs.length - 1], y1: ys[ys.length - 1] }, xs, ys, right: () => true }, cells: run.map((r) => r.k) } });
+    } else items.push(...run.map((r) => asLine(r.l)));
+    run = [];
+    range = [];
+  };
+  for (const l of lines) {
+    const k = cols(l);
+    const ok = k.length >= 3 && !OPTION.test(l.text) && !k.some((g) => OPTION.test(g.map((c) => c.c).join("")));
+    if (!ok) {
+      flush();
+      items.push(asLine(l));
+      continue;
+    }
+    const last = run[run.length - 1];
+    const merged = range.length === k.length ? range.map((r, i) => ({ x0: Math.min(r.x0, span(k[i]).x0), x1: Math.max(r.x1, span(k[i]).x1) })) : [];
+    if (last && l.y - last.l.y < S * 3 && merged.length && merged.every((r, i) => !i || merged[i - 1].x1 < r.x0 - 1)) {
+      run.push({ l, k });
+      range = merged;
+    } else {
+      flush();
+      run = [{ l, k }];
+      range = k.map(span);
+    }
+  }
+  flush();
+  return items;
+}
+
+function readPage(whole: Scan, n: number, off: Box[], S: number, logos: (b: Box) => boolean): Item[] {
+  const all = whole.chars.filter((c) => !off.some((b) => inside((c.x + c.x1) / 2, c.y - c.size * 0.3, b, 1)));
+  // 画出来的图先圈出来，里面的线、色块、字都不再往下拆
+  const figs = figures(whole, all, S, logos);
+  const inFig = (x: number, y: number) => figs.some((f) => inside(x, y, f, 1));
+  const out = <T extends Box>(l: T[]) => l.filter((b) => !inFig(mid(b).x, mid(b).y));
+  const p: Scan = figs.length ? { ...whole, lines: out(whole.lines), fills: out(whole.fills), imgs: out(whole.imgs) } : whole;
   const tb = tables(p);
-  const chars = p.chars.filter((c) => !off.some((b) => inside((c.x + c.x1) / 2, c.y - c.size * 0.3, b, 1)));
+  const chars = all.filter((c) => !inFig((c.x + c.x1) / 2, c.y - c.size * 0.35));
 
   /* 公式：分式、根号、读不出的字，连同分数线一起照原样截 */
   const inTable = (b: Box) => tb.tables.some((t) => inside(mid(b).x, mid(b).y, t.box));
@@ -331,7 +488,7 @@ function readPage(p: Scan, n: number, off: Box[], S: number, logos: (b: Box) => 
 
   /* 图：挨着的并成一张；矮的、旁边有字的夹在字里 */
   const imgs = clusters(p.imgs.filter((b) => b.x1 - b.x0 > 6 && b.y1 - b.y0 > 6 && !logos(b)).map((b) => ({ x0: Math.max(0, b.x0), y0: Math.max(0, b.y0), x1: Math.min(p.w, b.x1), y1: Math.min(p.h, b.y1) })), (a, b) => near(a, b, 14, 0) && Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.6 * Math.min(a.y1 - a.y0, b.y1 - b.y0)).map((g) => g.reduce(join));
-  const blocks: Box[] = [];
+  const blocks: Box[] = [...figs];
   for (const b of imgs) {
     const text = chars.some((c) => c.c.trim() && c.y - c.size * 0.35 > b.y0 && c.y - c.size * 0.35 < b.y1 && (Math.abs(c.x - b.x1) < S * 2 || Math.abs(b.x0 - c.x1) < S * 2));
     if (b.y1 - b.y0 < S * 3.5 && text) {
@@ -377,7 +534,7 @@ function readPage(p: Scan, n: number, off: Box[], S: number, logos: (b: Box) => 
     }
   }
   const items: Item[] = [
-    ...(loose.length ? toLines(n, loose).flatMap(splitOptions).map((line) => ({ y: line.y - line.size * 0.4, line })) : []),
+    ...(loose.length ? plainTables(toLines(n, loose).flatMap(splitOptions), S) : []),
     ...tb.tables.map((t, i) => ({ y: t.box.y0, table: { t, cells: cells[i] } })),
     ...blocks.map((img) => ({ y: img.y0, img })),
   ];
@@ -408,7 +565,7 @@ export function read(pages: Scan[]): Read {
   // 好几页同一个位置都有的图是水印或者标志
   const spot = (b: Box) => [b.x0, b.y0, b.x1, b.y1].map(Math.round).join();
   const spots = new Map<string, number>();
-  for (const p of pages) for (const k of new Set(p.imgs.map(spot))) spots.set(k, (spots.get(k) ?? 0) + 1);
+  for (const p of pages) for (const k of new Set([...p.imgs, ...p.draws].map(spot))) spots.set(k, (spots.get(k) ?? 0) + 1);
   const items = pages.map((p, n) => readPage(p, n + 1, off[n], S, (b) => (spots.get(spot(b)) ?? 0) >= 3));
   const lines = items.flat().flatMap((i) => (i.line ? [i.line] : []));
   const full = [...lines.map((l) => l.box.x1)].sort((a, b) => a - b)[Math.floor(lines.length * 0.9)] ?? 0;

@@ -19,6 +19,12 @@ export interface Box {
 export interface Fill extends Box {
   color: string;
 }
+/** 画出来的一笔：线、框、圆、色块。odd 是带弧线或者斜线的（表格和下划线里没有这种） */
+export interface Draw extends Box {
+  odd: boolean;
+  /** 填了什么颜色，没填是空的 */
+  fill: string;
+}
 export interface Scan {
   w: number;
   h: number;
@@ -27,6 +33,8 @@ export interface Scan {
   /** 横线和竖线（描边的，和画得很细的色块） */
   lines: Box[];
   imgs: Box[];
+  /** 所有画出来的东西，用来找流程图、时间线、柱状图 */
+  draws: Draw[];
 }
 
 type M = [number, number, number, number, number, number];
@@ -54,20 +62,27 @@ const boxOf = (pts: [number, number][]): Box => {
 export const lost = (c: string) => /[\uFFFD\uE000-\uF8FF\u0000-\u0008\u000B\u000E-\u001F]/u.test(c);
 
 /** 一段路径里的每个小块分别算范围 */
-function boxes(path: ArrayLike<number> | null | undefined, m: M): Box[] {
+function boxes(path: ArrayLike<number> | null | undefined, m: M): (Box & { odd: boolean })[] {
   if (!path) return [];
-  const out: Box[] = [];
+  const out: (Box & { odd: boolean })[] = [];
   let pts: [number, number][] = [];
+  let odd = false;
   const flush = () => {
-    if (pts.length > 1) out.push(boxOf(pts));
+    if (pts.length > 1) out.push({ ...boxOf(pts), odd });
     pts = [];
+    odd = false;
   };
   const SIZE: Record<number, number> = { 0: 2, 1: 2, 2: 6, 3: 4, 4: 0 };
   for (let i = 0; i < path.length; ) {
     const op = path[i++];
     if (!(op in SIZE)) return out;
     if (op === 0) flush();
+    if (op === 2 || op === 3) odd = true;
     for (let k = 0; k < SIZE[op]; k += 2) pts.push(at(m, path[i + k], path[i + k + 1]));
+    if (op === 1 && pts.length > 1) {
+      const [a, b] = [pts[pts.length - 2], pts[pts.length - 1]];
+      if (Math.abs(a[0] - b[0]) > 1.5 && Math.abs(a[1] - b[1]) > 1.5) odd = true;
+    }
     i += SIZE[op];
   }
   flush();
@@ -75,7 +90,7 @@ function boxes(path: ArrayLike<number> | null | undefined, m: M): Box[] {
 }
 
 export function scan(ops: Ops, OPS: Record<string, number>, view: { width: number; height: number; transform: number[] }, fontName: (id: string) => string): Scan {
-  const out: Scan = { w: view.width, h: view.height, chars: [], fills: [], lines: [], imgs: [] };
+  const out: Scan = { w: view.width, h: view.height, chars: [], fills: [], lines: [], imgs: [], draws: [] };
   const fresh = { m: mat(view.transform), fill: "#000000", font: "", size: 0, cs: 0, ws: 0, hs: 1, lead: 0, rise: 0 };
   let g = { ...fresh };
   const stack: (typeof g)[] = [];
@@ -175,8 +190,9 @@ export function scan(ops: Ops, OPS: Record<string, number>, view: { width: numbe
       case OPS.constructPath: {
         const op = Number(a[0]);
         const list = boxes((a[1] as unknown[])?.[0] as ArrayLike<number>, g.m);
-        for (const b of list) {
+        for (const { odd, ...b } of list) {
           const thin = Math.min(b.x1 - b.x0, b.y1 - b.y0) < 1.6;
+          if (STROKE.has(op) || (FILL.has(op) && !/^#f{6}$/i.test(g.fill))) out.draws.push({ ...b, odd, fill: FILL.has(op) ? g.fill : "" });
           if (STROKE.has(op) && !thin) {
             // 描边的框拆成四条线
             const { x0, y0, x1, y1 } = b;

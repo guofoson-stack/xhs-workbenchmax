@@ -96,7 +96,7 @@ export default function HotPage() {
                 {!e.checked && <li className="w">科目和题型还没查过，发之前按官方公告核对</li>}
                 <li className={e.photos || !e.city ? "" : "w"}>
                   {!e.city ? (
-                    "全国性的考试，不用地标照片"
+                    "全国性的考试，没有城市地标照片。要用“考试特色”样式，在素材库的考试图片里传它自己的图"
                   ) : e.photos ? (
                     `${e.city}的地标照片有 ${e.photos} 张`
                   ) : (

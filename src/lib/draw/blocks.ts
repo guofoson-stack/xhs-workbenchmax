@@ -20,6 +20,8 @@ export interface Block {
   im?: Pic[];
   /** 在练习里：题干和解析不能拆到两张图上 */
   q?: boolean;
+  /** 图最高多少：这一页剩的地方不够放原样大小时，缩一点放进去 */
+  mh?: number;
 }
 export interface Fact {
   n: number;
@@ -39,7 +41,8 @@ export type Edits = Record<string, string>;
 
 export const bare = (s: string) => s.replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, "").replace(/\[i\d+\]/g, "");
 
-const pics = (p: PieceRow): Pic[] => (p.body.im ?? []).map((m) => ({ src: m.path ? fileUrl(m.path) : "", w: m.x1 - m.x0, h: m.y1 - m.y0 }));
+/** 截图放大了 4 倍存的（reader/upload.ts 的 SHOT）。有真实宽高就用真实的：整块的图去过白边，和原来的框不一样大 */
+const pics = (p: PieceRow): Pic[] => (p.body.im ?? []).map((m) => ({ src: m.path ? fileUrl(m.path) : "", w: m.pw ? m.pw / 4 : m.x1 - m.x0, h: m.ph ? m.ph / 4 : m.y1 - m.y0 }));
 
 /** 选项几行并成一组，标出哪些在练习里 */
 export function toBlocks(rows: PieceRow[], ed: Edits = {}): Block[] {

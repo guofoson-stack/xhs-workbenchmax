@@ -719,3 +719,8 @@ td:first-child{font-weight:700;text-align:left}
 .v11 .tt.two b{margin:0}
 .H2.v11 .tt.two b{font-size:64px}
 .T3.v11 .bt.two{flex-direction:column;height:140px;gap:8px;line-height:1.15;font-size:44px}
+/* 考试特色：顶上放的是标志时，完整放在浅底上，不裁 */
+.ban .lgb{display:flex;align-items:center;justify-content:center;background:#fff}
+.ban .lgb img{display:block;height:72%;width:56%;object-fit:contain}
+.T1 .ban.lgo .lgb{justify-content:flex-start;padding-left:60px}.T1 .ban.lgo .lgb img{width:22%}.T1 .ban.lgo .bt{left:26%}
+.T2 .ban.lgo{-webkit-mask-image:none}.T2 .ban.lgo .lgb{align-items:flex-start;padding-top:14px;background:none}.T2 .ban.lgo .lgb img{height:56%}

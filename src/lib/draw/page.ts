@@ -107,6 +107,30 @@ function layBlocks(a: Ask, bd: HTMLElement) {
         u = [...u, { ...b, g: b.g!.slice(0, n) }];
         break;
       }
+  // 下一块是图，原样大小放不下、剩的地方还不小：缩一点放进去，最多缩到一半，再小就看不清了
+  if (b?.t === "img" && b.im?.[0] && u.length && free(bd) > 300) {
+    const room = Math.floor(free(bd)) - 24;
+    put([...u, b]);
+    const full = [...bd.querySelectorAll<HTMLElement>(".im img")].pop()?.offsetHeight ?? 0;
+    for (let h = Math.min(room, full); full && h >= full * 0.5; h -= 30)
+      if (put([...u, { ...b, mh: h }])) {
+        u = [...u, { ...b, mh: h }];
+        break;
+      }
+    put(u);
+  }
+  // 下一块是一大段字，放不下、剩的地方又大（或者这一页就它一段）：先放前几句，停在句号上，不留大片空白，也不让字从纸底下露出半行
+  if (b?.t === "p" && !b.q && u.length === lo && (!u.length || free(bd) > 300)) {
+    const parts = b.s.split(/(?<=[。！？；])/);
+    let [m0, m1] = [0, parts.length - 1];
+    while (m0 < m1) {
+      const m = (m0 + m1 + 1) >> 1;
+      if (put([...u, { ...b, s: parts.slice(0, m).join("") }])) m0 = m;
+      else m1 = m - 1;
+    }
+    if (m0 >= (u.length ? 2 : 1)) u = [...u, { ...b, s: parts.slice(0, m0).join("") }];
+    put(u);
+  }
   // 标题不留在最底下；练习的题干和解析不拆开
   const cut = [...u];
   const last = () => cut[cut.length - 1];

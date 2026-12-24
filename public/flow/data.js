@@ -35,14 +35,14 @@ const Dt = (() => {
   /* ---------- 知识点 ---------- */
   /** 同一份资料后面那张从哪里开始，这张排到那里就停，两张图的内容不重 */
   const stopOf = (k, l) => { const [m, s, a] = parts(k); return Math.min(Infinity, ...l.filter((o) => !isY(o) && o !== k).map(parts).filter((o) => o[1] === s && (o[0] === m || (o[0] !== "F" && m !== "F")) && +o[2] > +a).map((o) => +o[2])); };
-  const photoOf = (x, i) => { const l = B.kit().photos.filter((p) => p.city === x.a); return l.length ? l[Math.max(0, i) % l.length] : null; };
-  const kKey = (k, l, sty, x) => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, stopOf(k, l), sty, x.ex, x.a, p && [p.path, p.y]]); };
+  /* 顶上的图：先用这个考试自己的（标志、实景照片），没有就用它那个城市的地标照片 */ const photoOf = (x, i) => { const all = B.kit().photos, mine = all.filter((p) => p.exam_id === x.id), l = mine.length ? mine : all.filter((p) => !p.exam_id && p.city && p.city === x.a); return l.length ? l[Math.max(0, i) % l.length] : null; };
+  const kKey = (k, l, sty, x) => { const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, stopOf(k, l), sty, x.ex, x.a, p && [p.path, p.y, p.kind]]); };
   const makeK = async (k, l, sty, x) => {
     const row = rowOf(k); if (!row) throw Error("这份资料被删掉了，换一段内容");
     const [mode, , a] = parts(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null, [tabs, at] = tabsOf(row.label), stop = stopOf(k, l);
     const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
     /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const title = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
-    const d = await B.draw(row, { a: +a, stop, sty, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y } } : {}) } });
+    const d = await B.draw(row, { a: +a, stop, sty, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);
     for (const [q, w, c] of d.ink) e.querySelectorAll(q.split(",").map((s) => ".bd " + s).join(",")).forEach((n) => { if ([...n.getClientRects()].some((r) => r.width > 8 && r.bottom < lim() + 4)) n.dataset.ink = JSON.stringify({ k: w, c }); });

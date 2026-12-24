@@ -11,7 +11,7 @@ const SAY: Record<TrashKind, string> = {
   exam: "做过的笔记都还在，只是这个考试不再出现在列表里。",
   src: "拆出来的内容一起删。已经提交的图不受影响，还没做完的笔记会换别的内容。",
   paper: "已经提交的图不受影响，还没做完的笔记要换别的题。",
-  photo: "已经提交的图不受影响，还没做完的笔记会换用这个城市别的照片。",
+  photo: "已经提交的图不受影响，还没做完的笔记会换用别的图片。",
   hit: "照它做过的笔记不受影响。",
 };
 const UNIT: Record<TrashKind, string> = { note: "篇笔记", exam: "个考试", src: "份资料", paper: "份卷子", photo: "张照片", hit: "篇对标" };

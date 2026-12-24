@@ -6,7 +6,7 @@ import { PAPERS, STY } from "@/lib/draw/meta";
 import type { Kit } from "@/lib/factoryTypes";
 
 const GROUPS: { title: string; note: string; list: [string, string][] }[] = [
-  ...STY.map((g) => ({ title: g.group, note: g.group === "地标风景" ? "知识点用，要先传这个城市的照片" : "知识点用", list: g.list.map(([k, no, n]): [string, string] => [k, `${no} ${n}`]) })),
+  ...STY.map((g) => ({ title: g.group, note: g.group === "考试特色" ? "知识点用，顶上放这个考试自己的图片，没传就用它那个城市的地标照片" : "知识点用", list: g.list.map(([k, no, n]): [string, string] => [k, `${no} ${n}`]) })),
   { title: "手写批注", note: "卷子用", list: PAPERS.filter((p) => p[0][0] === "a") },
   { title: "红字答案", note: "卷子用", list: PAPERS.filter((p) => p[0][0] === "b") },
   { title: "正式考场", note: "卷子用，答案在最后一张", list: PAPERS.filter((p) => p[0][0] === "c") },

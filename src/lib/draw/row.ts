@@ -31,7 +31,17 @@ export interface RowAsk {
 }
 let line: Promise<unknown> = Promise.resolve();
 export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise<Drawn> {
-  const rows = (await piecesOf(row)).filter((r) => r.n >= o.a && r.n < o.stop);
+  // 起点带小数的，是从一张长表的中间起：12.008 是第 12 段那张表的第 8 行。表头照样带上
+  const [n0, n1] = [Math.floor(o.a), Number.isFinite(o.stop) ? Math.floor(o.stop) : Infinity];
+  const [r0, r1] = [Math.round((o.a - n0) * 1000), Number.isFinite(o.stop) ? Math.round((o.stop - n1) * 1000) : 0];
+  const rows = (await piecesOf(row))
+    .filter((r) => r.n >= n0 && (r.n < n1 || (r1 > 0 && r.n === n1)))
+    .map((r) => {
+      const g = r.body.g;
+      const [from, to] = [r.n === n0 ? r0 : 0, r.n === n1 && r1 ? r1 : Infinity];
+      if (!g || (!from && to === Infinity)) return r;
+      return { ...r, body: { ...r.body, g: [...(from ? [g[0]] : []), ...g.slice(from, to)] } };
+    });
   const { sty, mode, title, ctx } = o;
   const p = line.then(() => draw({ sty, lay: "B", top: "", mode, title, ctx, ...(mode === "F" ? { blocks: toBlocks(rows) } : { facts: rows.map((r) => toFact(r)).filter((x) => x !== null) }) }));
   line = p.catch(() => {});

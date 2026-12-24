@@ -102,7 +102,7 @@ export default function TodayPage() {
                   )}
                   {x.lack && (
                     <span style={{ display: "block", marginTop: 4 }}>
-                      <Tag t="t2">等{x.lack}的地标照片</Tag>
+                      <Tag t="t2">还没传考试图片</Tag>
                     </span>
                   )}
                   {x.late && !x.back && (

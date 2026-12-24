@@ -9,8 +9,8 @@ export interface Ctx {
   at: number;
   /** 12月23日周三 */
   day: string;
-  /** 地标照片和它上下挪到哪里（0 到 1） */
-  photo?: { src: string; y: number };
+  /** 顶上的图和它上下挪到哪里（0 到 1）。logo 是标志：完整放着，不裁 */
+  photo?: { src: string; y: number; logo?: boolean };
 }
 export const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const [K, R, B, Y] = ["#1d1d1f", "#e0352b", "#2563c9", "#ffe14d"];
@@ -56,10 +56,10 @@ export const topOf = (sty: string, top: string, c: Ctx) => {
   if (top === "F") return gn(c, cs, 1);
   return pens(cs, 1);
 };
-/** 地标照片横幅。照片多大都行，裁成一条，上下的位置在照片库里挪 */
+/** 顶上的横幅：这个考试自己的图，或者它那个城市的地标照片。照片多大都行，裁成一条，上下的位置在照片库里挪；标志不裁，完整放在浅底上 */
 const BAN: Record<string, number> = { T1: 182, T2: 236, T3: 210 };
 export const banner = (sty: string, c: Ctx, title: string) =>
-  `<div class="ban">${c.photo ? `<img src="${esc(c.photo.src)}" style="display:block;width:100%;height:${BAN[sty]}px;object-fit:cover;object-position:50% ${Math.round(c.photo.y * 100)}%">` : `<div class="noph" style="height:${BAN[sty]}px">这里放${esc(c.city)}的地标照片</div>`}<div class="bt"><span data-k="X">${esc(c.ex)}</span><b data-k="T">${esc(title)}</b></div></div>`;
+  `<div class="ban${c.photo?.logo ? " lgo" : ""}">${c.photo ? (c.photo.logo ? `<div class="lgb" style="height:${BAN[sty]}px"><img src="${esc(c.photo.src)}"></div>` : `<img src="${esc(c.photo.src)}" style="display:block;width:100%;height:${BAN[sty]}px;object-fit:cover;object-position:50% ${Math.round(c.photo.y * 100)}%">`) : `<div class="noph" style="height:${BAN[sty]}px">这里放${esc(c.ex)}的图片</div>`}<div class="bt"><span data-k="X">${esc(c.ex)}</span><b data-k="T">${esc(title)}</b></div></div>`;
 
 /* ---------- 备忘录 ---------- */
 const J: Record<string, string> = {

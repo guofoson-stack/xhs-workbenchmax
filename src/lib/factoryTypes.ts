@@ -95,6 +95,10 @@ export interface Photo {
   city: string;
   path: string;
   y: number;
+  /** 只给这个考试用；空的是城市的地标照片 */
+  exam_id: string | null;
+  /** photo 实景照片，铺满横幅；logo 标志，完整放着不裁 */
+  kind: "photo" | "logo";
 }
 export interface Hit {
   id: string;
