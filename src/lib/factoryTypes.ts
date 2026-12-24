@@ -38,6 +38,8 @@ export interface Spec {
   lays?: Record<string, "A" | "B" | "C" | "D">;
   /** 没单独定过的用哪种：空是照内容挑的那种（Row.lay），B 是紧凑（有这个功能以前做的笔记，免得画面变样） */
   lay0?: string;
+  /** 整篇一起改的：ts 标题里资料名后面跟的字（不写是“重点”，空的是不加），k 重点字的颜色（不写跟样式走） */
+  tune?: { ts?: string; k?: string };
   sty: string;
   /** 平板样式的顶部：空是小笔栏，A 一行蓝色栏，B 浅色页签，F 完整界面。只有平1、平2、平5、平6 能换 */
   top?: string;

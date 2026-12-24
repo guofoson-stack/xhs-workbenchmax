@@ -643,6 +643,7 @@ export function cleanSpec(v: unknown, id: string): Spec {
     chs: chsOf(s.chs),
     lays: Object.fromEntries(Object.entries(obj(s.lays)).filter(([k, v]) => /^[\w-]{6,40}$/.test(k) && /^[ABCD]$/.test(String(v))).slice(0, 200)) as Record<string, Lay>,
     ...(typeof s.lay0 === "string" && { lay0: s.lay0 === "B" ? "B" : "" }),
+    tune: { ...(typeof obj(s.tune).ts === "string" && { ts: str(obj(s.tune).ts, 6) }), ...(/^#[0-9a-f]{6}$/i.test(String(obj(s.tune).k)) && { k: String(obj(s.tune).k) }) },
     sty: STYS.includes(s.sty as Sty) ? String(s.sty) : "",
     // 没选过顶部的不写，流程里会给新笔记轮着配一种
     ...(typeof s.top === "string" && { top: ["A", "B", "F"].includes(s.top) ? s.top : "" }),

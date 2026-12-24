@@ -31,7 +31,7 @@ let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.
 let sent = "", st0 = 0;
 const pack = () => {
   const n = N(), l = n.vers?.[n.v] || [], live = new Set((n.vers || []).flat()), sc = Object.fromEntries(Object.entries(n.sc).filter(([k]) => k.startsWith("cv:") || live.has(k.split("@")[0]))), ed = Object.fromEntries(Object.entries(n.ed).filter(([k]) => live.has(k)));
-  const o = { f: 3, ex: n.ex, far: n.far, pick: X() ? { ...n.pick, ...Object.fromEntries(typesOf().map((t) => [t, wish(t)])) } : n.pick, offs: n.offs || {}, chs: n.chs || {}, lays: n.lays || {}, lay0: n.lay0, sty: n.sty, top: n.top, pap: n.pap, vers: n.vers, v: n.v, at: n.at, cov: n.cov, sc, ed, pgx: n.pgx, phx: n.phx, seen: n.seen, tset: B.note()?.spec?.tset ?? n.tset, words: covWords(), names: l.map(nm) }, t = JSON.stringify(o);
+  const o = { f: 3, ex: n.ex, far: n.far, pick: X() ? { ...n.pick, ...Object.fromEntries(typesOf().map((t) => [t, wish(t)])) } : n.pick, offs: n.offs || {}, chs: n.chs || {}, lays: n.lays || {}, lay0: n.lay0, tune: n.tune || {}, sty: n.sty, top: n.top, pap: n.pap, vers: n.vers, v: n.v, at: n.at, cov: n.cov, sc, ed, pgx: n.pgx, phx: n.phx, seen: n.seen, tset: B.note()?.spec?.tset ?? n.tset, words: covWords(), names: l.map(nm) }, t = JSON.stringify(o);
   o.pics = Object.fromEntries(Object.entries(PICS).filter(([id, p]) => p && t.includes(`"@${id}"`)));
   const x = X(), segs = l.filter((k) => !isY(k)).map((k) => { const [mode, src, a] = Dt.parts(k), u = Dt.pic(k, l, n, x, 0)?.used, g = Dt.rowOf(k)?.segs.find((s) => s.a === +a); return { img: k, src, mode, a: +a, b: u?.length ? Math.max(...u) : (g?.b ?? +a) }; }), by = {};
   for (const k of l) if (isY(k)) { const [, id, s] = Dt.parts(k); if (s[0] === "A") continue; const u = Dt.pic(k, l, n, x, 0)?.used || [+s]; (by[id] ||= new Set()); u.forEach((q) => by[id].add(q)); }
@@ -150,7 +150,7 @@ const covPic = (c, v = c.vid) => { const st = N().sc["cv:" + ckey(c, v)]; if (!s
 /** 首图上写了什么：查违禁词、让 AI 写文案都要看 */
 const covWords = () => { const c = N().cov; if (!c) return ""; const s = N().sc["cv:" + ckey(c)] || (c.own ? null : BASE["cv:" + ckey(c) + hashOf(c, ckey(c))]); if (s) return holders(s).map((h) => h.tx).join(" ").slice(0, 3000); if (c.own) return ""; const o = []; JSON.stringify(c.d[c.type], (k, v) => (typeof v === "string" && !/^(pic|photo|area|start|key|em)$/.test(k) && !/^[@/]/.test(v) && o.push(v), v)); return o.join(" ").slice(0, 3000); };
 
-const lst = (n = N()) => n.vers?.[n.v] || [], pkey = (k, n = N()) => `${k}@${isY(k) ? n.pap : n.sty + (Dt.topOf(n) && "~" + Dt.topOf(n)) + (/[ACD]/.test(Dt.layOf(k, n)) ? "~L" + Dt.layOf(k, n) : "")}`;
+const lst = (n = N()) => n.vers?.[n.v] || [], pkey = (k, n = N()) => `${k}@${isY(k) ? n.pap : n.sty + (Dt.topOf(n) && "~" + Dt.topOf(n)) + (/[ACD]/.test(Dt.layOf(k, n)) ? "~L" + Dt.layOf(k, n) : "") + (n.tune?.ts != null || n.tune?.k ? "~t" + (n.tune.ts ?? "\u0001") + (n.tune.k || "") : "")}`;
 /** 前面的图加了减了，后面卷子的题号跟着变。改过的图也要一起变 */
 const renum = (s, off) => { const d = off - (s.off || 0); if (!d) return; const a = (s.off || 0) + 1, z = (s.off || 0) + (s.cn || 0); for (const h of holders(s)) { const m = /^(\d{1,3})(?=\s*[.．、])/.exec(h.tx || ""); if (m && +m[1] >= a && +m[1] <= z) Sc.setText(h, String(+m[1] + d) + h.tx.slice(m[1].length)); } s.off = off; };
 /** 一张次图的画面 */
@@ -178,11 +178,12 @@ Dt.fontTell((f) => {
   let e = $("#fbar"); if (!f) return e?.remove(); if (!e) { e = document.createElement("div"); e.id = "fbar"; e.setAttribute("role", "status"); document.body.append(e); }
   e.innerHTML = f.stop ? `${f.bad ? `有 ${f.bad} 个字体文件没下载下来` : `字体下了一分钟还差 ${f.wait} 个`}，图先不排，不然排出来的字不对。检查网络后${btn("重新下载字体", "refont", "", "btn sm")}` : `字体还在下载：到了 ${f.on} 个，还差 ${f.wait} 个。到齐了才排图。`;
 });
-let rt = 0;
+/* 好几张前后脚排好时只等最后一下再重画，所以要记住这一阵排好了哪几张：正在看的那张排在中间的也不能漏 */
+let rt = 0; const got = new Set();
 Dt.on((id) => {
   for (const [t, p] of PEND) { if (p.id !== id) continue; PEND.delete(t); const e = $(`[data-w="${t}"]`); if (e) e.outerHTML = p.f(); }
   if (S.step < 5 || S.step > 7) { save(); return; }
-  clearTimeout(rt); rt = setTimeout(() => { const n = N(), was = JSON.stringify(n.vers); if (can()) fit(); if (was !== JSON.stringify(n.vers)) return draw(); if (S.step === 7 && imgK() && Dt.id(imgK(), lst(), n, X()) === id) draw(); else save(); }, 60);
+  got.add(id); clearTimeout(rt); rt = setTimeout(() => { const n = N(), was = JSON.stringify(n.vers), mine = S.step === 7 && imgK() && got.has(Dt.id(imgK(), lst(), n, X())); got.clear(); if (can()) fit(); if (was !== JSON.stringify(n.vers)) return draw(); if (mine) draw(); else save(); }, 60);
 });
 const thumb = (c) => { const n = N(), l = lst(), y = !!all(PAP).find((s) => s[0] === c), k = l.find((q) => isY(q) === y && Dt.parts(q)[2][0] !== "A"); return k ? page(k, { ...n, sty: y ? n.sty : c, pap: y ? c : n.pap, sc: {}, ed: {}, pgx: null, phx: {} }, y ? [k] : l) : '<span class="pg"></span>'; };
 
@@ -421,10 +422,17 @@ const layBar = (k) => {
   const r = !isY(k) && Dt.rowOf(k); if (!r || r.mode !== "F") return ""; const n = N(), cur = Dt.layOf(k, n) || "B", own = n.lays?.[r.src];
   return `<div class="row" role="group" aria-label="排版">${LAYS.map(([c, t, d]) => btn(t, "lay", c, "gh sm", `aria-pressed="${c === cur}" title="${d}"`)).join("")}</div><p class="mut">排版：${own ? "你选的" : n.lay0 ? "" : "照内容自动挑的"}${LAYS.find((x) => x[0] === cur)[1]}。《${esc(r.name)}》在这篇里的几张一起换，改过的字会跟着走。</p>`;
 };
+/* 整篇一起改：标题里资料名后面跟的字、重点字的颜色。改一处，这篇的知识点图都重新排，改过的字跟着走 */
+const TS = ["重点", "必背", "考点", "速记", ""], KC = [["", "跟样式走"], ["#d0312d", "红"], ["#2563c9", "蓝"], ["#e8590c", "橙"], ["#2f9e44", "绿"], ["#7048e8", "紫"]];
+const tuneBar = (k) => {
+  if (isY(k)) return ""; const t = N().tune || {}, ts = t.ts ?? "重点", r = Dt.rowOf(k), can = r && /重点$/.test(r.short);
+  return `<h4 class="tnh">整篇一起改</h4>${can ? `<div class="row" role="group" aria-label="标题后面跟的字"><span class="mut">标题</span>${TS.map((s) => btn(s || "不加", "tts", s, "gh sm", `aria-pressed="${s === ts}"`)).join("")}<input class="tsi" data-tts maxlength="6" aria-label="标题后面跟别的字" placeholder="别的字" value="${TS.includes(ts) ? "" : esc(ts)}"></div>` : ""}<div class="row" role="group" aria-label="重点字的颜色"><span class="mut">重点字</span>${KC.map(([c, n]) => `<button class="gh sm kc" data-a="tk" data-v="${c}" aria-pressed="${c === (t.k || "")}" aria-label="重点字用${n}">${c ? `<i style="background:${c}"></i>` : ""}${c ? "" : n}</button>`).join("")}</div><p class="mut">这篇所有知识点图一起变，卷子不变。</p>`;
+};
+const setTune = (o, say) => { const n = N(); keep(); n.tune = { ...(n.tune || {}), ...o }; if (n.tune.ts === "重点") delete n.tune.ts; if (!n.tune.k) delete n.tune.k; draw(); toast(say); };
 const extra = () => {
   const n = N(); if (onCov()) return `<div class="row">${n.cov.own ? btn("回去挑版式", "ownx", "", "gh sm") : btn("改文案、换类型", "step", 2, "gh sm")}</div><p class="mut">${n.cov.own ? "图里原来的字改不了，可以在上面加字。" : "左边能换一版，每一版改过的都各自留着；字会跟着走。"}</p>`;
   const l = lst(), k = imgK(), lost = pgScene(k)?.lost, a = isY(k) && n.pap[0] === "a";
-  return `${a ? `<label class="ck"><input type="checkbox" data-seen="${esc(pkey(k))}" ${n.seen[pkey(k)] ? "checked" : ""}>这张的批注我看过了</label><p class="mut" id="ns">${nsTx()}</p>${NS?.run ? "" : `<div class="row">${btn("这张的批注重写", "renote", "", "gh sm")}</div>`}` : ""}<div class="row">${btn("换一段内容", "swap", "", "gh sm", isY(k) && Dt.parts(k)[2][0] === "A" ? "disabled" : "")}${btn("往前", "mv", -1, "gh sm", n.at ? "" : "disabled")}${btn("往后", "mv", 1, "gh sm", n.at < l.length - 1 ? "" : "disabled")}${btn("删掉这张", "del", "", "gh sm", l.length > 1 ? "" : "disabled")}</div><div class="row">${btn("换版式", "step", 5, "gh sm")}${btn("加减内容", "step", 4, "gh sm")}${btn("下载这张", "down", "", "gh sm")}</div>${layBar(k)}${lost ? `<p class="mut">换版式后有 ${lost} 处改字没找到位置，换回原版式还在。</p>` : ""}<p id="wn" role="status"></p>`;
+  return `${a ? `<label class="ck"><input type="checkbox" data-seen="${esc(pkey(k))}" ${n.seen[pkey(k)] ? "checked" : ""}>这张的批注我看过了</label><p class="mut" id="ns">${nsTx()}</p>${NS?.run ? "" : `<div class="row">${btn("这张的批注重写", "renote", "", "gh sm")}</div>`}` : ""}<div class="row">${btn("换一段内容", "swap", "", "gh sm", isY(k) && Dt.parts(k)[2][0] === "A" ? "disabled" : "")}${btn("往前", "mv", -1, "gh sm", n.at ? "" : "disabled")}${btn("往后", "mv", 1, "gh sm", n.at < l.length - 1 ? "" : "disabled")}${btn("删掉这张", "del", "", "gh sm", l.length > 1 ? "" : "disabled")}</div><div class="row">${btn("换版式", "step", 5, "gh sm")}${btn("加减内容", "step", 4, "gh sm")}${btn("下载这张", "down", "", "gh sm")}</div>${layBar(k)}${tuneBar(k)}${lost ? `<p class="mut">换版式后有 ${lost} 处改字没找到位置，换回原版式还在。</p>` : ""}<p id="wn" role="status"></p>`;
 };
 /** 首图里跟着文案走的字，改了要写回文案，换一版还在 */
 const textBack = (e, q, o, t) => {
@@ -564,6 +572,7 @@ const A = {
   close: () => $("#dlg").close(),
   at: (v) => { N().at = +v; draw(); },
   lay: (v) => { const n = N(), r = Dt.rowOf(imgK()); if (!r || !/^[ABCD]$/.test(v) || v === (Dt.layOf(imgK(), n) || "B")) return; keep(); (n.lays ||= {})[r.src] = v; draw(); toast(`《${r.name}》的几张换成了“${LAYS.find((x) => x[0] === v)[1]}”`); },
+  tts: (v) => setTune({ ts: v }, v ? `这篇的标题都写成“资料名${v}”了` : "这篇的标题都只写资料名了"), tk: (v) => setTune({ k: v }, v ? "这篇的重点字都换了颜色" : "重点字的颜色跟样式走了"),
   refont: () => { Dt.refont(); $("#fbar")?.remove(); draw(); toast("正在重新下载字体"); },
   swap: () => { const k = swapTo(); if (!k) return toast("没有别的内容可以换了，再传一份资料"); keep(); const n = N(); (S.skip ||= []).push(lst()[n.at]); S.sw = (S.sw || 0) + 1; n.vers[n.v][n.at] = k; draw(); toast("只换了这一张，别的没动"); },
   mv: (v) => move(N().at, N().at + +v),
@@ -589,6 +598,7 @@ document.addEventListener("change", (e) => {
   if (t.dataset.font && t.files[0]) { Zt.add(t.files[0]).then((f) => { A.ff(f); toast("字体传好了，在“我传的”里"); }, () => toast("这个字体打不开，要 TTF、OTF 或 WOFF 文件")); t.value = ""; return; }
   if (t.dataset.own && t.files[0]) Tu.read(t.files[0]).then((d) => { const v = "@" + poolIn(d), c = N().cov, w = t.dataset.own; if (w === "photo") c.d.gg.photo = v; else if (w === "pic") { if (c.type === "qa") c.d.qa.nologo = 0; c.d[c.type].pic = v; } else c.own = v; draw(); }, (m) => toast(m));
   if (t.dataset.ty) { const u = S.up.find((q) => q.id === t.dataset.ty); if (u) reType(u, t.value); }
+  if (t.dataset.tts != null) { const v = t.value.replace(/[\s<>&"']/g, "").slice(0, 6); if (v) A.tts(v); return; }
   if (t.dataset.ch) { keep(); const [id, i] = t.dataset.ch.split(","), o = (N().chs ||= {}), l = new Set(o[id] || []); if (t.checked) l.add(+i); else l.delete(+i); if (l.size) o[id] = [...l].sort((a, b) => a - b); else delete o[id]; S.chOpen = id; draw(); $(`[data-ch="${t.dataset.ch}"]`)?.focus(); }
   if (t.dataset.off) { keep(); const o = (N().offs ||= {}); if (t.checked) delete o[t.dataset.off]; else o[t.dataset.off] = 1; draw(); $(`[data-off="${t.dataset.off}"]`)?.focus(); }
   if (t.dataset.ul) { const u = S.up.find((q) => q.id === t.dataset.ul), lb = cleanLb(t.value); if (u && u.st === "ok" && lb && lb !== u.lb) { u.lb = lb; patchU(u, { label: lb }); } else if (u && u.st === "ok") t.value = u.lb; }

@@ -27,6 +27,8 @@ export interface Ask {
   /** 标题底下那行小字：这张图讲的是哪一章。没有就写“知识点整理” */
   sub?: string;
   ctx: Ctx;
+  /** 整篇一起改的：k 是重点字的颜色，不给就用样式自己的 */
+  tune?: { k?: string };
   blocks?: Block[];
   facts?: Fact[];
 }
@@ -100,6 +102,7 @@ function blank(a: Ask) {
   e.innerHTML = memo
     ? `<div class="in">${memoHead(sty, ctx, title, a.sub || "知识点整理")}<div class="bd"></div>${memoFoot(sty)}</div>`
     : `${sty.startsWith("H") ? topOf(sty, a.top, ctx) : banner(sty, ctx, title)}<div class="sheet"><div class="in"><div class="tt"><span><span data-k="X">${esc(ctx.ex)}</span><b data-k="T">${esc(title)}</b></span></div><div class="bd"></div></div></div>`;
+  if (a.tune?.k && /^#[0-9a-f]{6}$/i.test(a.tune.k)) e.style.setProperty("--k", a.tune.k);
   stage().replaceChildren(e);
   fitTitle(e, sty);
   return [e, e.querySelector<HTMLElement>(".bd")!] as const;
