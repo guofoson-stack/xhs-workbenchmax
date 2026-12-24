@@ -140,6 +140,9 @@ if (!process.env.WORKBENCH_SKIP_UPDATE && settings.updateRepo) {
   }
 }
 
+// 1.8 和更早的更新程序只会放新文件，不会删撤掉的旧文件。旧文件留着会构建失败，这里按名单清一次
+for (const f of JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "gone.json"), "utf8"))) fs.rmSync(path.join(ROOT, f), { force: true });
+
 // 4. 依赖：第一次运行，或者新版本的依赖有变化时自动安装（1–3 分钟）
 const lockFile = path.join(ROOT, "package-lock.json");
 const lockHash = fs.existsSync(lockFile) ? createHash("md5").update(fs.readFileSync(lockFile)).digest("hex") : "none";
