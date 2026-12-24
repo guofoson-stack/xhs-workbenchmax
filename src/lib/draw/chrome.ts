@@ -56,10 +56,10 @@ export const topOf = (sty: string, top: string, c: Ctx) => {
   if (top === "F") return gn(c, cs, 1);
   return pens(cs, 1);
 };
-/** 顶上的横幅：这个考试自己的图，或者它那个城市的地标照片。照片多大都行，裁成一条，上下的位置在照片库里挪；标志不裁，完整放在浅底上 */
+/** 顶上的横幅：这个考试自己的图，或者它那个城市的地标照片。还没有照片就是一条纯色底，不印提示字（提示字会跟着下载下来，还会被标题压住）。照片多大都行，裁成一条，上下的位置在照片库里挪；标志不裁，完整放在浅底上 */
 const BAN: Record<string, number> = { T1: 182, T2: 236, T3: 210 };
 export const banner = (sty: string, c: Ctx, title: string) =>
-  `<div class="ban${c.photo?.logo ? " lgo" : ""}">${c.photo ? (c.photo.logo ? `<div class="lgb" style="height:${BAN[sty]}px"><img src="${esc(c.photo.src)}"></div>` : `<img src="${esc(c.photo.src)}" style="display:block;width:100%;height:${BAN[sty]}px;object-fit:cover;object-position:50% ${Math.round(c.photo.y * 100)}%">`) : `<div class="noph" style="height:${BAN[sty]}px">这里放${esc(c.ex)}的图片</div>`}<div class="bt"><span data-k="X">${esc(c.ex)}</span><b data-k="T">${esc(title)}</b></div></div>`;
+  `<div class="ban${c.photo?.logo ? " lgo" : ""}">${c.photo ? (c.photo.logo ? `<div class="lgb" style="height:${BAN[sty]}px"><img src="${esc(c.photo.src)}"></div>` : `<img src="${esc(c.photo.src)}" style="display:block;width:100%;height:${BAN[sty]}px;object-fit:cover;object-position:50% ${Math.round(c.photo.y * 100)}%">`) : `<div class="noph" style="height:${BAN[sty]}px"></div>`}<div class="bt"><span data-k="X">${esc(c.ex)}</span><b data-k="T">${esc(title)}</b></div></div>`;
 
 /* ---------- 备忘录 ---------- */
 const J: Record<string, string> = {

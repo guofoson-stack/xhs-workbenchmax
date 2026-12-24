@@ -1,10 +1,13 @@
-import { bare, type Block, type Fact } from "./blocks";
+import { bare, calm, type Block, type Fact } from "./blocks";
 import { esc } from "./chrome";
 
 /** 文字怎么摆：四种知识点排版，加上时政速记和时政题。只拼网页，不改字，也不换顺序 */
 
 const NUM = "一二三四五六七八九十";
 const TH = "\u2009";
+/** 小图放大几倍（原文件里 1 磅算几个像素）。原文件正文一般 10 磅上下，图里的字和它差不多大：放大 2 倍是 20 像素，是正文的七成多，再小就看不清了。
+    夹在句子里的公式也是 2 倍 */
+const FIG = 2;
 /** 一张图在纸上最高多少（纸高 1656） */
 const IMG_MAX_H = 860;
 /** 中文和数字字母之间留一点空 */
@@ -68,10 +71,11 @@ const grid = (b: Block, W: number) => {
 const MK = /^((?:\[[kgaw]\])?)(\d+[.、]|[（(]\d+[)）]|[①-⑳]|◆|※)/;
 export const isAnswer = (b: Block) => b.t === "p" && /^(\[\w\])?※?(【(解析|答案)】|正确答案)/.test(b.s);
 const para = (b: Block, hang?: number) => {
-  const x = hang && b.s.match(MK);
+  const s = b.cap || isAnswer(b) ? b.s : calm(b.s);
+  const x = hang && s.match(MK);
   const c = b.cap ? "cap" : isAnswer(b) ? "an" : "";
-  if (!x) return `<p class="${c}"${at(b.n)}>${txt(b.s, b)}</p>`;
-  return `<p class="hg ${c}"${at(b.n)}><i>${x[1] ? `<b class="${x[1][1]}" data-m="${x[1][1]}">${esc(x[2])}</b>` : esc(x[2])}</i><span>${txt(x[1] + b.s.slice(x[0].length), b)}</span></p>`;
+  if (!x) return `<p class="${c}"${at(b.n)}>${txt(s, b)}</p>`;
+  return `<p class="hg ${c}"${at(b.n)}><i>${x[1] ? `<b class="${x[1][1]}" data-m="${x[1][1]}">${esc(x[2])}</b>` : esc(x[2])}</i><span>${txt(x[1] + s.slice(x[0].length), b)}</span></p>`;
 };
 const cols = (o: string[]) => {
   const w = Math.max(...o.map((x) => x.length));
@@ -95,7 +99,7 @@ export const one = (b: Block, o: Fit): string => {
     const p = b.im?.[0];
     if (!p?.src) return "";
     // 特别高的图限高，不然一张图就把整页顶出去
-    const w = Math.min(p.w > 420 ? (o.full ?? 1000) : Math.min(o.iw ?? 640, p.w * (o.k ?? 1.6)), (Math.min(IMG_MAX_H, b.mh ?? IMG_MAX_H) * p.w) / p.h);
+    const w = Math.min(p.w > 420 ? (o.full ?? 1000) : Math.min(o.iw ?? 640, p.w * (o.k ?? FIG)), (Math.min(IMG_MAX_H, b.mh ?? IMG_MAX_H) * p.w) / p.h);
     return `<div class="im"><img src="${esc(p.src)}" style="width:${Math.round(w)}px;aspect-ratio:${p.w}/${p.h}"></div>`;
   }
   if (b.t === "op") return `<div class="ops ${cols(b.o!.map((x) => bare(x.s)))}">${b.o!.map((x) => `<span${at(x.n)}>${txt(x.s)}</span>`).join("")}</div>`;
@@ -107,14 +111,14 @@ const big = (b: Block) => b.t === "img" && (b.im?.[0]?.w ?? 0) > 420;
 /* ---------- 四种排版 ---------- */
 export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
   /** 讲义：最像原文件 */
-  A: (l) => l.map((b) => one(b, { iw: 640, k: 1.6 })).join(""),
+  A: (l) => l.map((b) => one(b, { iw: 640, k: FIG })).join(""),
   /** 紧凑：小标题和正文接在一行，连着的短点也接着排，不各占一行 */
   B: (l) => {
     let o = "";
     let head: Block | null = null;
     let run: Block[] = [];
     const out = () => {
-      if (head || run.length) o += `<p class="rn">${head ? `<b class="rh"${at(head.n)}>${txt(head.s, head)}</b>` : ""}${run.map((x) => `<span${at(x.n)}>${txt(x.s, x)}</span>`).join("")}</p>`;
+      if (head || run.length) o += `<p class="rn">${head ? `<b class="rh"${at(head.n)}>${txt(head.s, head)}</b>` : ""}${run.map((x) => `<span${at(x.n)}>${txt(calm(x.s), x)}</span>`).join("")}</p>`;
       head = null;
       run = [];
     };
@@ -128,7 +132,7 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
         run.push(b);
       } else {
         out();
-        o += one(b, { iw: 560, k: 1.5 });
+        o += one(b, { iw: 560, k: FIG });
       }
     }
     out();
@@ -139,7 +143,7 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
     let o = "";
     let buf: Block[] = [];
     const out = () => {
-      if (buf.length) o += `<div class="${buf.reduce((s, b) => s + size(b), 0) > 130 && buf.length > 2 ? "c2" : "c1"}">${buf.map((b) => one(b, { iw: 540, k: 1.55, hang: 1, w: 24 })).join("")}</div>`;
+      if (buf.length) o += `<div class="${buf.reduce((s, b) => s + size(b), 0) > 130 && buf.length > 2 ? "c2" : "c1"}">${buf.map((b) => one(b, { iw: 540, k: FIG, hang: 1, w: 24 })).join("")}</div>`;
       buf = [];
     };
     for (const [i, b] of l.entries())
@@ -158,7 +162,7 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
     let head: Block | null = null;
     let buf: Block[] = [];
     const out = () => {
-      if (head || buf.length) o += `<div class="rw"><div class="lh">${head ? `<span${at(head.n)}>${txt(head.s, head)}</span>` : ""}</div><div>${buf.map((b) => one(b, { iw: 560, k: 1.5, hang: 1, w: 18, full: 880 })).join("")}</div></div>`;
+      if (head || buf.length) o += `<div class="rw"><div class="lh">${head ? `<span${at(head.n)}>${txt(head.s, head)}</span>` : ""}</div><div>${buf.map((b) => one(b, { iw: 560, k: FIG, hang: 1, w: 18, full: 880 })).join("")}</div></div>`;
       head = null;
       buf = [];
     };
@@ -177,37 +181,40 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
     return o;
   },
 };
-/** 讲义批注：提示和解析用手写字写在页边，跟在它说的那几段旁边 */
+/**
+ * 讲义批注：提示和解析用手写字写在页边，跟在它说的那几段旁边。
+ * 一张图只用一种放法：有一条太长、或者旁边的正文不够高放不下，这张图的解析就全都接在题目下面，用印刷体（长段手写字又细又小，难读）。
+ */
 export const margin = (l: Block[], f: "A" | "B" | "C" | "D") => {
-  let o = "";
-  let buf: Block[] = [];
-  const flat = () => {
-    if (buf.length) o += FORM[f](buf);
-    buf = [];
-  };
-  for (const b of l) {
-    const n = size(b);
-    if (b.t !== "tip" && !isAnswer(b)) {
-      if (/^h[12]$/.test(b.t)) flat();
-      buf.push(b);
-      continue;
+  const lay = (aside: boolean) => {
+    let o = "";
+    let buf: Block[] = [];
+    const flat = () => {
+      if (buf.length) o += FORM[f](buf);
+      buf = [];
+    };
+    for (const b of l) {
+      const n = size(b);
+      if (!aside || (b.t !== "tip" && !isAnswer(b))) {
+        if (/^h[12]$/.test(b.t)) flat();
+        buf.push(b);
+        continue;
+      }
+      let c = 0;
+      let i = buf.length;
+      while (i && c < n * 2.2 + 30 && !/^h[12]$/.test(buf[i - 1].t)) {
+        i--;
+        c += buf[i].t === "img" ? 90 : buf[i].t === "tb" ? 200 : size(buf[i]);
+      }
+      if (n > 120 || c < n * 1.3) return null;
+      const side = buf.splice(i);
+      flat();
+      o += `<div class="sc"><div>${FORM[f](side)}</div><aside>${one(b, {})}</aside></div>`;
     }
-    let c = 0;
-    let i = buf.length;
-    while (i && c < n * 2.2 + 30 && !/^h[12]$/.test(buf[i - 1].t)) {
-      i--;
-      c += buf[i].t === "img" ? 90 : buf[i].t === "tb" ? 200 : size(buf[i]);
-    }
-    if (n > 120 || c < n * 1.3) {
-      buf.push(b);
-      continue;
-    }
-    const side = buf.splice(i);
     flat();
-    o += `<div class="sc"><div>${FORM[f](side)}</div><aside>${one(b, {})}</aside></div>`;
-  }
-  flat();
-  return o;
+    return o;
+  };
+  return lay(true) ?? lay(false)!;
 };
 
 /* ---------- 时政 ---------- */

@@ -64,7 +64,7 @@ const Sc = (() => {
           }
           if (x.nodeType !== 1) continue; if (x.tagName === "BR") { t += "\n"; mp.push(null); continue; } const c = getComputedStyle(x); if (c.display === "none" || abs(c)) continue;
           /* 夹在句子里的图（公式）：占一个字的位置，跟着这段字一起换行。拆成单独的图，字就会叠到一起 */
-          if (x.matches("img.fi")) { const r = x.getBoundingClientRect(), src = x.getAttribute("src"), im = { src: o.src ? o.src(src) : src, w: +(r.width / base.fs).toFixed(3), h: +(r.height / base.fs).toFixed(3) }; if (c.mixBlendMode !== "normal") im.mb = c.mixBlendMode; if (solid(c.backgroundColor)) im.bg = hex(c.backgroundColor); if (px(c.borderTopLeftRadius)) im.r = +(px(c.borderTopLeftRadius) / base.fs).toFixed(3); rg.push({ p: [t.length, t.length + 1], im }); t += OBJ; mp.push({ el: x }); continue; }
+          if (x.matches("img.fi")) { const r = x.getBoundingClientRect(), src = x.getAttribute("src"), im = { src: o.src ? o.src(src) : src, w: +(r.width / base.fs).toFixed(3), h: +(r.height / base.fs).toFixed(3) }; if (c.mixBlendMode !== "normal") im.mb = c.mixBlendMode; if (solid(c.backgroundColor)) im.bg = hex(c.backgroundColor); if (px(c.borderTopLeftRadius)) im.r = +(px(c.borderTopLeftRadius) / base.fs).toFixed(3); /* 排版时给公式留的上下空（负的是收进去），照着留，行高才一样 */ if (px(c.marginTop)) im.mv = +(px(c.marginTop) / base.fs).toFixed(3); rg.push({ p: [t.length, t.length + 1], im }); t += OBJ; mp.push({ el: x }); continue; }
           if (x.matches(".pf")) { const hg = x.querySelector(".hg"); if (hg) { pre = { t: hg.textContent, w: +(px(getComputedStyle(hg).width) / base.fs).toFixed(3) }; continue; } }
           const q = { ...S }, fs = px(c.fontSize), a0 = t.length; deco(c, q, fs); const ed = {}; for (const z of ["pd", "mg"]) { if (q[z]) ed[z] = q[z]; delete q[z]; } if (x.dataset.ink) q.mk = JSON.parse(x.dataset.ink); go(x, q);
           if (Object.keys(ed).length) rg.push({ p: [a0, t.length], ...ed }); if (x.matches(".tx")) { const k = x.closest("[data-k]")?.dataset.k; if (k) ks.push({ p: [a0, t.length], k }); }
@@ -194,7 +194,7 @@ const Sc = (() => {
   };
   /* 夹在句子里的图：字里留一个占位的字，改字的时候它跟着这段字走，删掉这个字图就没了 */
   const OBJ = "\uFFFC";
-  const inImg = (m) => `<span class="fi" contenteditable="false" style="display:inline-block;vertical-align:middle;width:${m.w}em;height:${m.h}em;line-height:${m.h}em;overflow:hidden;color:transparent;-webkit-text-fill-color:transparent;background:${m.bg || ""} url(${H(Tu.url(m.src))}) center/100% 100% no-repeat;${m.r ? `border-radius:${m.r}em;` : ""}${m.mb ? `mix-blend-mode:${m.mb};` : ""}">${OBJ}</span>`;
+  const inImg = (m) => `<span class="fi" contenteditable="false" style="display:inline-block;vertical-align:middle;width:${m.w}em;height:${m.h}em;line-height:${m.h}em;overflow:hidden;color:transparent;-webkit-text-fill-color:transparent;background:${m.bg || ""} url(${H(Tu.url(m.src))}) center/100% 100% no-repeat;${m.r ? `border-radius:${m.r}em;` : ""}${m.mv ? `margin:${m.mv}em 0;` : ""}${m.mb ? `mix-blend-mode:${m.mb};` : ""}">${OBJ}</span>`;
   /** 两头留的空只加在这一段的头和尾 */
   const edge = (r, a, b) => { const l = a === r.p[0], e = b === r.p[1]; return `${r.pd ? `${l ? `padding-left:${r.pd[0]}em;` : ""}${e ? `padding-right:${r.pd[1]}em;` : ""}` : ""}${r.mg ? `${l ? `margin-left:${r.mg[0]}em;` : ""}${e ? `margin-right:${r.mg[1]}em;` : ""}` : ""}`; };
   /** 一段字里各小段的样子拼成网页。from 到 to 是只画其中一行 */

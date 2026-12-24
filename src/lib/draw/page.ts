@@ -24,6 +24,8 @@ export interface Ask {
   top: Top;
   mode: Mode;
   title: string;
+  /** 标题底下那行小字：这张图讲的是哪一章。没有就写“知识点整理” */
+  sub?: string;
   ctx: Ctx;
   blocks?: Block[];
   facts?: Fact[];
@@ -44,6 +46,28 @@ const inkNews = (s: Sty): Mark[] => (s.startsWith("M") ? [] : s === "H2" ? [[".o
 
 const over = (b: HTMLElement) => b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 2;
 const free = (b: HTMLElement) => Math.max(0, b.getBoundingClientRect().bottom - Math.max(0, ...[...b.children].map((e) => e.getBoundingClientRect().bottom)));
+
+/** 夹在句子里的公式不把这一行撑高：比一行高不了多少的（带上下标、根号的），上下收进去，这一行和别的行一样高；
+    真的高的（分数），横线纸和方格纸上让这一行正好占两格、三格，后面的字还落在线上，别的样式照它自己的高度。
+    收进去以后上下两行的公式碰到一起的，下面那个不收。画布那边照着这里的上下留白画（scene.js 的 inImg） */
+function snapFi(bd: HTMLElement, line?: number) {
+  const fis = [...bd.querySelectorAll<HTMLElement>("img.fi")];
+  if (!fis.length) return;
+  const at = fis.map((e) => [e.offsetHeight, line ?? parseFloat(getComputedStyle(e.parentElement!).lineHeight)]);
+  const tall = (h: number) => (line ? Math.ceil((h + 4) / line) * line : h);
+  const set = (e: HTMLElement, h: number, box: number) => (e.style.margin = box === h ? "" : `${(box - h) / 2}px 0`);
+  const tight = fis.filter((e, i) => {
+    const [h, lh] = at[i];
+    const fits = h <= lh * (line ? 1.3 : 1.12);
+    set(e, h, fits ? Math.min(h, 20) : tall(h));
+    return fits && h > lh;
+  });
+  if (tight.length < 2) return;
+  const r = tight.map((e) => e.getBoundingClientRect());
+  tight.forEach((e, i) => {
+    if (r.slice(0, i).some((q) => q.bottom > r[i].top + 1 && q.top < r[i].top && q.left < r[i].right && q.right > r[i].left)) set(e, r[i].height, tall(r[i].height));
+  });
+}
 
 const WIDE = 1130;
 /** 考试名和标题各占一行，绝不折行：先一起缩小，缩得太多就分成上下两行 */
@@ -74,7 +98,7 @@ function blank(a: Ask) {
   const memo = sty.startsWith("M");
   e.className = `p ${sty} ${memo ? "mm" : sty.startsWith("H") ? "hh" : "tt1"} v11 m${a.top || "C"} ${a.mode === "F" ? `F F${a.lay}` : "Z"}`;
   e.innerHTML = memo
-    ? `<div class="in">${memoHead(sty, ctx, title, "知识点整理")}<div class="bd"></div>${memoFoot(sty)}</div>`
+    ? `<div class="in">${memoHead(sty, ctx, title, a.sub || "知识点整理")}<div class="bd"></div>${memoFoot(sty)}</div>`
     : `${sty.startsWith("H") ? topOf(sty, a.top, ctx) : banner(sty, ctx, title)}<div class="sheet"><div class="in"><div class="tt"><span><span data-k="X">${esc(ctx.ex)}</span><b data-k="T">${esc(title)}</b></span></div><div class="bd"></div></div></div>`;
   stage().replaceChildren(e);
   fitTitle(e, sty);
@@ -101,6 +125,7 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
   const line = LINE[a.sty];
   const put = (u: Block[]) => {
     bd.innerHTML = a.sty === "H2" && (a.lay === "A" || a.lay === "B") ? margin(u, a.lay) : FORM[a.lay](u);
+    snapFi(bd, line);
     if (line)
       bd.querySelectorAll<HTMLElement>(".im, :is(p, .ops, .tp):has(.fi)").forEach((e) => {
         e.style.height = `${Math.ceil(e.offsetHeight / line - 0.05) * line}px`;

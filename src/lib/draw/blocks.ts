@@ -45,6 +45,36 @@ export type Edits = Record<string, string>;
 
 export const bare = (s: string) => s.replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, "").replace(/\[i\d+\]/g, "");
 
+/**
+ * 一整段都是一种颜色，等于没有重点：只留开头那个词的颜色（“公式：”“（2）中心对称图形：”），后面的字换回正文的颜色，字一个不改。
+ * 短的一句（不到 40 个字）整句标色的照留。
+ */
+export const calm = (s: string): string => {
+  const seg: { c: string; m: string; t: string }[] = [];
+  let cur = ["", ""];
+  for (const t of s.split(/(\[\/\]|\[(?:[kgaw][du]?|[du])\])/)) {
+    const m = /^\[([kgaw]?)([du]?)\]$/.exec(t);
+    if (t === "[/]") cur = ["", ""];
+    else if (m) cur = [m[1], m[2]];
+    else if (t) seg.push({ c: cur[0], m: cur[1], t });
+  }
+  const len = (t: string) => t.replace(/\[i\d+\]|\s/g, "").length;
+  const all = seg.reduce((n, x) => n + len(x.t), 0);
+  const c = "kgaw".split("").find((k) => seg.reduce((n, x) => n + (x.c === k ? len(x.t) : 0), 0) > all * 0.7);
+  if (!c || all < 40) return s;
+  const colon = bare(s).slice(0, 16).search(/[：:]/);
+  let at = 0;
+  const out = seg.flatMap((x) => {
+    const from = at;
+    at += x.t.replace(/\[i\d+\]/g, "").length;
+    if (x.c !== c || at <= colon + 1) return [x];
+    const cut = Math.max(0, colon + 1 - from);
+    /* 开头那个词正好断在这一截中间（这一截里没有图才好断） */
+    return cut && !/\[i\d+\]/.test(x.t) ? [{ ...x, t: x.t.slice(0, cut) }, { ...x, c: "", t: x.t.slice(cut) }] : [{ ...x, c: "" }];
+  });
+  return out.map((x) => (x.c || x.m ? `[${x.c}${x.m}]${x.t}[/]` : x.t)).join("");
+};
+
 /** 截图放大了 4 倍存的（reader/upload.ts 的 SHOT）。有真实宽高就用真实的：整块的图去过白边，和原来的框不一样大 */
 const pics = (p: PieceRow): Pic[] => (p.body.im ?? []).map((m) => ({ src: m.path ? fileUrl(m.path) : "", w: m.pw ? m.pw / 4 : m.x1 - m.x0, h: m.ph ? m.ph / 4 : m.y1 - m.y0 }));
 

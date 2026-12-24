@@ -44,7 +44,8 @@ const Dt = (() => {
   const layK = async (row, pos, i, sty, x, top = "", stop) => {
     const p = sty[0] === "T" ? photoOf(x, i) : null, [tabs, at] = tabsOf(row.label);
     const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
-    /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const title = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
+    /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const cut = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
+    /* 去掉以后读不通的（“五粮液酒的酿酒工艺”去掉“五粮液”剩“酒的酿酒工艺”）就不去 */ const title = /^.{0,2}[的之]|^[和与及、，·—-]/.test(cut) ? row.short : cut;
     const d = await B.draw(row, { ...pos, stop, sty, top, mode: row.mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);

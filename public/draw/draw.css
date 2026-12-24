@@ -669,6 +669,8 @@ td:first-child{font-weight:700;text-align:left}
 .p.H2.F.v11 .sc>div{flex:1;min-width:0}
 .p.H2.F.v11 aside{width:286px;flex:none;align-self:center}
 .p.H2.F.v11 .bd :is(aside *,.an,.an *,.tp,.tp *){font-family:'WB Hand8','WB Yozai';color:var(--b);font-weight:400;background:none;border:0;-webkit-text-stroke:.4px;text-decoration:none}
+/* 接在题目下面的解析用印刷体；写在页边的才用手写字 */
+.p.H2.F.v11 .bd p.an:not(aside p),.p.H2.F.v11 .bd p.an:not(aside p) *{font-family:var(--kai);-webkit-text-stroke:0;letter-spacing:0}
 .p.H2.F.v11 .bd aside :is(.tp,p){display:block;font-size:28.5px;line-height:33px;letter-spacing:-1.5px;padding:0;text-align:left}
 .p.H2.F.v11 .bd .k{color:var(--k)}
 
@@ -698,7 +700,7 @@ td:first-child{font-weight:700;text-align:left}
 .p.H1.v11.mA{--top:27px}.p.H5.v11.mA{--top:28px}.p.H2.v11.mA{--top:14px}.p.H6.v11.mA{--top:26px}
 .p.H1.v11.mF{--top:101px}.p.H5.v11.mF{--top:100px}.p.H2.v11.mF{--top:86px}.p.H6.v11.mF{--top:98px}
 .p.Z.H2.v11 .st .an{font-family:inherit}
-.noph{display:flex;align-items:center;justify-content:center;background:#dfe5e8;color:#6d7a82;font-size:30px;font-family:var(--sans)}
+.noph{background:linear-gradient(135deg,#d5dee4,#e9eef1)}
 
 /* 工作台加的：下标上标、夹在字里的小图、长考试名 */
 .sd,.su{font-size:.72em;line-height:0!important;vertical-align:sub}

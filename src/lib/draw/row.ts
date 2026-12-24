@@ -111,7 +111,9 @@ export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise
   // 不是从大标题、小标题开始的，补上它属于哪一节，不然看不出在讲什么
   const up = rows[0] && !/^h[12]$/.test(rows[0].t) ? L.slice(0, i0).findLast((r) => /^h[12]$/.test(r.t)) : undefined;
   if (up) blocks.unshift({ n: up.n, t: up.t as "h1" | "h2", s: up.body.s + "（续）", cr: true });
-  const d = await queue(() => draw({ sty, lay: "B", top, mode, title, ctx, blocks }));
+  // 标题底下那行小字写这张图在哪一章。太长的放不下，就还写“知识点整理”
+  const chap = L.slice(0, i0 + 1).findLast((r) => r.t === "h1")?.body.s.replace(/\[[^\]]*\]/g, "").trim() ?? "";
+  const d = await queue(() => draw({ sty, lay: "B", top, mode, title, ...(chap && chap.length <= 20 && chap !== title && { sub: chap }), ctx, blocks }));
   const { n, part } = d.laid!;
   const b = blocks[n];
   let next: Pos | null = null;
