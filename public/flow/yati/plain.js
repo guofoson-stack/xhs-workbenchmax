@@ -3,6 +3,7 @@
 import { SERIF as SE, SANS as SA, KAI as KA, esc, fit, size } from "./engine.js";
 import { canMeasure } from "./hand.js";
 import { planPages } from "./pages.js";
+import { isJudge, said } from "./paper.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十",
   RED = "#D0191F",
@@ -32,17 +33,21 @@ const optCols = (q, w, fs) => {
   return m < w / 4 - 10 ? 4 : m < w / 2 - 10 ? 2 : 1;
 };
 const blank = /（[\s　]*）/;
-const stem = (q, src, no, v) =>
-  q.q
+const stem = (q, src, no, v) => {
+  /* 判断题没有选项可以标，题干里又没有括号的，答案接在题干最后 */
+  const loose = v.ans === "mark" && isJudge(q.o) && !q.q.some((t) => blank.test(t));
+  return q.q
     .map((t, i) => {
       let h = esc(t);
       if (v.ans === "mark")
-        h = h.replace(blank, (m) => `（<b data-z="${m.slice(1, -1)}" contenteditable="false" style="color:${RED};font-size:1.12em;padding:0 .3em">${q.a}</b>）`);
+        h = h.replace(blank, (m) => `（<b data-z="${m.slice(1, -1)}" contenteditable="false" style="color:${RED};font-size:1.12em;padding:0 .3em">${said(q)}</b>）`);
+      if (loose && i === q.q.length - 1) h += `<b contenteditable="false" style="color:${RED};font-size:1.12em;padding:0 .3em">${said(q)}</b>`;
       return `<div data-l="${i || "q"}">${i ? "" : `${no}.`}<span data-p="1" data-f="h|${src}|q|${i}">${h}</span></div>`;
     })
     .join("");
+};
 const opts = (q, src, v, w) =>
-  `<div style="display:grid;grid-template-columns:repeat(${optCols(q, w, v.fs)},1fr)">${q.o
+  isJudge(q.o) ? "" : `<div style="display:grid;grid-template-columns:repeat(${optCols(q, w, v.fs)},1fr)">${q.o
     .map((t, i) => {
       const hit = v.ans === "mark" && q.a.includes(L[i]);
       return `<div data-l="${L[i]}"><span${hit ? ` style="color:${RED};font-weight:700;background:linear-gradient(transparent 55%,${v.hl} 55%,${v.hl} 92%,transparent 92%)"` : ""}>${L[i]}.<span data-p="1" data-f="h|${src}|o|${i}">${esc(t)}</span></span></div>`;
@@ -51,12 +56,12 @@ const opts = (q, src, v, w) =>
 /** 卷子自己的解析，原文照放；分行写的接成一段 */
 export const flat = (q) => (q.e || "").split("\n").join("");
 const why = (q, src) => `<span data-p="1" data-f="h|${src}|e|0">${esc(flat(q))}</span>`;
-const answer = (q, src, no) => `<div style="color:${RED}"><b>${no ? no + "." : ""}【答案】${q.a}</b>${q.e ? `　<b>【解析】</b>${why(q, src)}` : ""}</div>`;
-const bubbles = (n) =>
+const answer = (q, src, no) => `<div style="color:${RED}"><b>${no ? no + "." : ""}【答案】${said(q)}</b>${q.e ? `　<b>【解析】</b>${why(q, src)}` : ""}</div>`;
+const bubbles = (n, judge) =>
   Array.from(
     { length: n },
     (_, i) =>
-      `<span style="display:inline-block;width:30px;height:20px;border:1.6px solid #555;border-radius:10px;font:600 13px/17px ${SA};text-align:center;margin-left:7px;color:#444">${L[i]}</span>`,
+      `<span style="display:inline-block;width:30px;height:20px;border:1.6px solid #555;border-radius:10px;font:600 13px/17px ${SA};text-align:center;margin-left:7px;color:#444">${judge ? "√×"[i] : L[i]}</span>`,
   ).join("");
 const block = (q, src, no, v) => {
   const w = v.cols ? (v.w - v.gap) / 2 : v.qw || v.w,
@@ -64,7 +69,7 @@ const block = (q, src, no, v) => {
   if (v.ans === "side")
     return `<div class="q" data-b="${src}" style="display:grid;grid-template-columns:${v.qw}px 1fr;gap:30px"><div>${body}</div><div style="font-size:18px;line-height:27px">${answer(q, src)}</div></div>`;
   if (v.head === "card")
-    return `<div class="q" data-b="${src}" style="display:grid;grid-template-columns:${v.qw}px 1fr;gap:20px"><div>${body}</div><div style="white-space:nowrap;text-align:right;line-height:${v.lh}px">${bubbles(q.o.length)}</div></div>`;
+    return `<div class="q" data-b="${src}" style="display:grid;grid-template-columns:${v.qw}px 1fr;gap:20px"><div>${body}</div><div style="white-space:nowrap;text-align:right;line-height:${v.lh}px">${bubbles(q.o.length, isJudge(q.o))}</div></div>`;
   return `<div class="q" data-b="${src}">${body}${v.ans === "below" ? answer(q, src) : ""}</div>`;
 };
 const secHead = (name, secs, v) =>

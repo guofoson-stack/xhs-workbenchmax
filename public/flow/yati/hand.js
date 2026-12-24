@@ -3,7 +3,7 @@
    批注数据 n：m 在印刷字上动笔 [位置,词,笔法,颜色,改正]，side 写在一行右边 [位置,文字,颜色]，block/card 占几行。
    位置：q 题干，1..n 题干里的小项，A-E 选项。笔法：o 圈，u 划线，s 划掉，x 打叉，h 荧光 */
 import { SERIF as SE, SANS as SA, KAI as KA, esc, fit } from "./engine.js";
-import { NEG } from "./paper.js";
+import { NEG, isJudge, said } from "./paper.js";
 import { planPages } from "./pages.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十";
@@ -94,7 +94,8 @@ const ring = (b, c, r) => {
   const cx = b.x + b.w / 2 + j(r, 2),
     cy = b.y + b.h / 2 + j(r, 1.5),
     rx = b.w / 2 + 9 + r() * 5,
-    ry = b.h / 2 + 3 + r() * 3,
+    /* 圈要把字整个包住：字越宽，椭圆两头越尖，上下就得鼓一点，不然两头会穿过字。最多鼓到碰不着上下两行 */
+    ry = Math.min(b.h / 2 + 11, Math.max(b.h / 2 + 3 + r() * 3, b.h / 2 / Math.sqrt(1 - (b.w / 2 / rx) ** 2) + 1.5)),
     s = -2.2 + j(r, 0.35),
     n = 13,
     tot = 6.5 + r() * 0.5,
@@ -158,6 +159,27 @@ const hi = (b, r, c) => {
   return `<path d="M${b.x - 3} ${y + j(r, 1)}L${b.x + b.w * 0.5} ${y + j(r, 0.8)}L${b.x + b.w + 3} ${y + j(r, 1)}Q${b.x + b.w + 6} ${y + h / 2} ${b.x + b.w + 2} ${y + h + j(r, 1)}L${b.x + b.w * 0.4} ${y + h + j(r, 0.8)}L${b.x - 4} ${y + h + j(r, 1)}Q${b.x - 6} ${y + h / 2} ${b.x - 3} ${y}Z" fill="${c}" opacity=".78"/>`;
 };
 const LT = {
+  "√": [
+    [
+      [2, 22],
+      [9, 25],
+      [13, 37],
+      [20, 15],
+      [31, 1],
+    ],
+  ],
+  "×": [
+    [
+      [4, 7],
+      [15, 21],
+      [27, 36],
+    ],
+    [
+      [27, 6],
+      [15, 20],
+      [3, 37],
+    ],
+  ],
   A: [
     [
       [14, 0],
@@ -320,17 +342,26 @@ const wr = (v, key, src, t, x, y, s, c, r) => {
   return `<div class="hw"${key ? ` data-f="${key}" data-b="${src}"` : ""} style="position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;white-space:nowrap;font-family:'WB Hand ${f}','WB Kai';font-size:${s * FT[f][0]}px;line-height:${Math.round(s * 1.25)}px;letter-spacing:${FT[f][1]}em;color:${c};-webkit-text-stroke:${FT[f][2]}px ${c};transform:rotate(${j(r, 0.55).toFixed(2)}deg);transform-origin:left center">${cs}</div>`;
 };
 /* 没有批注时的基本标记：题干关键词、正确选项 */
-const KEY =
-  /不正确|不相符|不符合|不属于|不恰当|不准确|不合适|不包括|不能[^（，。]{2,4}|错误|违反|违法|最恰当|最准确|最能[^（，。]{2,4}|最适合|最为[^（，。]{2}|正确|相符|符合|可以推出|属于/g;
+/* 只圈反着问的和问“最”的。“正确、符合、属于”这种正着问的不圈：圈了等于没圈，判断题里还会圈到陈述句中间的词 */
+const KEY = /不正确|不相符|不符合|不属于|不恰当|不准确|不合适|不包括|不能[^（，。]{2,4}|错误|有误|最恰当|最准确|最能[^（，。]{2,4}|最适合|最为[^（，。]{2}/g;
+/** 右侧批注栏还没写批注时，先放卷子自己的解析（印刷体，原文照放）。一行 14 个字，最多 9 行：太长就只放前面几句，断在句子结尾 */
+const WHY = 14 * 9;
+const why = (q) => {
+  const t = (q.e || "").split("\n").join("").trim();
+  if (t.length <= WHY) return t;
+  const cut = Math.max(t.lastIndexOf("。", WHY - 1), t.lastIndexOf("；", WHY - 1));
+  return cut > 20 ? t.slice(0, cut + 1) : "";
+};
 export const base = (q) => {
   const m = [],
     t = q.q.find((t) => /（　　）|？/.test(t)) ?? q.q[0],
     k = [...t.matchAll(KEY)].at(-1),
     at = q.q.indexOf(t);
-  if (k) m.push([at ? String(at) : "q", k[0], "o", "b"]);
+  /* 判断题的题干是一句陈述，不是提问，里面的“错误”“不能”不是提问的词 */
+  if (k && !isJudge(q.o)) m.push([at ? String(at) : "q", k[0], "o", "b"]);
   const o = q.o[L.indexOf(q.a)];
   if (q.a.length === 1 && o && o.length <= 26 && !NEG.test(t)) m.push([q.a, o, "h"]);
-  return { m, side: [] };
+  return { m, side: [], why: why(q) };
 };
 /* 印刷部分 */
 const grid = (q, v) => {
@@ -342,7 +373,7 @@ const colRows = (n) => {
   const f = (t) => (k += wd(t) > 12.2 ? 2 : 1);
   (n.block || []).forEach((b) => (b[4] ? f("AB " + b[2].join("")) : b[2].forEach((t) => f("A " + t))));
   (n.side || []).forEach((s) => f("A " + s[1]));
-  return k * 30 + (n.card ? (n.card[2].length - 1) * 25.5 : 0);
+  return k * 30 + (n.card ? (n.card[2].length - 1) * 25.5 : 0) + (n.why ? Math.ceil(n.why.length / 14) * 25 : 0);
 };
 const qHtml = (q, src, no, v, n) => {
   const g = grid(q, v),
@@ -351,7 +382,7 @@ const qHtml = (q, src, no, v, n) => {
     `<div class="q" data-b="${src}" data-g="${g}" style="min-height:${mh}px">` +
     q.q.map((t, i) => `<div class="l" data-l="${i || "q"}">${i ? "" : `<span>${no}.</span>`}<span data-p="1" data-f="h|${src}|q|${i}">${esc(t)}</span></div>`).join("") +
     `<div style="display:grid;grid-template-columns:repeat(${g},1fr)">` +
-    q.o.map((t, i) => `<div class="l" data-l="${L[i]}"><span data-k="1">${L[i]}.</span><span data-p="1" data-f="h|${src}|o|${i}">${esc(t)}</span></div>`).join("") +
+    (isJudge(q.o) ? [] : q.o).map((t, i) => `<div class="l" data-l="${L[i]}"><span data-k="1">${L[i]}.</span><span data-p="1" data-f="h|${src}|o|${i}">${esc(t)}</span></div>`).join("") +
     "</div></div>"
   );
 };
@@ -421,20 +452,27 @@ function annotate(root, d, v, warn) {
       },
       lastStem = String(Q.q.length - 1).replace(/^0$/, "q"),
       ay = b0.y + 8 + j(r, 4);
-    if (A === "left") ink += letter(Q.a, v.x0 - 74 + j(r, 5) - (Q.a.length - 1) * 20, ay, Q.a.length > 1 ? 0.8 : 1.12, v.ac, r);
-    if (A === "right") ink += letter(Q.a, 1010 + j(r, 4) - (Q.a.length - 1) * 14, ay, Q.a.length > 1 ? 0.7 : 1.2, v.ac, r);
+    /* 判断题不印选项：答案写 √ 或 ×；本来圈选项、在选项前打勾的版式，改写在括号里 */
+    const JG = isJudge(Q.o),
+      AN = said(Q),
+      /* 判断题常常只有一行：写在页边的 √ × 按这道题的高度缩一点，不然上下两题的记号叠在一起 */
+      fit = (k) => (JG ? Math.min(k, Math.max(0.55, (b0.height - 6) / 40)) : k);
+    if (A === "left") ink += letter(AN, v.x0 - 74 + j(r, 5) - (Q.a.length - 1) * 20, ay, fit(Q.a.length > 1 ? 0.8 : 1.12), v.ac, r);
+    if (A === "right") ink += letter(AN, 1010 + j(r, 4) - (Q.a.length - 1) * 14, ay, fit(Q.a.length > 1 ? 0.7 : 1.2), v.ac, r);
     if (A === "circ") {
       const cx = 1000 + j(r, 4);
-      ink += letter(Q.a, cx, ay + 4, Q.a.length > 1 ? 0.6 : 0.9, v.ac, r) + ring({ x: cx - 3, y: ay - 2, w: Q.a.length > 1 ? 46 : 32, h: 46 }, v.ac, r);
+      /* 圈比字母还要大一圈，一行高的题再收一点 */
+      const k = (fit(0.9) / 0.9) * (JG && b0.height < 50 ? 0.8 : 1);
+      ink += letter(AN, cx, ay + 4 * k, (Q.a.length > 1 ? 0.6 : 0.9) * k, v.ac, r) + ring({ x: cx - 3 * k, y: ay - 2 * k, w: (Q.a.length > 1 ? 46 : 32) * k, h: 46 * k }, v.ac, r);
     }
-    if (A === "col") ink += letter(Q.a, 800 + j(r, 4), ay - 3, 1, v.ac, r);
-    if (A === "br") {
+    if (A === "col") ink += letter(AN, 800 + j(r, 4), ay - 3, 1, v.ac, r);
+    if (A === "br" || (JG && (A === "opt" || A === "tick"))) {
       let h = null;
       for (const l of ["q", ...Q.q.slice(1).map((_, i) => String(i + 1))]) h = h || find(l, "　　")[0];
-      if (h) ink += letter(Q.a, h.x + h.w / 2 - 10 - (Q.a.length - 1) * 12, h.y - 4 + j(r, 1.5), Q.a.length > 1 ? 0.6 : 0.76, v.ac, r);
+      if (h) ink += letter(AN, h.x + h.w / 2 - 10 - (Q.a.length - 1) * 12, h.y - 4 + j(r, 1.5), Q.a.length > 1 ? 0.6 : 0.76, v.ac, r);
       else {
         const e = end(lastStem);
-        ink += letter(Q.a, e.x + e.w + 14, e.y - 6, 0.9, v.ac, r);
+        ink += letter(AN, e.x + e.w + 14, e.y - 6, 0.9, v.ac, r);
       }
     }
     if (A === "opt" || A === "tick")
@@ -453,7 +491,8 @@ function annotate(root, d, v, warn) {
       const bs = find(l, t),
         col = c === "r" ? RED : BLU;
       if (!bs.length) return;
-      if (k === "o" && bs.length > 1) k = "u";
+      /* 折了行的、一长串的不画圈，改成下面画线：圈太扁会穿过字 */
+      if (k === "o" && (bs.length > 1 || bs[0].w > 170)) k = "u";
       bs.forEach((b) => {
         if (k === "h") back += hi(b, r, v.hl);
         else ink += (k === "o" ? ring : k === "u" ? under : k === "x" ? cross : strike)(b, col, r);
@@ -517,6 +556,7 @@ function annotate(root, d, v, warn) {
             y += 25.5;
           }
         });
+      if (a.why) txt += `<div style="position:absolute;left:800px;top:${y.toFixed(1)}px;width:246px;font:17px/25px ${KA};color:${BLU};text-align:justify">${esc(a.why)}</div>`;
       ink += under({ x: 800, y: b0.bottom - 12, w: 244, h: 0 }, "#C9CED6", r);
       return;
     }
@@ -749,9 +789,11 @@ export function layout(d) {
       let x = 214;
       q.forEach((e) => {
         const no = e.querySelector(".l span").textContent.slice(0, -1),
-          A = d.qs[e.dataset.b].a;
-        a.txt += wr(v, null, 0, no + ".", x + 20, 1332, 26, v.ac, r);
-        a.ink += letter(A, x + (no.length > 1 ? 56 : 46), 1330, A.length > 1 ? 0.6 : 0.82, v.ac, r);
+          A = said(d.qs[e.dataset.b]),
+          /* 一页题多的时候每道题分到的地方窄，题号和答案一起缩小，不叠在一起 */
+          k = Math.min(1, st / 64);
+        a.txt += wr(v, null, 0, no + ".", x + 20 * k, 1332 + (1 - k) * 10, 26 * k, v.ac, r);
+        a.ink += letter(A, x + (no.length > 1 ? 56 : 46) * k, 1330 + (1 - k) * 14, (A.length > 1 ? 0.6 : 0.82) * k, v.ac, r);
         x += st;
       });
       [

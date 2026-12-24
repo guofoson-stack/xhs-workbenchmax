@@ -13,6 +13,8 @@ const CJ = "[^\\x00-\\x7f]",
 const JUDGE = ["正确", "错误"],
   judge = (a) => (/^(正确|对|√|A)$/.test(a) ? "A" : /^(错误|错|×|B)$/.test(a) ? "B" : a);
 export const isJudge = (o) => o.length === 2 && /^(正确|对|√)$/.test(o[0]) && /^(错误|错|×)$/.test(o[1]);
+/** 答案在图上怎么写。判断题原卷没有选项，不印“A.正确 B.错误”，答案写成 √ 或 × */
+export const said = (q) => (isJudge(q.o) ? ({ A: "√", B: "×" }[q.a] ?? q.a) : q.a);
 /** 选项够不够：四个，或者是判断题 */
 export const fullOpt = (o) => (o.length >= 4 || isJudge(o)) && o.every(Boolean);
 /** 题里原来有图的地方，只从存着的资料转成卷子时才有 */
