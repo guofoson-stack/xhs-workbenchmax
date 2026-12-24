@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useMe } from "@/components/useMe";
 import { Dlg, Err, Field, Wait, toast, useAct, useLoad } from "@/components/wb/ui";
@@ -60,6 +61,12 @@ function Set() {
             </Field>
           </div>
           <p className="mut">质量只对 JPG 有用，PNG 本来就不压缩。做每一篇的时候还能单独改。</p>
+          <p>
+            <Link className="lk" href="/check">
+              次图体检和测速
+            </Link>
+            <span className="mut">：把资料在每种样式里排一遍，看哪些图有毛病；也能看这台电脑做图时慢在哪。</span>
+          </p>
         </div>
         <div className="card st">
           <h2>每天做多少</h2>

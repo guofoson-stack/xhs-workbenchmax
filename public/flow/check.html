@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>体检</title>
+<link rel="stylesheet" href="/api/yati/fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+<style>
+.ck{max-width:1080px;width:100%;margin:0 auto;padding:28px 24px 60px;display:grid;gap:18px;align-content:start}
+.ck section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.ck h2{font-size:17px;margin-bottom:4px}.ck section>p{margin-bottom:12px}
+.ck table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+.ck th,.ck td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.ck th{font-weight:600;color:var(--mut);white-space:nowrap}.ck td.n,.ck th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ck .bad{color:var(--red);font-weight:600}.ck .fine{color:var(--ok)}
+.ck select{min-height:44px;padding:0 10px;border:1px solid #cfcfc9;border-radius:8px;background:#fff;font:inherit}
+.ck progress{width:100%;height:8px;margin-top:12px}.ck .sum{font-size:16px;margin-top:14px}
+.ck details{margin-top:10px}.ck summary{cursor:pointer;min-height:36px;font-weight:600}
+.ck ol{margin:6px 0 0 20px;font-size:14px}.ck ol li{margin:4px 0}.ck .lk{min-height:24px}
+.ck ul{margin:0 0 0 18px;font-size:14px}.ck ul li{margin:5px 0}
+#dlg{border:0;border-radius:12px;padding:16px;max-width:92vw}#dlg .pg{width:min(480px,84vw)}#dlg p{margin:0 0 10px;font-weight:600}
+</style>
+</head>
+<body>
+<main id="main" class="ck"></main>
+<dialog id="dlg" aria-label="看这张图"></dialog>
+<div id="toast" role="status" hidden></div>
+<script>if (window.parent === window) location.replace("/check");</script>
+<script src="kind.js"></script>
+<script src="fonts.js"></script>
+<script src="text.js"></script>
+<script src="pic.js"></script>
+<script src="qa.js"></script>
+<script src="gg.js"></script>
+<script src="cover.js"></script>
+<script src="scene.js"></script>
+<script src="data.js"></script>
+<script src="check.js"></script>
+<script src="speed.js"></script>
+<script src="checkup.js"></script>
+</body>
+</html>

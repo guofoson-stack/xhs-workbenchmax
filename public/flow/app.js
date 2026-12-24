@@ -157,7 +157,7 @@ const pgScene = (k, n = N(), l = lst(n), need = 1) => {
     if (!isY(k) || !raw) return st; if (Dt.parts(k)[2][0] !== "A") { renum(st, raw.off || 0); return st; }
     if (!st.u || st.u === raw.used.join()) return st; delete n.sc[pkey(k, n)]; toast("前面的题变了，答案页重新排过了");
   }
-  if (!raw) return null; const s = Sc.clone(raw); if (isY(k)) { s.cn = raw.used.length; s.u = raw.used.join(); } delete s.used;
+  if (!raw) return null; const s = Sc.clone(raw); if (isY(k)) { s.cn = raw.used.length; s.u = raw.used.join(); } delete s.used; delete s.chk;
   if (n.ed[k]?.length) applyEd(s, n.ed[k]); if (n.pgx) s.bg.x = Sc.clone(n.pgx); const p = !isY(k) && n.phx?.[n.sty], b = p && bannerOf(s, n); if (b) Object.assign(b, p); return s;
 };
 /* 还没排好的先占个位置，排好一张补一张，不整页重画 */
@@ -318,6 +318,37 @@ const problems = () => {
   if (n.pap[0] === "a") l.forEach((k, i) => isY(k) && !n.seen[pkey(k)] && out.push([`第 ${i + 1} 张的手写批注还没看过`, 7, i]));
   l.forEach((k, i) => Dt.err(k, l, n, X()) && out.push([`第 ${i + 1} 张没排出来`, 7, i])); return out;
 };
+/* ---------- 下载前自己查一遍（怎么查在 check.js）：只提醒，不拦着 ---------- */
+const WN = new Map();
+let wnJob = null, wnT = 0;
+/** 查出来的毛病：[说明, 第几张]。只说查过的；改过还没重查的，下一次查会换掉 */
+const wnOf = (i) => WN.get(pkey(lst()[i]))?.say || [];
+const wnList = () => lst().flatMap((k, i) => wnOf(i).map((t) => [`第 ${i + 1} 张${t}`, i]));
+/** 把记号补到已经画好的页面上，不整页重画，手上正改的东西不会断 */
+const wnShow = () => {
+  if (S.step !== 7 || !can()) return;
+  document.querySelectorAll(".strip button[data-i]").forEach((b) => { const t = wnOf(+b.dataset.i).join("；"); b.classList.toggle("wn", !!t); b.title = t; });
+  const p = $("#wn"), w = wnOf(N().at); if (p) p.textContent = w.length ? `这张${w.join("；")}。不改也能下载。` : "";
+  $("#foot").innerHTML = foot();
+};
+/** 每张次图量一遍。量过又没改的不重量。all 是连还没排出来的也等它排好 */
+const wnRun = (all) => (wnJob ||= (async () => {
+  try {
+    const n = N(), l = lst();
+    for (const k of l) {
+      const s = all ? await until(() => pgScene(k, n, l, 2) || Dt.err(k, l, n, X()), "").catch(() => null) : pgScene(k, n, l);
+      if (!s || typeof s === "string") continue;
+      const key = pkey(k, n), h = Ck.hash(JSON.stringify(s));
+      if (WN.get(key)?.h === h) continue;
+      const r = await Ck.scene(s), raw = isY(k) ? null : Dt.pic(k, l, n, X(), 0);
+      WN.set(key, { h, say: Ck.say({ ...r, gone: raw?.chk?.gone || 0 }) });
+    }
+  } finally { wnJob = null; }
+  wnShow();
+})());
+/** 等手停下来再查：正在拖、正在打字的时候不查 */
+const wnLater = () => { clearTimeout(wnT); wnT = setTimeout(() => (window.requestIdleCallback || setTimeout)(() => S.step === 7 && wnRun()), 1200); };
+
 /* ---------- 只能看的时候 ---------- */
 const vro = () => { const n = N(), l = lst(); return `<div class="hd"><h2>现在做到这里</h2><p>点图可以放大。</p></div>${n.cov || l.length ? `<div class="whole">${n.cov ? `<button data-a="zoom" data-v="c">${covPic(n.cov)}</button>` : ""}${l.map((k, i) => `<button data-a="zoom" data-v="${n.v},${i}">${page(k)}</button>`).join("")}</div>` : '<p class="mut">还没开始做图。</p>'}`; };
 
@@ -325,8 +356,8 @@ const vro = () => { const n = N(), l = lst(); return `<div class="hd"><h2>现在
 const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "输入考试名", v ? (v.own ? "用自己的图" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && n.far > 2 && v.vid ? Cover.name(v.vid) : "字号颜色都能调", c && n.far > 3 ? `次图 ${c} 张` : "勾内容，定张数", n.far > 4 && c && n.vers ? [hasK() && SN[n.sty], hasK() && topName(n), hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点一种，卷子一种", n.far > 5 && n.vers ? `选了第 ${n.v + 1} 版` : "3 版挑 1 版", n.far > 7 ? `一共 ${lst().length + 1} 张` : "图上直接改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 个字` : "初稿自动写好", o ? B.lane() : "提交后等审核"]; };
 const foot = () => {
   const n = N(), s = S.step; if (s === 1 || !can()) return "";
-  const c = total(), miss = typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))), one = isC() && ["yt", "zt"].some((t) => cnt(t) === 1), pr = s === 7 ? problems().filter((p) => p[1] === 7) : [];
-  const tip = { 2: n.cov.own ? "用你传的图当首图。" : `选中的是“${Cover.name(n.cov.vid)}”。`, 3: "首图改好了就接着做次图，随时能回来改。", 4: `<b>次图 ${c} 张</b>，加首图一共 ${c + 1} 张。${miss.length ? `${miss.join("、")}还没资料，先不算。` : ""}`, 5: one ? "卷子只有 1 张，放不下答案。想带答案就加到 2 张。" : "知识点和卷子各选一种，出图后还能换。", 6: `现在选的是第 ${n.v + 1} 版。`, 7: pr.length ? `${pr[0][0]}${pr.length > 1 ? `，一共 ${pr.length} 处` : ""}。` : `首图 1 张，次图 ${lst().length} 张，尺寸都是 1242 × 1656。` }[s];
+  const c = total(), miss = typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))), one = isC() && ["yt", "zt"].some((t) => cnt(t) === 1), pr = s === 7 ? problems().filter((p) => p[1] === 7) : [], wn = s === 7 ? wnList() : [];
+  const tip = { 2: n.cov.own ? "用你传的图当首图。" : `选中的是“${Cover.name(n.cov.vid)}”。`, 3: "首图改好了就接着做次图，随时能回来改。", 4: `<b>次图 ${c} 张</b>，加首图一共 ${c + 1} 张。${miss.length ? `${miss.join("、")}还没资料，先不算。` : ""}`, 5: one ? "卷子只有 1 张，放不下答案。想带答案就加到 2 张。" : "知识点和卷子各选一种，出图后还能换。", 6: `现在选的是第 ${n.v + 1} 版。`, 7: pr.length ? `${pr[0][0]}${pr.length > 1 ? `，一共 ${pr.length} 处` : ""}。` : wn.length ? `${esc(wn[0][0])}${wn.length > 1 ? `，一共 ${wn.length} 处要看一眼` : "，看一眼"}。不改也能下载。` : `首图 1 张，次图 ${lst().length} 张，尺寸都是 1242 × 1656。` }[s];
   return `${btn("上一步", "step", s - 1)}<p>${tip}</p>${s < 4 && n.far < 4 ? btn("先做次图，首图回头改", "skip", "", "gh") : ""}${btn(["", "", "用这版，去修改", "首图好了，做次图", "下一步，选版式", "出图", "用这版，去修改", "图好了，写标题正文"][s], "step", s + 1, "btn", s < 4 || c ? "" : "disabled")}`;
 };
 const nav = () => {
@@ -343,11 +374,12 @@ const draw = () => {
   $("#main").innerHTML = can() ? [v1, vc1, vc2, v2, v3, v4, v5][S.step - 1]() : vro(); $("#foot").innerHTML = foot();
   if (sl && $(".strip")) [$(".strip").scrollLeft, $(".strip").scrollTop] = sl;
   Cover.fit(); document.body.classList.toggle("bdon", on); if (on) board(); if (S.step === 7) notes();
+  if (S.step === 7 && can()) { wnShow(); wnLater(); }
   save();
 };
 /** 换步骤：地址栏由外面管，外面换好了会叫 Flow.show */
 const go = (s) => { const n = N(); n.far = Math.max(n.far, s); saveNow(); B.go(s); };
-const show = (s) => { s = Math.max(1, Math.min(9, s)); const n = N(); if (!note()) s = 1; else if (can()) { if (s > n.far && !(s === 9 && n.far === 8)) s = n.far; if (s > 4 && !total()) s = 4; } if (S.step !== s) { S.step = s; if (note() && can()) n.far = Math.max(n.far, s); Bd.clear(); past = []; fut = []; } draw(); scrollTo(0, 0); return s; };
+const show = (s) => { s = Math.max(1, Math.min(9, s)); const n = N(); if (!note()) s = 1; else if (can()) { if (s > n.far && !(s === 9 && n.far === 8)) s = n.far; if (s > 4 && !total()) s = 4; } if (S.step !== s) { S.step = s; if (note() && can()) n.far = Math.max(n.far, s); Bd.clear(); past = []; fut = []; Sp.step(s, () => !Dt.busy() && !$(".pg.ld"), () => lst().length); } draw(); scrollTo(0, 0); return s; };
 
 /* ---------- 改图：首图、次图共用一块画布，画布本身在 board.js ---------- */
 const edOn = () => S.step === 3 || (S.step === 7 && lst().length > 0), onCov = () => S.step === 3, imgK = () => lst()[N().at];
@@ -360,7 +392,7 @@ const strip = () => {
 const extra = () => {
   const n = N(); if (onCov()) return `<div class="row">${n.cov.own ? btn("回去挑版式", "ownx", "", "gh sm") : btn("改文案、换类型", "step", 2, "gh sm")}</div><p class="mut">${n.cov.own ? "图里原来的字改不了，可以在上面加字。" : "左边能换一版，每一版改过的都各自留着；字会跟着走。"}</p>`;
   const l = lst(), k = imgK(), lost = pgScene(k)?.lost, a = isY(k) && n.pap[0] === "a";
-  return `${a ? `<label class="ck"><input type="checkbox" data-seen="${esc(pkey(k))}" ${n.seen[pkey(k)] ? "checked" : ""}>这张的批注我看过了</label><p class="mut" id="ns">${nsTx()}</p>${NS?.run ? "" : `<div class="row">${btn("这张的批注重写", "renote", "", "gh sm")}</div>`}` : ""}<div class="row">${btn("换一段内容", "swap", "", "gh sm", isY(k) && Dt.parts(k)[2][0] === "A" ? "disabled" : "")}${btn("往前", "mv", -1, "gh sm", n.at ? "" : "disabled")}${btn("往后", "mv", 1, "gh sm", n.at < l.length - 1 ? "" : "disabled")}${btn("删掉这张", "del", "", "gh sm", l.length > 1 ? "" : "disabled")}</div><div class="row">${btn("换版式", "step", 5, "gh sm")}${btn("加减内容", "step", 4, "gh sm")}${btn("下载这张", "down", "", "gh sm")}</div>${lost ? `<p class="mut">换版式后有 ${lost} 处改字没找到位置，换回原版式还在。</p>` : ""}`;
+  return `${a ? `<label class="ck"><input type="checkbox" data-seen="${esc(pkey(k))}" ${n.seen[pkey(k)] ? "checked" : ""}>这张的批注我看过了</label><p class="mut" id="ns">${nsTx()}</p>${NS?.run ? "" : `<div class="row">${btn("这张的批注重写", "renote", "", "gh sm")}</div>`}` : ""}<div class="row">${btn("换一段内容", "swap", "", "gh sm", isY(k) && Dt.parts(k)[2][0] === "A" ? "disabled" : "")}${btn("往前", "mv", -1, "gh sm", n.at ? "" : "disabled")}${btn("往后", "mv", 1, "gh sm", n.at < l.length - 1 ? "" : "disabled")}${btn("删掉这张", "del", "", "gh sm", l.length > 1 ? "" : "disabled")}</div><div class="row">${btn("换版式", "step", 5, "gh sm")}${btn("加减内容", "step", 4, "gh sm")}${btn("下载这张", "down", "", "gh sm")}</div>${lost ? `<p class="mut">换版式后有 ${lost} 处改字没找到位置，换回原版式还在。</p>` : ""}<p id="wn" role="status"></p>`;
 };
 /** 首图里跟着文案走的字，改了要写回文案，换一版还在 */
 const textBack = (e, q, o, t) => {
@@ -502,7 +534,7 @@ const A = {
   mv: (v) => move(N().at, N().at + +v),
   del: () => { const n = N(), l = lst(), k = l[n.at], t = typeOf(k); if (l.length < 2) return; keep(); if (isY(k) && isC(n) && Dt.parts(k)[2][0] === "A") toast("答案页要跟着题目走，删掉了一张题"); else toast("删掉了，点“撤销”能找回来"); l.splice(n.at, 1); n.pick[t] = Math.max(0, cnt(t) - 1); n.at = Math.min(n.at, l.length - 1); draw(); },
   notes: () => notes({}), renote: () => { const k = imgK(); delete N().seen[pkey(k)]; notes({ k }); draw(); },
-  down: async () => { try { toast("正在导出这张"); await B.download(N().at); $("#toast").hidden = true; } catch (e) { toast(e.message); } },
+  down: async () => { try { toast("正在导出这张"); const i = N().at; await B.download(i); await wnRun(); const w = wnOf(i); if (w.length) toast(`下载好了。这张${w.join("；")}，看一眼`); else $("#toast").hidden = true; } catch (e) { toast(e.message); } },
 };
 const move = (a, b) => { const n = N(), l = lst(); if (b < 0 || b >= l.length || a === b) return; keep(); l.splice(b, 0, ...l.splice(a, 1)); n.at = b; draw(); };
 
@@ -541,6 +573,8 @@ const photos = () => { const s = JSON.stringify(kit().photos); if (s === hooked.
 const until = async (f, say) => { for (const t = Date.now(); Date.now() - t < 120000; ) { const v = f(); if (v) return v; await new Promise((r) => setTimeout(r, 80)); } throw Error(say); };
 window.Flow = {
   show, problems, saveNow, count: () => lst().length, at: () => N().at,
+  /** 自己查出来的毛病，只提醒 */
+  warns: async () => { await wnJob; await wnRun(true); return wnList(); },
   /** 工作台那边的数据换了：资料、考试、照片 */
   refresh: () => { xc = mc = null; photos(); if (note()) { Cover.setInfo(note().facts); const n = N(), x = X(); if (n.ex && n.ex !== x.ex && can()) { reEx(n.ex, x); Object.keys(BASE).forEach((k) => delete BASE[k]); if (S.step === 3 || S.step === 7) Bd.V && board(); save(); } } if (!$("dialog[open]") && !edOn() && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") draw(); else nav(); },
   /** 图都存到主机上了没有 */

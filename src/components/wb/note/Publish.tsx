@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { refreshMe } from "@/components/useMe";
 import { Del } from "@/components/wb/del";
 import { Field, Tag, toast, useAct } from "@/components/wb/ui";
@@ -28,6 +28,20 @@ export default function Publish({ api: n, note, flow, count, again, go }: StepPr
       toast(t);
       refreshMe();
     });
+  // 自己查出来的毛病（叠字、出界、漏字）：只提醒，不拦着提交
+  const making = note.status === "making";
+  const [warns, setWarns] = useState<string[]>([]);
+  useEffect(() => {
+    if (!flow || !making) return;
+    let on = true;
+    flow.warns().then(
+      (l) => on && setWarns(l.map((w) => w[0])),
+      () => {},
+    );
+    return () => {
+      on = false;
+    };
+  }, [flow, making]);
   const lack: [string, number][] = (flow?.problems() ?? []).map(([t, s]) => [t, s]);
   if (!len) lack.push(["标题还没写", 8]);
   if (len > MAX_TITLE) lack.push([`标题 ${len} 个字，超过 ${MAX_TITLE} 个要改短`, 8]);
@@ -70,6 +84,24 @@ export default function Publish({ api: n, note, flow, count, again, go }: StepPr
             </button>
           </p>
         ))}
+        {warns.length > 0 && (
+          <div>
+            <p>
+              提交前看一眼，不改也能提交。
+              <button className="lk" onClick={() => go(7)}>
+                去第 7 步看
+              </button>
+            </p>
+            <ul className="chk">
+              {warns.slice(0, 6).map((t) => (
+                <li key={t} className="w">
+                  {t}
+                </li>
+              ))}
+              {warns.length > 6 && <li className="w">还有 {warns.length - 6} 处，第 7 步的小图上都标着</li>}
+            </ul>
+          </div>
+        )}
         <div className="row">
           <span className="mut">图片格式</span>
           {(["JPG", "PNG"] as const).map((t) => (

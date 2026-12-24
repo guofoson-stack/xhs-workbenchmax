@@ -43,12 +43,15 @@ const Dt = (() => {
     const [mode, , a] = parts(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null, [tabs, at] = tabsOf(row.label), stop = stopOf(k, l);
     const day = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
     /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const title = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
-    const d = await B.draw(row, { a: +a, stop, sty, top, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
+    const end = row.segs.find((g) => g.a > +a)?.a;
+    const d = await B.draw(row, { a: +a, stop, end, sty, top, mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);
     for (const [q, w, c] of d.ink) e.querySelectorAll(q.split(",").map((s) => ".bd " + s).join(",")).forEach((n) => { if ([...n.getClientRects()].some((r) => r.width > 8 && r.bottom < lim() + 4)) n.dataset.ink = JSON.stringify({ k: w, c }); });
+    /* 体检要看的：底下空了百分之几，这一段有多少字没放上图 */
+    const bdh = e.querySelector(".bd").getBoundingClientRect().height, chk = { gap: bdh ? Math.round((d.left / bdh) * 100) : 0, ...d.lost };
     const s = absorb(Sc.flat(e, { group: ".top,.tool,.gn,.pill,.nb", gn: () => "b", src: (v) => v })); b.innerHTML = "";
-    s.used = d.used; return s;
+    s.used = d.used; s.chk = chk; return s;
   };
 
   /* ---------- 卷子 ---------- */

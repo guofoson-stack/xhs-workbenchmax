@@ -1,7 +1,6 @@
 "use client";
 import type { Turned } from "@/lib/reader/paper";
-import type { Drawn } from "@/lib/draw/page";
-import type { RowAsk } from "@/lib/draw/row";
+import type { DrawnRow, RowAsk } from "@/lib/draw/row";
 import type { Extra } from "@/lib/draw/stage";
 import type { Kit, NoteFull, Row, Spec, UseSet } from "@/lib/factoryTypes";
 import type { EditKind } from "@/components/wb/edit";
@@ -17,7 +16,7 @@ export interface Bridge {
   api(url: string, opts?: { method?: string; json?: unknown; form?: FormData }): Promise<unknown>;
   url(path: string): string;
   /** 排一张知识点 */
-  draw(row: Row, o: RowAsk): Promise<Drawn>;
+  draw(row: Row, o: RowAsk): Promise<DrawnRow>;
   save(spec: Spec, uses: UseSet): void;
   /** 重新拿一遍资料、考试、照片 */
   reload(): Promise<void>;
@@ -41,11 +40,15 @@ export interface Bridge {
   size(): void;
   ready(f: FlowApi): void;
 }
+/** 体检页（public/flow/check.html）的框：只排图、不存东西，所以只给这几样 */
+export type CheckBridge = Pick<Bridge, "kit" | "api" | "url" | "draw"> & { styles: [string, string][]; papers: [string, string][] };
 /** 外面能叫的 */
 export interface FlowApi {
   show(step: number): number;
   /** 还差什么：[说明, 第几步, 第几张] */
   problems(): [string, number, number][];
+  /** 下载前自己查出来的毛病，只提醒、不拦着：[说明, 第几张] */
+  warns(): Promise<[string, number][]>;
   saveNow(): void;
   settled(): Promise<void>;
   refresh(): void;
@@ -58,6 +61,6 @@ export interface FlowApi {
 declare global {
   interface HTMLIFrameElement {
     /** 挂在框自己身上，不放在 window 上：离开的页面还留着，几篇会同时在，放一起会接错 */
-    __flow?: Bridge;
+    __flow?: Bridge | CheckBridge;
   }
 }
