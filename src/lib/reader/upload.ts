@@ -1,7 +1,8 @@
 "use client";
 import { api } from "@/lib/api";
 import { loadPdf } from "@/lib/pdf";
-import { linesOf, read, type Shot } from "./blocks";
+import { PIC, paperLines } from "./again";
+import { read, type Shot } from "./blocks";
 import { openEye } from "./eye";
 import { look, type Draw, type Eye } from "./look";
 import { scan, type Scan } from "./scan";
@@ -95,11 +96,15 @@ async function scans({ pdfjs, doc }: Opened, file: File, say: (s: string) => voi
   return r;
 }
 
-/** 只要一行行的文字，用来看是哪类资料、是不是卷子。平常的读法读不出来时才用 */
-export async function eyeLines(file: File, say: (s: string) => void): Promise<string[]> {
+/**
+ * 一份 PDF 读成一行行的文字，用来看是哪类资料、认卷子。
+ * 读法只有这一套：和收进内容库是同一次读出来的结果，再用素材库认卷子的同一个办法变成一行行，所以从哪里传结果都一样
+ */
+export async function pdfLines(file: File, say: (s: string) => void): Promise<string[]> {
   const pdf = await loadPdf(file);
   try {
-    return linesOf((await scans(pdf, file, say, () => {})).pages);
+    const { pages } = await scans(pdf, file, say, () => {});
+    return paperLines(read(pages).pieces.map((p) => ({ t: p.t, body: p, off: !!p.off })), PIC);
   } finally {
     void pdf.task.destroy();
   }

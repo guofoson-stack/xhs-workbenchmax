@@ -37,6 +37,8 @@ export interface Piece {
   warn?: string;
   /** 目录、颜色说明这类，默认不拿去做图 */
   off?: boolean;
+  /** 图注：跟着上面那张图走，小字居中 */
+  cap?: boolean;
   /** 去掉的广告，对字数的时候要算上 */
   cut?: string;
 }
@@ -157,8 +159,36 @@ export function toLine(page: number, cs: Rich[]): Line {
     if (gap > size * 0.9 || word) out.push({ ...c, c: gap > size * 0.9 ? "\u3000" : " ", x: p!.x1, x1: c.x, mark: "", img: undefined });
     out.push(c);
   }
-  return { page, y, size, box: real.map((c) => c.img ?? charBox(c)).reduce(join), cs: out, text: out.map((c) => (c.img ? "" : c.c)).join("").trim() };
+  return { page, y, size, box: real.map((c) => c.img ?? charBox(c)).reduce(join), cs: wideGaps(out, size), text: out.map((c) => (c.img ? "" : c.c)).join("").trim() };
 }
+const HAN = /[\u4e00-\u9fff]/;
+/**
+ * 两个词中间用空格隔得很开的（填空题一个选项里的两个词：“循环性   殚精竭虑”），收成一个全角空格留着，不然两个词会连成一串。
+ * 一个字一个空的是排版撑开的，两边不是汉字的多半是对齐用的，这些照旧不留
+ */
+function wideGaps(cs: Rich[], size: number): Rich[] {
+  const blank = (c?: Rich) => !!c && !c.img && !c.c.trim() && c.c !== "\u3000";
+  const word = (c?: Rich) => !!c && !c.img && HAN.test(c.c);
+  const out: Rich[] = [];
+  for (let i = 0; i < cs.length; i++) {
+    if (!blank(cs[i])) {
+      out.push(cs[i]);
+      continue;
+    }
+    let j = i;
+    while (blank(cs[j])) j++;
+    const [p, n] = [out[out.length - 1], cs[j]];
+    if (word(p) && word(n) && word(out[out.length - 2]) && word(cs[j + 1]) && n.x - p.x1 > size * 0.9) out.push({ ...cs[i], c: "\u3000", x: p.x1, x1: n.x, mark: "", img: undefined });
+    else out.push(...cs.slice(i, j));
+    i = j - 1;
+  }
+  return out;
+}
+
+/** 像不像图注：“图1 …”肯定是（sure）；两三个字、不带标点的可能是（short），还要看它是不是紧贴着图；别的短句要看位置（far） */
+export const capLike = (t: string) => (t.length > 30 || /[。；？?！!]/.test(t) ? "" : /^图\s*[\d一二三四五六七八九十]+/.test(t) ? "sure" : t.length <= 8 && !/[，、：:,.．\d]/.test(t) ? "short" : "far");
+/** 标题开头的装饰符号 */
+const DECOR = /^[\s▌▍▎▏▐█■□▪▫◆◇♦❖▶►▷➤]+/;
 
 /** 按基线分行。小字（上标、下标）归到旁边那一行 */
 export function toLines(page: number, chars: Rich[]): Line[] {
@@ -487,13 +517,36 @@ function plainTables(lines: Line[], S: number): Item[] {
     }
     return out;
   };
+  // 格子挨得很近的小表（不画线，一格一格只隔一点点）：单看一行分不出来，要上下两行每一格的开头都对得齐才算
+  const tight = (l: Line) => {
+    const out: Rich[][] = [];
+    let cut = true;
+    for (const c of l.cs) {
+      if (!c.c.trim() && !c.img) {
+        cut = true;
+        continue;
+      }
+      const g = out[out.length - 1];
+      if (!cut && g && c.x - g[g.length - 1].x1 <= l.size * 0.2) g.push(c);
+      else out.push([c]);
+      cut = false;
+    }
+    return out;
+  };
+  const calm = (l?: Line): l is Line => !!l && !/[。，；：:,;？?]/.test(l.text) && !OPTION.test(l.text) && !l.cs.some((c) => c.img);
+  const lined = (l: Line, o?: Line) => {
+    if (!calm(l) || !calm(o) || Math.abs(o.y - l.y) > S * 3) return false;
+    const [a, b] = [tight(l), tight(o)];
+    return a.length >= 4 && a.length === b.length && a.every((g, i) => Math.abs(g[0].x - b[i][0].x) < 2);
+  };
   const span = (g: Rich[]) => ({ x0: g[0].x, x1: g[g.length - 1].x1 });
   const items: Item[] = [];
   let run: Row[] = [];
   let range: { x0: number; x1: number }[] = [];
   const asLine = (l: Line): Item => ({ y: l.y - l.size * 0.4, line: l });
   const flush = () => {
-    if (run.length >= 3) {
+    // 只有两行的（一行名字、一行数）要列多一点、每行列数一样才算，免得把碰巧对齐的两行字当成表
+    if (run.length >= 3 || (run.length === 2 && range.length >= 4 && run.every((r) => r.k.every((g) => g.length <= 8)))) {
       const xs = [range[0].x0 - 2, ...range.slice(1).map((r, i) => (range[i].x1 + r.x0) / 2), range[range.length - 1].x1 + 2];
       const ys = [run[0].l.box.y0 - 1, ...run.slice(1).map((r, i) => (run[i].l.box.y1 + r.l.box.y0) / 2), run[run.length - 1].l.box.y1 + 1];
       items.push({ y: run[0].l.y - run[0].l.size * 0.4, table: { t: { box: { x0: xs[0], y0: ys[0], x1: xs[xs.length - 1], y1: ys[ys.length - 1] }, xs, ys, right: () => true }, cells: run.map((r) => r.k) } });
@@ -501,9 +554,11 @@ function plainTables(lines: Line[], S: number): Item[] {
     run = [];
     range = [];
   };
-  for (const l of lines) {
-    const k = cols(l);
-    const ok = k.length >= 3 && !OPTION.test(l.text) && !k.some((g) => OPTION.test(g.map((c) => c.c).join("")));
+  for (const [i, l] of lines.entries()) {
+    const wide = cols(l);
+    const near = wide.length < 3 && (lined(l, lines[i - 1]) || lined(l, lines[i + 1]));
+    const k = near ? tight(l) : wide;
+    const ok = near || (k.length >= 3 && !OPTION.test(l.text) && !k.some((g) => OPTION.test(g.map((c) => c.c).join(""))));
     if (!ok) {
       flush();
       items.push(asLine(l));
@@ -730,13 +785,6 @@ export function textOf(p: Pick<Piece, "s" | "lab" | "g" | "q">) {
   return plain((p.lab ?? "") + (p.g ? p.g.flat().map((c) => c ?? "").join("") : p.s));
 }
 
-/** 一行行的文字，不分段 */
-export const linesOf = (pages: Scan[]) =>
-  pages.flatMap((p, n) => {
-    const S = bodySize(p.chars);
-    return regions(p, n + 1, [], S).flatMap((r) => toLines(n + 1, r.p.chars.map((c) => ({ ...c, mark: "", tag: false }))).flatMap(splitAnswer).map((l) => l.text.replace(/\u3000/g, "  ")));
-  });
-
 /** 看图认出来的字：截图里的每段都提醒看一眼，整页认的只提醒没把握的 */
 export function eyed(p: Piece, s: Scan): string {
   if (p.t === "img") return "";
@@ -749,8 +797,60 @@ export function eyed(p: Piece, s: Scan): string {
 
 export function check(p: Piece): string {
   const s = p.t === "tb" || p.t === "q" ? "" : plain(p.s);
-  for (const [a, b] of ["（）", "【】", "《》", "“”"]) if (s.split(a).length !== s.split(b).length) return `${a}${b} 不成对，看看原文是不是漏了`;
+  // 引号不查：原文里直引号、弯引号混着用的太多，报出来全是原文本来的样子，也不影响出图
+  for (const [a, b] of ["（）", "【】", "《》"]) if (s.split(a).length !== s.split(b).length) return `${a}${b} 不成对，看看原文是不是漏了`;
   return "";
+}
+
+/**
+ * 段落都拆好以后再理一遍，只看每段的字和位置：标题前的装饰符号、按编号看是标题的、整份的题目、图注、目录。
+ * 以前读的旧资料更新读法时也走这里（keep 说了不动的那几段不碰，比如人改过的）。返回有意去掉的字，对字数时要算上
+ */
+export function polish(pieces: Piece[], S: number, left: number, keep: (p: Piece) => boolean = () => false): string {
+  let again = "";
+  // 标题前面的装饰符号（▌■◆ 这类）不是字，去掉；对字数时算在“有意不收”里
+  for (const p of pieces) {
+    const m = !keep(p) && /^h[0-3]$/.test(p.t) && DECOR.exec(p.s);
+    if (!m || m[0].length === p.s.length) continue;
+    again += squeeze(m[0]);
+    p.s = p.s.slice(m[0].length);
+  }
+  // 字号和正文一样、但按编号看是标题的：“第一章 …”“一、原料配比”“（一）…”。单独一行、不长、不成句，连着好几条的是列举不算
+  const numbered = (p?: Piece): Kind | null => {
+    if (!p || p.t !== "p" || p.im || p.lab) return null;
+    const t = plain(p.s);
+    if (t.length > 24 || /[。；，：:？?！!]/.test(t)) return null;
+    return /^第[一二三四五六七八九十百\d]+[章篇]/.test(t) ? "h1" : /^(第[一二三四五六七八九十百\d]+[节部]|[一二三四五六七八九十]+[、.．])\s*\S/.test(t) ? "h2" : /^[（(][一二三四五六七八九十]+[）)]\s*\S/.test(t) ? "h3" : null;
+  };
+  const heads = pieces.map((p, i) => (numbered(p) && !keep(p) && !numbered(pieces[i - 1]) && !numbered(pieces[i + 1]) ? numbered(p) : null));
+  heads.forEach((t, i) => t && ((pieces[i].t = t), (pieces[i].s = plain(pieces[i].s))));
+  // 第一行是整份的题目：没有更大的标题，开头单独一行短的，后面紧跟着标题
+  const first = pieces[0];
+  if (first?.t === "p" && !keep(first) && first.page === 1 && !first.im && !pieces.some((p) => p.t === "h0") && plain(first.s).length <= 30 && !/[。；，：:？?！!]/.test(plain(first.s)) && /^h[1-3]$/.test(pieces[1]?.t ?? "")) [first.t, first.s] = ["h0", plain(first.s)];
+  // 图注：紧跟在图下面、居中的一小行，或者“图1 …”。跟着图走
+  for (const [i, p] of pieces.entries()) {
+    const img = pieces[i - 1];
+    if (p.t !== "p" || keep(p) || img?.t !== "img" || img.page !== p.page || p.im || p.lab) continue;
+    const t = plain(p.s);
+    if (!capLike(t)) continue;
+    const gap = p.box.y0 - img.box.y1;
+    const under = gap < S * 2.5 && Math.abs(mid(p.box).x - mid(img.box).x) < S * 1.5 && p.box.x1 - p.box.x0 < (img.box.x1 - img.box.x0) * 0.9 && p.box.x0 > left + S * 2;
+    // 贴着图的两三个字（“取糟”“上甑”），不带标点，也是图注
+    if (capLike(t) === "sure" || under || (gap < S * 0.6 && capLike(t) === "short")) p.cap = true;
+  }
+  // 目录、颜色说明
+  const titles = new Set(pieces.filter((p) => /^h[1-3]$/.test(p.t)).map((p) => squeeze(plain(p.s))));
+  for (const [i, p] of pieces.entries()) {
+    const s = squeeze(textOf(p));
+    if (keep(p)) continue;
+    if (/[.…·]{6,}\d+$/.test(s) || (p.g && p.page === 1 && i < 4 && /目录/.test(s) && /标注|说明/.test(s))) p.off = true;
+    if (!/^目录$/.test(s)) continue;
+    p.off = true;
+    // “目录”下面那几行章节名：后面真有这个标题的才算，整段默认不用
+    let k = i + 1;
+    while (pieces[k]?.t === "p" && !keep(pieces[k]) && titles.has(squeeze(plain(pieces[k].s)))) pieces[k++].off = true;
+  }
+  return again;
 }
 
 function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, coloured: (l: Line) => boolean, full: number, left: number, S: number): { pieces: Piece[]; again: string } {
@@ -854,14 +954,11 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
   // 单独一条的“1.对称的类型”是小标题；好几条连着的是列举
   const short = (p?: Piece) => !!p && (p.t === "p" || p.t === "h3") && /^\d+[.、．](?!\d)/.test(plain(p.s)) && plain(p.s).length <= 20 && !/[。；，：:？?）)=]/.test(plain(p.s)) && !p.im;
   pieces.filter((p, i) => p.t === "p" && short(p) && !short(pieces[i - 1]) && !short(pieces[i + 1]) && !OPTION.test(plain(pieces[i + 1]?.s ?? ""))).forEach((p) => ((p.t = "h3"), (p.s = plain(p.s))));
-  // 目录、颜色说明
-  for (const [i, p] of pieces.entries()) {
-    const s = squeeze(textOf(p));
-    if (/^目录$/.test(s) || /[.…·]{6,}\d+$/.test(s) || (p.g && p.page === 1 && i < 4 && /目录/.test(s) && /标注|说明/.test(s))) p.off = true;
-  }
+  again += polish(pieces, S, left);
   return { pieces, again };
 }
 
+export const NOKEY = "缺答案：原文没写这道题的答案，补上才会拿去出图";
 /** 整份都是题的资料：题号、选项、答案、解析、【拓展】。答案跟在题后面、填在括号里、集中放在最后的都认。不是这种就返回 null */
 export function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): { pieces: Piece[]; extra: string } | null {
   const HAS = new RegExp(ANS);
@@ -901,6 +998,7 @@ export function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf:
   if (qs.length < 5 || qs.length < answers * 0.9 || (qs.length < 10 && inQs < (all.length - skip.size) * 0.75)) return null;
   const out: Piece[] = [];
   let bad = 0;
+  let keyless = 0;
   let pics: Shot[] = [];
   const pin = () => {
     for (const b of pics) out.push({ t: "img", page: b.page, box: only(b), s: "", im: [b], warn: "题目里的图，出图时不会跟着题一起放" });
@@ -953,6 +1051,21 @@ export function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf:
     const j = m ? null : new RegExp(`^\\s*(\\d+)\\s*[.．、]([^]*?)${ANS}\\s*(${ANSWER})[。.．]?([^]*?)$`).exec(s);
     const o = m ? m[3].split(/\s*(?<![A-Za-z])[A-E][.．、]/).slice(1) : j && judgeOf(j[3]) ? JUDGE : [];
     const a = m ? m[4] : j ? judgeOf(j[3]) : "";
+    // 题号、题干、选项都齐，只是哪里都没找到答案：先收进来，标“缺答案”，补上答案才会拿去出图
+    const bare = m || j || HAS.test(s) ? null : /^\s*(\d+)\s*[.．、]([^]*?)(?=\n?\s*A[.．、])([^]*)$/.exec(s);
+    const opts = bare ? bare[3].split(/\s*(?<![A-Za-z])[A-E][.．、]/).slice(1) : [];
+    if (p.no && bare && opts.length >= 3 && opts.length <= 5 && opts.every((x) => x.trim() && plain(x).length <= 150)) {
+      let cut = "";
+      const one = (v = "") => {
+        const x = noAds(tidy(keepGap(v.replace(/\n/g, ""))));
+        cut += x.cut;
+        return x.s;
+      };
+      out.push({ t: "q", ...base, s: "", q: { n: p.no, s: one(bare[2]), o: opts.map(one), a: "", e: "", x: "" }, ...(cut && { cut }), warn: NOKEY });
+      if (cut) ads.push({ q: out[out.length - 1], s: plain(cut) });
+      [last, count, keyless] = [p.no, count + 1, keyless + 1];
+      continue;
+    }
     if (!p.no || !a || o.length < 2 || [...a].some((c) => c.charCodeAt(0) - 65 >= o.length)) {
       bad++;
       if (p.no) [last, count] = [p.no, count + 1];
@@ -977,5 +1090,6 @@ export function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf:
   pin();
   // 广告常常每道题后面都有一句，只在第一处说一次
   if (ads.length) ads[0].q.warn = [ads[0].q.warn, `题里夹的广告去掉了 ${ads.length} 处，比如：${ads[0].s.slice(0, 40)}`].filter(Boolean).join("。");
-  return bad > qs.length * 0.1 ? null : { pieces: out, extra: [...skip].map((l) => l.text).join("") };
+  // 大半都没答案的不当题库（多半是讲义里带的练习，或者只有题目的卷子，那个另有办法配答案）
+  return bad > qs.length * 0.1 || keyless > qs.length * 0.5 ? null : { pieces: out, extra: [...skip].map((l) => l.text).join("") };
 }

@@ -1,4 +1,4 @@
-import { CTRL, check, eyed, plain, read, readQuiz, splitAnswer, squeeze, textOf, tidy, toLine, toLines, type Kind, type Line, type Piece, type Rich, type Shot } from "./blocks";
+import { CTRL, check, eyed, plain, polish, read, readQuiz, splitAnswer, squeeze, textOf, tidy, toLine, toLines, type Kind, type Line, type Piece, type Rich, type Shot } from "./blocks";
 import { calm, garbled, isText, nonsense, put, rules, sizes, type Eye } from "./look";
 import type { Pic } from "./ocr";
 import type { Box, Char, Scan } from "./scan";
@@ -14,6 +14,8 @@ export interface Kept {
   body: Omit<Piece, "t" | "page" | "warn" | "off" | "cut" | "im"> & { im?: (Shot & { path?: string })[] };
   off: boolean;
   warn: string | null;
+  /** 人改过的。更新读法时这一段原样留着 */
+  edited?: boolean;
 }
 export interface Doc {
   pages: { page: number; w: number; h: number }[];
@@ -63,16 +65,29 @@ function lineOf(s: string, page: number, box: Box, im?: Shot[]): Line[] {
 export function rowsOf(p: Pick<Kept, "body">): string[] {
   const { q, g, lab, s } = p.body;
   const rows = q
-    ? [`${q.n}.${q.s}`, ...q.o.map((o, i) => `${"ABCDE"[i]}.${o}`), `【答案】${q.a}。${q.e}`, ...(q.x ? [`【拓展】${q.x}`] : [])]
+    ? [`${q.n}.${q.s}`, ...q.o.map((o, i) => `${"ABCDE"[i]}.${o}`), ...(q.a ? [`【答案】${q.a}。${q.e}`] : []), ...(q.x ? [`【拓展】${q.x}`] : [])]
     : g
       ? g.map((r) => r.map((c) => c ?? "").join("  "))
       : [(lab ? `【${lab}】` : "") + s];
   return rows.flatMap((r) => r.split("\n"));
 }
+/** 存着的一段段还原成卷子的一行行。有图的地方留个记号，那道题就不会缺着图拿去用 */
+/** 卷子里图的记号，和 public/flow/yati/paper.js 的 PIC 是同一个字 */
+export const PIC = "\uFFFC";
+export const paperLines = (pieces: Pick<Kept, "t" | "body" | "off">[], pic: string) =>
+  pieces.flatMap((p) =>
+    p.off ? [] : p.t === "img" ? [pic] : rowsOf(p).map((r) => r.replace(/\[i\d+\]/g, pic).replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, ""))
+        // 早先会把两道题的答案接成一段
+        .flatMap((r) => r.split(/(?<=[。】）])(?=\d{1,3}\s*[.．、]\s*【(?:参考|正确)?答案】)/))
+        .map((r) => r.trim()),
+  ).filter(Boolean);
+
 /** 拆成一行行，再和别的一起重新读 */
 const linesOf = (p: Kept): Line[] => rowsOf(p).flatMap((r) => lineOf(r, p.page, p.body.box, p.body.im));
 const seenLines = (p: Scan, n: number) => toLines(n, p.chars.map((c) => ({ ...c, mark: "", tag: false }))).flatMap(splitAnswer);
 
+/** 早先“引号不成对”也提醒，现在不提了，旧资料上留着的一并去掉 */
+const QUOTES = /^“” 不成对/;
 /** 逐字对一遍，看有没有漏的 */
 function lostOf(from: string, to: string) {
   const have = new Map<string, number>();
@@ -135,11 +150,18 @@ export async function reread(d: Doc, { eye, shot, page, say }: Eyes): Promise<Ag
   if (quiz) return { ...base, ...quiz };
 
   // 不是题库：原来的段落照旧，只把认出来的换进去
+  const fixed = new Set<Piece>();
   const pieces = bits.flatMap<Piece>(({ page: n, old, seen }) => {
     if (seen) return read([seen]).pieces.map((p) => ({ ...p, page: n, ...(p.im && { im: p.im.map((x) => ({ ...x, page: n })) }) }));
     const { t, body, off, warn } = old!;
-    return [{ ...body, t, page: n, s: body.s.replace(CTRL, ""), ...(off && { off }), ...(warn && { warn }) }];
+    const p: Piece = { ...body, t, page: n, s: body.s.replace(CTRL, ""), ...(off && { off }), ...(warn && !QUOTES.test(warn) && { warn }) };
+    if (old!.edited) fixed.add(p);
+    return [p];
   });
+  // 没留原文件的，段落照旧，但标题、目录、图注这些只看字和位置就能定的，也按新读法理一遍。人改过的不动
+  const xs = pieces.filter((p) => p.t === "p").map((p) => Math.round(p.box.x0));
+  const left = [...new Set(xs)].map((x) => [x, xs.filter((v) => v === x).length]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  polish(pieces, 11, left, (p) => fixed.has(p));
   const text = pieces.map(textOf).join("");
   return { ...base, kind: pieces.some((p) => p.t === "q") && pieces.every((p) => p.t !== "p") ? "quiz" : "note", pieces, total: Math.max(d.total, squeeze(text).length), missing: d.missing };
 }

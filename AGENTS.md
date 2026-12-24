@@ -20,3 +20,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 只做清理、不改功能的提交，要求“画面变了 0 张”。同一份代码跑两遍，画面是一模一样的，所以变了就是改出来的。
 - 资料不放进仓库（仓库是公开的）。没有资料就跑不了验收，先要到资料再改。
 - `public/flow/speed.js` 在做图时记下打开用了多久、下载了多少、卡住几次，存在浏览器里，`/check` 页下半部分能看到。改了加载或存盘的做法，要看这里的数字有没有变好。
+
+## 读资料只有一套读法
+
+PDF 从哪里传都走 `src/lib/reader`：`scan.ts` 读出每页的字、线、图，`look.ts` 看图认字，`blocks.ts` 的 `read` 拼回标题、段落、表格、题目。素材库上传、做笔记时上传（`upload.ts` 的 `pdfLines`）、认卷子（`paper.ts` 的 `asPaper`，认题在 `public/flow/yati/paper.js` 的 `parsePaper`）用的是同一次读出来的结果。别再另写一套读 PDF 的。
+
+- 改了读法（读出来的字、分段、哪段是标题会不一样），`src/lib/sourceTypes.ts` 的 `READER` 加 1，旧资料会标“以前读的”，点“更新”换成新的。留着原文件的重读原文件；字一个没变的只换没人改过的段落（`sources.ts` 的 `refresh`）；没留原文件的，段落照旧，只把标题、目录、图注这些看字和位置就能定的理一遍（`blocks.ts` 的 `polish`）。
+- `read` 和 `reread` 是纯函数。改读法之前，把手上的资料每页扫描结果存下来，改前改后各读一遍逐段比，只该变你想变的那几段。别只拿一份资料调。
+- 只提醒会影响出图的：缺答案、题没拆对、看图认的字、括号不成对。引号不成对这类原文本来的样子不提醒。
+- 资料核对页顶上的“体检报告”在 `src/components/content/Report.tsx`；“哪几种样式最合适”是 `/check?src=资料编号`，把这一份在每种样式里真排一遍（`public/flow/checkup.js` 的 `ONE`）。

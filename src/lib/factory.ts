@@ -102,7 +102,7 @@ export function noteSegs(rows: PieceRow[]): Seg[] {
     const isHead = /^h/.test(p.t);
     if (p.t === "ex") quiz = true;
     else if (isHead) quiz = false;
-    const start = isHead || p.t === "ex" || (quiz ? STEM.test(p.body.s) : p.t !== "tip" && p.t !== "img");
+    const start = isHead || p.t === "ex" || (quiz ? STEM.test(p.body.s) : p.t !== "tip" && p.t !== "img" && !p.body.cap);
     const joint = i && /^h|ex/.test(l[i - 1].t); // 刚起了标题就别切
     if (i > from && start && !joint && ((isHead && w >= FULL * 0.95) || w >= FULL * 1.25)) {
       push(i);
@@ -249,7 +249,7 @@ export function rowsOf(extra: string[] = []): Row[] {
   const srcs = all<SrcDb & { status: string; past: number; ver: number; format: string; paper: string | null; answers: number; qs: number }>(
     `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status, s.past, s.ver, s.format, s.paper, ${ANSWERS} as answers,
        (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'q') as qs,
-       (select count(*) || '.' || coalesce(sum(length(p.body)), 0) || '.' || coalesce(sum(p.off * (p.n + 1)), 0) || '.' || coalesce(max(p.edited_at), '') from pieces p where p.source_id = s.id) as rev
+       (select count(*) || '.' || coalesce(sum(length(p.body)), 0) || '.' || coalesce(sum(length(p.type)), 0) || '.' || coalesce(sum(p.off * (p.n + 1)), 0) || '.' || coalesce(max(p.edited_at), '') from pieces p where p.source_id = s.id) as rev
      from sources s where s.status <> 'loading' order by s.created_at, s.name`,
   ).filter((s) => extra.includes(s.id) || (!s.past && (!check || s.status === "ok")));
   return srcs.flatMap((s) => {

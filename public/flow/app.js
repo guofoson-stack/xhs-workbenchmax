@@ -438,7 +438,8 @@ const chooseExam = async (id) => {
 let LEFT = []; // 只有题目、或者只有答案的卷子，等另一半
 const upSet = (u, o) => { Object.assign(u, o); if (S.step === 4) draw(); };
 const uType = (u) => (u.k === "k" ? u.sc + ":" + u.lb : u.k), took = (t) => { const n = N(); if (!wish(t)) n.pick[t] = 1; };
-const linesOf = async (u) => { if (u.lines) return u.lines; if (/\.docx$/i.test(u.f.name)) { u.word = await B.readWord(u.f); return (u.lines = u.word.lines); } if (/\.doc$/i.test(u.f.name)) throw Error("这是老格式的 .doc，在 Word 里另存为 .docx 再传"); if (!/\.pdf$/i.test(u.f.name) && u.f.type !== "application/pdf") throw Error("只认 PDF 和 Word（.docx）"); const { readPaper } = await import("/flow/yati/paper.js"); return (u.lines = await readPaper(new Uint8Array(await u.f.arrayBuffer()))); };
+/* PDF 只有一套读法（和素材库、收进内容库是同一套）：贴成图的字、扫描件、两栏都在里面认，读一次后面接着用 */
+const linesOf = async (u, say) => { if (u.lines) return u.lines; if (/\.docx$/i.test(u.f.name)) { u.word = await B.readWord(u.f); return (u.lines = u.word.lines); } if (/\.doc$/i.test(u.f.name)) throw Error("这是老格式的 .doc，在 Word 里另存为 .docx 再传"); if (!/\.pdf$/i.test(u.f.name) && u.f.type !== "application/pdf") throw Error("只认 PDF 和 Word（.docx）"); return (u.lines = await B.pdfLines(u.f, say)); };
 /** 知识点：读字、分段，存进内容库 */
 const saveSrc = async (u) => {
   const x = X(), name = u.n.replace(/\.(pdf|docx)$/i, "").slice(0, 60), more = { label: u.lb, exam_id: u.sc === "o" ? x.id : "" }, say = (t) => { if (u.why !== t) { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; else if (S.step === 4) draw(); } };
@@ -446,7 +447,7 @@ const saveSrc = async (u) => {
   /* 以前传过的不动它原来的名字和归属。是别的考试的，就拿过来用 */
   if (r.existed) { u.fix = 1; pre = "以前传过，直接用那份。"; if (r.exam_id && r.exam_id !== x.id) { await B.api("/api/wb/lends", { json: { exam_id: x.id, ref: r.id, on: true } }); pre = `${exName(r.exam_id)}传过这份，直接拿过来用了。`; } }
   await B.reload(); const s = (await B.api("/api/sources")).sources.find((q) => q.id === r.id); if (s && (r.existed || r.again || r.kept)) { u.lb = s.label; u.sc = s.exam_id ? "o" : "c"; }
-  u.st = "ok"; u.ask = 0; u.why = `${pre}${u.sc === "c" ? "所有考试通用" : "只给这个考试"}，叫“${u.lb}”。大约能出 ${s?.cards ?? "几"} 张图${s?.warns ? `，有 ${s.warns} 处要留意` : ""}${u.word?.skip ? `，里面的 ${u.word.skip} 张图片没有收进来` : ""}。`; took(uType(u));
+  u.st = "ok"; u.ask = 0; u.why = `${pre}${u.sc === "c" ? "所有考试通用" : "只给这个考试"}，叫“${u.lb}”。大约能出 ${s?.cards ?? "几"} 张图${s?.warns ? `，有 ${s.warns} 处要留意` : ""}${u.word?.skip ? `，里面有 ${u.word.skip} 处公式或图片没有收进来` : ""}。`; took(uType(u));
   if (u.oldp) { const id = u.oldp; u.oldp = ""; await B.api("/api/wb/papers/" + id, { method: "DELETE" }).then(() => { Dt.forget(id); return B.reload(); }, () => {}); }
 };
 /** 卷子：题目和答案分开传的，自动配成一份 */
@@ -469,7 +470,7 @@ const readAll = (fs, hint) => {
     const P = []; B.busy(true);
     for (const u of us) {
       try {
-        upSet(u, { why: "正在读" }); let lines = await linesOf(u), g = Reader.guess(lines); /* 扫描件、读出来是乱码的，看图认字再看是哪类 */ if (/\.pdf$/i.test(u.f.name) && (g.scan || Reader.odd(lines))) { lines = u.lines = await B.eyeLines(u.f, (t) => { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; }); g = Reader.guess(lines); } const s = u.n + lines.slice(0, 6).join("");
+        upSet(u, { why: "正在读" }); const lines = await linesOf(u, (t) => { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; }), g = Reader.guess(lines), s = u.n + lines.slice(0, 6).join("");
         if (g.scan) throw Error("没有读到文字，看图也没认出来。换一份清楚一点的");
         const hp = isP(hint) ? hint : "", hs = hint && !hp ? hint[0] : "", hl = hint && !hp ? hint.slice(2) : ""; u.why = g.why;
         /* 内容是卷子的按卷子收，卷子只给这个考试 */

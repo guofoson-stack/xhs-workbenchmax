@@ -570,7 +570,7 @@ td:first-child{font-weight:700;text-align:left}
 .p.F.v11 .h2,.p.F.v11 .h3{margin:calc(var(--g) + 2px) 0 0;padding:0;color:var(--h);font-weight:800;font-size:calc(var(--fs) + 1px)}
 .p.F.v11 .h3{color:var(--tx);font-size:var(--fs)}
 .p.F.v11 .ex2{margin-top:calc(var(--g) + 2px);color:var(--h);font-weight:800}
-.p.F.v11 .im{margin:calc(var(--g) + 4px) 0 4px;text-align:center}.p.F.v11 .im img{display:inline-block;max-width:100%;height:auto;mix-blend-mode:multiply;vertical-align:top}
+.p.F.v11 .im{margin:calc(var(--g) + 4px) 0 4px;text-align:center}.p.F.v11 .bd p.cap.cap{text-align:center;text-indent:0;font-size:.84em;color:#66676c;margin-top:0}.p.F.v11 .im img{display:inline-block;max-width:100%;height:auto;mix-blend-mode:multiply;vertical-align:top}
 .p.F.v11 .ops{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;column-gap:16px}
 .p.F.v11 .ops.two{grid-template-columns:1fr 1fr}.p.F.v11 .ops.one{grid-template-columns:1fr}
 .p.F.v11 table{width:100%;border-collapse:collapse;table-layout:fixed;margin:calc(var(--g) + 4px) 0 4px;border:0;background:none}

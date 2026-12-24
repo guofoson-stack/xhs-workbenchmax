@@ -1,8 +1,9 @@
 "use client";
 import { api } from "@/lib/api";
-import type { Piece, Quiz } from "./blocks";
+import { PIC } from "./again";
+import { capLike, type Piece, type Quiz } from "./blocks";
 
-/** 读 Word（.docx）：字、标题、表格、红字和加粗。图片和公式不收 */
+/** 读 Word（.docx）：字、标题、表格、红字和加粗，正文里的图片。公式、表格里的图、老格式的图（EMF、WMF）不收 */
 
 export interface Word {
   /** 一行一行的字，用来认类型、拆题目 */
@@ -11,7 +12,14 @@ export interface Word {
   kind: "note" | "quiz";
   /** 没收进来的图片和公式有几个 */
   skip: number;
+  /** 收进来的图片：是第几段的，转好的图 */
+  pics: { n: number; file: Blob }[];
 }
+const A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+/** 图片最长的一边存多少像素 */
+const PIC_PX = 1800;
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const BOX = { x0: 0, y0: 0, x1: 0, y1: 0 };
 const kids = (e: Element, n: string) => [...e.children].filter((c) => c.localName === n);
@@ -48,6 +56,8 @@ interface Para {
   size: number;
   bold: boolean;
   head: number;
+  /** 这一行是一张图：在压缩包里的位置，排出来多大（磅） */
+  pic?: { path: string; w: number; h: number };
 }
 
 export async function readWord(file: File): Promise<Word> {
@@ -59,7 +69,20 @@ export async function readWord(file: File): Promise<Word> {
     const t = await zip.file(p)?.async("string");
     return t ? new DOMParser().parseFromString(t, "application/xml") : null;
   };
-  const [doc, styles, num] = [await get("word/document.xml"), await get("word/styles.xml"), await get("word/numbering.xml")];
+  const [doc, styles, num, rels] = [await get("word/document.xml"), await get("word/styles.xml"), await get("word/numbering.xml"), await get("word/_rels/document.xml.rels")];
+  /* 图片：编号对到压缩包里的哪个文件 */
+  const media = new Map<string, string>();
+  for (const r of rels?.getElementsByTagName("Relationship") ?? []) {
+    const to = r.getAttribute("Target") ?? "";
+    if (/\/image$/.test(r.getAttribute("Type") ?? "") && r.getAttribute("TargetMode") !== "External") media.set(r.getAttribute("Id") ?? "", to.startsWith("/") ? to.slice(1) : `word/${to}`);
+  }
+  const picOf = (d: Element) => {
+    const path = media.get(d.getElementsByTagNameNS(A, "blip")[0]?.getAttributeNS(R, "embed") ?? "");
+    const ext = d.getElementsByTagNameNS(WP, "extent")[0];
+    const [w, h] = [Number(ext?.getAttribute("cx")) / 12700, Number(ext?.getAttribute("cy")) / 12700];
+    // 太小的是图标、行内的小符号
+    return path && /\.(png|jpe?g|gif|bmp|webp)$/i.test(path) && w >= 40 && h >= 16 ? { path, w, h } : null;
+  };
   const body = doc?.getElementsByTagNameNS(W, "body")[0];
   if (!body) throw new Error("这不是能读的 Word 文件，另存为 .docx 再传");
   const next = numbering(num);
@@ -132,7 +155,14 @@ export async function readWord(file: File): Promise<Word> {
           len += n;
           if (bold) fat += n;
         } else if (c.localName === "br" || c.localName === "cr") end();
-        else if (/^(drawing|pict|object)$/.test(c.localName)) skip++;
+        else if (/^(drawing|pict|object)$/.test(c.localName)) {
+          const pic = c.localName === "drawing" ? picOf(c) : null;
+          if (!pic) skip++;
+          else {
+            end();
+            rows.push({ s: "", text: "", size: s0.size, bold: false, head: 0, pic });
+          }
+        }
       }
     };
     const walk = (e: Element) => {
@@ -160,7 +190,8 @@ export async function readWord(file: File): Promise<Word> {
         const pr = kids(c, "tcPr")[0];
         const span = Number(val(pr && kids(pr, "gridSpan")[0]) || 1);
         const vm = pr && kids(pr, "vMerge")[0];
-        const text = [...c.getElementsByTagNameNS(W, "p")].flatMap(para).map((x) => x.s);
+        // 格子里的图不收
+        const text = [...c.getElementsByTagNameNS(W, "p")].flatMap(para).filter((x) => !x.pic || !++skip).map((x) => x.s);
         // 上下合并的格子：下面那几格把上面的字再写一遍，单独看一行也看得懂
         const s = vm && val(vm) !== "restart" && !text.length ? (g[g.length - 1]?.[line.length] ?? "") : text.join("；");
         line.push(s, ...Array<null>(span - 1).fill(null));
@@ -186,11 +217,19 @@ export async function readWord(file: File): Promise<Word> {
     }
   };
   walk(body);
-  const lines = flat.flatMap((x) => ("g" in x ? x.rows : [x.text])).map((x) => x.replace(/\[\/?\w?\]/g, "").trim()).filter(Boolean);
-  if (lines.join("").length < 20) throw new Error("这份 Word 里没有读到文字，里面可能都是图片");
+  // 图片转成浏览器认的格式；转不了的不收
+  const shot = new Map<Para, Blob>();
+  for (const x of flat) {
+    if ("g" in x || !x.pic) continue;
+    const file = await zip.file(x.pic.path)?.async("blob").then(toPng).catch(() => null);
+    if (file) shot.set(x, file);
+    else skip++;
+  }
+  const lines = flat.flatMap((x) => ("g" in x ? x.rows : x.pic ? (shot.has(x) ? [PIC] : []) : [x.text])).map((x) => x.replace(/\[\/?\w?\]/g, "").trim()).filter(Boolean);
+  if (lines.join("").replaceAll(PIC, "").length < 20) throw new Error("这份 Word 里没有读到文字，里面可能都是图片");
 
   /* 没用标题样式的，看字号和加粗：比正文大，或者整行加粗又短 */
-  const ps = flat.filter((x): x is Para => !("g" in x));
+  const ps = flat.filter((x): x is Para => !("g" in x) && !x.pic);
   const count = new Map<number, number>();
   for (const p of ps) count.set(p.size, (count.get(p.size) ?? 0) + p.text.length);
   const normal = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? base;
@@ -198,17 +237,42 @@ export async function readWord(file: File): Promise<Word> {
   const sizes = [...new Set(ps.filter((p) => !p.head && headish(p) && p.size > normal * 1.1).map((p) => Math.round(p.size)))].sort((a, b) => b - a);
   const pieces: Piece[] = [];
   const put = (t: Piece["t"], s: string, more: Partial<Piece> = {}) => pieces.push({ t, page: 1, box: BOX, s, ...more });
+  const pics: Word["pics"] = [];
   flat.forEach((x) => {
     if ("g" in x) return put("tb", "", { g: x.g, w: x.w });
+    if (x.pic) {
+      const file = shot.get(x);
+      if (!file) return;
+      const box = { x0: 0, y0: 0, x1: Math.round(x.pic.w), y1: Math.round(x.pic.h) };
+      pics.push({ n: pieces.length, file });
+      return put("img", "", { box, im: [{ ...box, page: 1 }] });
+    }
     const bare = x.text;
     if (x.head && headish(x)) return put((["h1", "h2", "h3"] as const)[Math.min(2, x.head - 1)], bare);
     const i = headish(x) ? sizes.indexOf(Math.round(x.size)) : -1;
     if (i >= 0) return put((["h1", "h2", "h3"] as const)[Math.min(2, i)], bare);
     if (headish(x) && x.bold && /^([一二三四五六七八九十]+、|（[一二三四五六七八九十]+）|\d+[.、．]|考点|第[一二三四五六七八九十\d]+)/.test(bare)) return put("h3", bare);
-    put("p", x.s);
+    // 紧跟在图后面的“图1 …”或者两三个字，是图注，跟着图走
+    const cap = pieces[pieces.length - 1]?.t === "img" && /^(sure|short)$/.test(capLike(bare));
+    put("p", x.s, cap ? { cap: true } : {});
   });
   const qs = await quiz(lines);
-  return qs ? { lines, kind: "quiz", skip, pieces: qs.map((q) => ({ t: "q" as const, page: 1, box: BOX, s: "", q })) } : { lines, kind: "note", skip, pieces };
+  // 整份都是题的按一道道存，题里的图放不进去，算在没收的里面
+  return qs ? { lines, kind: "quiz", skip: skip + pics.length, pics: [], pieces: qs.map((q) => ({ t: "q" as const, page: 1, box: BOX, s: "", q })) } : { lines, kind: "note", skip, pics, pieces };
+}
+
+/** 不管原来是什么格式，都画一遍存成 PNG，太大的缩小 */
+async function toPng(b: Blob): Promise<Blob> {
+  const bmp = await createImageBitmap(b);
+  const k = Math.min(1, PIC_PX / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  [c.width, c.height] = [Math.max(1, Math.round(bmp.width * k)), Math.max(1, Math.round(bmp.height * k))];
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return new Promise<Blob>((ok, no) => c.toBlob((x) => (x ? ok(x) : no(new Error("转不成图片"))), "image/png"));
 }
 
 /** 从头到尾都是题的，按一道一道存，时政题要用 */
@@ -226,8 +290,22 @@ async function quiz(lines: string[]): Promise<Quiz[] | null> {
 
 /** 存进内容库 */
 export async function uploadWord(w: Word, name: string, more: Record<string, string> = {}) {
-  const total = w.lines.join("").replace(/\s/g, "").length;
+  const total = w.lines.join("").replaceAll(PIC, "").replace(/\s/g, "").length;
   const r = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, format: "Word", kind: w.kind, pages: 1, total, missing: "", blank: [], pieces: w.pieces, ...more } });
-  if (!r.existed) await api(`/api/sources/${r.id}`, { method: "PATCH", json: { status: "ready" } });
+  if (r.existed) return r;
+  try {
+    // 图片几张一批传上去
+    for (let i = 0; i < w.pics.length; i += 6) {
+      const form = new FormData();
+      form.append("no", "1");
+      for (const p of w.pics.slice(i, i + 6)) form.append(`shot_${p.n}_0`, p.file, "shot.png");
+      await api(`/api/sources/${r.id}/pages`, { form });
+    }
+    await api(`/api/sources/${r.id}`, { method: "PATCH", json: { status: "ready" } });
+  } catch (e) {
+    // 没传完的不留下
+    await api(`/api/sources/${r.id}`, { method: "DELETE" }).catch(() => {});
+    throw e;
+  }
   return r;
 }

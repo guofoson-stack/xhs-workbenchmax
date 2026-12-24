@@ -29,8 +29,8 @@ export interface Bridge {
   savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean; again?: boolean; kept?: boolean }>;
   /** 以前传的资料换成新读法，像卷子的收成卷子，不用再传文件 */
   renew(id: string, say: (t: string) => void): Promise<{ id: string; paper: Turned }>;
-  /** 平常的读法读不出字的 PDF：看图认，返回一行行的文字 */
-  eyeLines(f: File, say: (t: string) => void): Promise<string[]>;
+  /** 一份 PDF 读成一行行的文字，看是哪类资料、认卷子用。读法和收进内容库是同一套 */
+  pdfLines(f: File, say: (t: string) => void): Promise<string[]>;
   download(i: number): Promise<void>;
   /** 改名字、删除：弹窗由外面的页面出 */
   edit(kind: EditKind, id: string): void;

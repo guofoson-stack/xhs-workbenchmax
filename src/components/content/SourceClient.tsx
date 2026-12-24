@@ -6,6 +6,7 @@ import { Del } from "@/components/wb/del";
 import { api } from "@/lib/api";
 import { KIND_LABEL, STATUS, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type SourceDetail } from "@/lib/sourceTypes";
 import { fileUrl } from "@/lib/ticketTypes";
+import Report, { groupOf } from "./Report";
 import Rich from "./Rich";
 
 /** 核对一份资料：左边原文件，右边拆出来的内容，一页对一页 */
@@ -17,7 +18,8 @@ export default function SourceClient({ id }: { id: string }) {
   const [gone, setGone] = useState("");
   const [page, setPage] = useState(1);
   const [at, setAt] = useState<number | null>(null);
-  const [only, setOnly] = useState(false);
+  /** 只列要留意的：all 是全部，别的是体检报告里点的那一类，空着是照常一页页看 */
+  const [only, setOnly] = useState("");
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
   const [redo, setRedo] = useState("");
@@ -55,7 +57,7 @@ export default function SourceClient({ id }: { id: string }) {
   const { source: s, pages, pieces } = d;
   const now = Math.min(page, s.pages);
   const view = pages.find((p) => p.page === now);
-  const shown = only ? warns : pieces.filter((p) => p.page === now);
+  const shown = only ? warns.filter((p) => only === "all" || groupOf(p.warn!) === only) : pieces.filter((p) => p.page === now);
   const spot = at === null ? null : pieces.find((p) => p.n === at);
 
   /** 先把画面改好，再排队一个一个存，连着改几处也不会互相盖掉 */
@@ -166,12 +168,13 @@ export default function SourceClient({ id }: { id: string }) {
           {err}
         </div>
       )}
+      <Report s={s} pieces={pieces} only={only} pick={(g) => (setOnly(g), setAt(null))} />
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <section className="lg:sticky lg:top-4">
           <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-2">
             <h3 className="text-[15px] font-bold">原文件第 {now} 页</h3>
             <div className="flex items-center gap-1.5">
-              <button className="btn-ghost !py-1.5" disabled={now <= 1} onClick={() => (setOnly(false), go(now - 1))}>
+              <button className="btn-ghost !py-1.5" disabled={now <= 1} onClick={() => (setOnly(""), go(now - 1))}>
                 上一页
               </button>
               <label className="flex items-center gap-1 text-sm text-muted">
@@ -186,13 +189,13 @@ export default function SourceClient({ id }: { id: string }) {
                     const n = Math.min(s.pages, Math.max(1, Math.trunc(Number(e.target.value)) || now));
                     e.target.value = String(n);
                     if (n === now) return;
-                    setOnly(false);
+                    setOnly("");
                     go(n);
                   }}
                 />
                 / {s.pages}
               </label>
-              <button className="btn-ghost !py-1.5" disabled={now >= s.pages} onClick={() => (setOnly(false), go(now + 1))}>
+              <button className="btn-ghost !py-1.5" disabled={now >= s.pages} onClick={() => (setOnly(""), go(now + 1))}>
                 下一页
               </button>
             </div>
@@ -210,14 +213,14 @@ export default function SourceClient({ id }: { id: string }) {
               )}
             </div>
           ) : (
-            <div className="card text-sm text-muted">这一页没有原图。Word 资料都这样，核对时打开原来的 Word 对着看，里面的图片和公式没有收进来</div>
+            <div className="card text-sm text-muted">这一页没有原图。Word 资料都这样，核对时打开原来的 Word 对着看。正文里的图片收进来了，公式和表格里的图没有收</div>
           )}
         </section>
         <section>
           <div className="mb-2 flex min-h-9 flex-wrap items-center justify-between gap-2">
             <h3 className="text-[15px] font-bold">拆出来的内容，点一句可以改</h3>
             {(!!warns.length || only) && (
-              <button className="btn-ghost !py-1.5" aria-pressed={only} onClick={() => (setOnly(!only), setAt(null))}>
+              <button className="btn-ghost !py-1.5" aria-pressed={!!only} onClick={() => (setOnly(only ? "" : "all"), setAt(null))}>
                 {only ? "看这一页" : `要留意的 ${warns.length} 处`}
               </button>
             )}
@@ -228,7 +231,7 @@ export default function SourceClient({ id }: { id: string }) {
                 key={p.n}
                 p={p}
                 on={at === p.n}
-                where={only}
+                where={!!only}
                 pick={() => {
                   setAt(p.n);
                   if (p.page !== now) {
@@ -272,6 +275,11 @@ function Row({ p, on, where, pick, save }: { p: PieceRow; on: boolean; where: bo
         )}
         {p.edited && <span className="tag t3 ml-1 !py-0">改过</span>}
         {p.off && <span className="tag ml-1 !py-0">不用</span>}
+        {body.cap && t === "p" && (
+          <button type="button" className="tag ml-1 !py-0 hover:text-brand" title="出图时跟着上面那张图，小字居中。点一下改回普通正文" onClick={() => set({ cap: false })}>
+            图注
+          </button>
+        )}
         {p.warn && <span className="tag t2 ml-1 !whitespace-normal !py-0">{p.warn}</span>}
         <span className="ml-auto flex">
           {p.warn && (

@@ -6,6 +6,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const STYS = B.styles, PAPS = B.papers, nameOf = Object.fromEntries([...STYS, ...PAPS]);
 const ask = new URLSearchParams(location.search);
+/** 只看一份资料：每种样式整份连着排一遍，挑最合适的几种（素材库里那份资料的体检报告点过来） */
+const ONE = ask.get("src") || "";
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const toast = (t) => { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 2600); };
 
@@ -34,6 +36,7 @@ const same = (s) => { const seen = new Map(); return JSON.stringify(s).replace(/
     每份卷子挑头、中、尾三处 × 每种版式 */
 const jobsOf = (stys, paps) => {
   const out = [];
+  if (ONE) { for (const row of B.kit().rows) if (row.src === ONE) for (const sty of stys) out.push({ row, sty, flow: 1 }); return out; }
   for (const row of B.kit().rows) if (!row.past) for (const sty of stys) { out.push({ row, sty, flow: 1 }); row.segs.forEach((seg, i) => out.push({ row, sty, i })); }
   for (const p of B.kit().papers) {
     const n = p.order.length, at = [...new Set([0, Math.floor(n / 2), Math.max(0, n - 12)])].filter((i) => p.order[i]);
@@ -102,8 +105,8 @@ const report = () => {
 const S = { on: false, stop: false, done: 0, all: 0, now: "", pages: [], ms: 0, last: null, sty: ask.get("sty") || "", pap: ask.get("pap") !== "0" };
 try { S.last = JSON.parse(localStorage.getItem("wb-check-last")); } catch { S.last = null; }
 const run = async () => {
-  S.sty = $("#sty").value; S.pap = $("#pap").checked;
-  const sty = S.sty, paps = S.pap ? PAPS.map((p) => p[0]) : [];
+  if (!ONE) { S.sty = $("#sty").value; S.pap = $("#pap").checked; }
+  const sty = ONE ? "" : S.sty, paps = S.pap && !ONE ? PAPS.map((p) => p[0]) : [];
   const jobs = jobsOf(sty ? sty.split(",") : STYS.map((s) => s[0]), paps), t0 = performance.now();
   Object.assign(S, { on: true, stop: false, done: 0, all: jobs.length, pages: [], now: "" });
   draw();
@@ -111,12 +114,12 @@ const run = async () => {
     if (S.stop) break;
     S.now = `${j.p ? j.p.title : j.row.name} · ${nameOf[j.p ? j.pap : j.sty]}`;
     const r = await runOne(j);
-    if (j.flow) { S.pages.push(...r); S.all += r.length - 1; S.done += r.length; } else { S.pages.push(r); S.done++; }
+    if (j.flow) { S.pages.push(...r.map((x) => ({ ...x, row: j.row.key }))); S.all += r.length - 1; S.done += r.length; } else { S.pages.push(r); S.done++; }
     if (j.flow || S.done % 5 === 0 || S.done === S.all) tick();
   }
   S.on = false; S.ms = Math.round(performance.now() - t0);
   const r = report();
-  if (!S.stop && !sty && paps.length) { try { localStorage.setItem("wb-check-last", JSON.stringify({ at: r.at, total: r.total })); } catch { /* 存不下就不比 */ } }
+  if (!ONE && !S.stop && !sty && paps.length) { try { localStorage.setItem("wb-check-last", JSON.stringify({ at: r.at, total: r.total })); } catch { /* 存不下就不比 */ } }
   window.__done = r;
   draw();
 };
@@ -143,7 +146,42 @@ const result = () => {
   <details><summary>按样式分开看</summary><table>${HEAD.replace("资料", "样式")}${[...new Set(S.pages.map((r) => r.sty))].map((k) => rowHtml(esc(nameOf[k]), S.pages.filter((r) => r.sty === k).reduce(add, zero()), 1)).join("")}</table></details>
   ${bad.length ? `<details open><summary>有毛病的图 ${bad.length} 张</summary><ol>${bad.slice(0, 80).map(([r, i, w]) => `<li>${esc(r.name)} · ${esc(nameOf[r.sty])} · ${esc(r.at)}：${esc(w.join("；"))} <button class="lk" data-a="see" data-v="${i}">看图</button></li>`).join("")}</ol>${bad.length > 80 ? `<p class="mut">只列了前 80 张，全部的在成绩表文件里。</p>` : ""}</details>` : ""}`;
 };
+/* ---------- 一份资料：哪几种样式最合适 ---------- */
+const MODE = { F: "知识点", S: "时政速记", Q: "时政题" };
+/** 有毛病的不推荐；剩下的先看空得多的张数，再看平均空多少 */
+const rank = (pages) => STYS.map(([k, n]) => {
+  const l = pages.filter((r) => r.sty === k), o = l.reduce(add, zero()), mid = l.filter((r) => !r.end && !r.fail);
+  return { k, n, o, blank: mid.length ? Math.round(mid.reduce((t, r) => t + (r.gap || 0), 0) / mid.length) : 0, bad: o.fail + o.pile + o.over + o.drift + o.torn + (o.gone ? 1 : 0) };
+}).filter((x) => x.o.pages).sort((a, b) => !!a.bad - !!b.bad || a.o.gap - b.o.gap || a.o.miss.size - b.o.miss.size || a.blank - b.blank);
+const oneHtml = () => {
+  const rows = B.kit().rows.filter((r) => r.src === ONE), back = `<p><button class="lk" data-a="back">回到这份资料</button></p>`;
+  if (!rows.length) return `<div class="hd"><h2>哪几种样式最合适</h2></div><section><p>这份资料现在还不能拿去出图：可能还没核对完，或者已经收成卷子了（卷子用的是另外 ${PAPS.length} 种版式）。</p>${back}</section>`;
+  const parts = rows.map((row) => {
+    const l = S.pages.filter((r) => r.row === row.key), R = rank(l), fine = R.filter((x) => !x.bad && !x.o.gap && !x.o.miss.size), top = (fine.length ? fine : R.filter((x) => !x.bad)).slice(0, 3);
+    if (!l.length) return "";
+    const why = (x) => [x.o.fail && "有排不出来的", x.o.pile + x.o.over + x.o.drift && "字会叠或者出界", x.o.torn && "会把一道题拆开", x.o.gone && "有字上不了图", x.o.gap && `${x.o.gap} 张空了四分之一以上`, x.o.miss.size && `字体里没有 ${[...x.o.miss].join(" ")}`].filter(Boolean).join("，");
+    const poor = R.filter((x) => !fine.includes(x));
+    // 好几种一样好的时候照实说，不硬排名次
+    const say = !top.length ? `<p class="sum bad">每种样式都有毛病，先看下面哪里不对。</p>`
+      : fine.length > 3 ? `<p class="sum"><b>${fine.length} 种样式都排得好</b>，没有明显差别，按你喜欢的挑：${fine.map((x) => esc(x.n)).join("、")}。${poor.length ? `不太合适的：${poor.map((x) => `${esc(x.n)}（${esc(why(x))}）`).join("、")}。` : ""}下面画出其中 3 种的第 1 张。</p>`
+      : `<p class="sum">最合适的是 <b>${top.map((x) => esc(x.n)).join("、")}</b>。${poor.length ? `其余的：${poor.filter((x) => !top.includes(x)).slice(0, 6).map((x) => `${esc(x.n)}（${esc(why(x))}）`).join("、")}。` : ""}</p>`;
+    return `<section><h2>${esc(MODE[row.mode] || row.name)}${rows.length > 1 ? `（${esc(row.name)}）` : ""}</h2>
+      ${S.on ? "" : `${say}${top.length ? `<div class="row tops">${top.map((x) => `<figure data-top="${row.key}~${x.k}"><figcaption>${esc(x.n)} 第 1 张</figcaption></figure>`).join("")}</div>` : ""}`}
+      <table><tr><th>样式</th><th class="n">整份要几张</th><th class="n">空四分之一以上</th><th class="n">平均每张空</th><th class="n">一道题拆成两张</th><th class="n">字叠、出界、多折行</th><th class="n">没排出来</th><th>字体里没有的字</th></tr>
+      ${R.map((x) => `<tr><td>${esc(x.n)}${fine.includes(x) ? ` <span class="fine">合适</span>` : ""}</td><td class="n">${x.o.flow}</td>${cell(x.o.gap)}<td class="n">${x.blank}%</td>${cell(x.o.torn)}${cell(x.o.pile + x.o.over + x.o.drift)}${cell(x.o.fail)}<td>${x.o.miss.size ? esc([...x.o.miss].join(" ")) : "没有"}</td></tr>`).join("")}</table></section>`;
+  }).join("");
+  return `<div class="hd"><h2>《${esc(rows[0].from)}》哪几种样式最合适</h2><p>把这份资料在 ${STYS.length} 种样式里从头到尾真排一遍，量的是最后下载的那张图。空得少、没毛病的排前面。${back}</p></div>
+  ${S.on ? `<section><progress id="prog" value="${S.done}" max="${S.all}"></progress><p class="mut" id="now"></p></section>` : ""}${parts}`;
+};
+/** 推荐的那几种，把第一张画出来看看 */
+const tops = async () => {
+  for (const f of document.querySelectorAll("[data-top]")) {
+    const [key, sty] = f.dataset.top.split("~"), row = B.kit().rows.find((r) => r.key === key);
+    try { const s = await runFlow({ row, sty, flow: 1 }, 1); f.insertAdjacentHTML("beforeend", Sc.page(s, { px: 300 })); } catch (e) { f.insertAdjacentHTML("beforeend", `<p class="mut">${esc(e.message)}</p>`); }
+  }
+};
 const draw = () => {
+  if (ONE) { $("#main").innerHTML = oneHtml(); if (S.on) tick(); else tops(); return; }
   const sp = speedText(), rows = B.kit().rows.filter((r) => !r.past).length, paps = B.kit().papers.length;
   $("#main").innerHTML = `<div class="hd"><h2>体检</h2><p>把素材库里的资料在每种样式里真排一遍，量的是最后下载的那张图。只看不改，随时能停。</p></div>
   <section><h2>资料全部过一遍</h2><p class="mut">现在有 ${rows} 份资料、${paps} 份卷子。全查大约要几分钟，查的时候这一页别关。</p>
@@ -170,6 +208,7 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-a]"); if (!b) return;
   const a = b.dataset.a;
   if (a === "run") run();
+  if (a === "back") window.parent.location.href = "/content/" + encodeURIComponent(ONE);
   if (a === "stop") S.stop = true;
   if (a === "see") see(+b.dataset.v);
   if (a === "save") { const u = URL.createObjectURL(new Blob([JSON.stringify(report())], { type: "application/json" })), l = document.createElement("a"); l.href = u; l.download = `次图成绩 ${new Date().toLocaleDateString("zh-CN").replace(/\//g, "-")}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 3000); }
@@ -177,5 +216,5 @@ document.addEventListener("click", (e) => {
   if (a === "wipe") { Sp.clear(); draw(); }
 });
 draw();
-if (ask.get("auto")) run();
+if (ask.get("auto") || (ONE && B.kit().rows.some((r) => r.src === ONE))) run();
 }

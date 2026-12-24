@@ -117,7 +117,7 @@ export default function Note({ id }: { id: string | null }) {
       saveWord: async (w, name, more) => (await import("@/lib/reader/word")).uploadWord(w, name, more),
       savePdf: async (f, name, say, more) => (await import("@/lib/reader/upload")).uploadPdf(f, name, say, () => false, more),
       renew: async (src, say) => (await import("@/lib/reader/paper")).freshen(src, say, { here: cur.current?.note?.exam_id ?? "" }),
-      eyeLines: async (f, say) => (await import("@/lib/reader/upload")).eyeLines(f, say),
+      pdfLines: async (f, say) => (await import("@/lib/reader/upload")).pdfLines(f, say),
       download: async (i) => {
         const c = cur.current!;
         const o = outOf(c.kit);

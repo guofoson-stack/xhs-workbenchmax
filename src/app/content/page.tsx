@@ -247,10 +247,11 @@ export default function ContentPage() {
       {up && (
         <Upload
           exams={exams}
+          labels={(list ?? []).map((x) => x.label)}
           onClose={() => setUp(false)}
           onDone={(ids, open) => {
             changed();
-            if (open) router.push(`/content/${ids[0]}`);
+            if (open && ids[0]) router.push(`/content/${ids[0]}`);
           }}
         />
       )}

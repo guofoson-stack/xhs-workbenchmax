@@ -128,6 +128,7 @@ function cleanBody(v: unknown): PieceBody {
     s: str(b.s),
     box: boxOf(b.box),
     ...(b.lab ? { lab: str(b.lab, 12) } : {}),
+    ...(b.cap ? { cap: true } : {}),
     ...(Array.isArray(b.g) ? { g: b.g.slice(0, 400).map((r) => (Array.isArray(r) ? r.slice(0, 20).map((c) => (c === null ? null : str(c, 5000))) : [])), w: (Array.isArray(b.w) ? b.w : []).slice(0, 20).map(num) } : {}),
     ...(q ? { q: { n: Math.trunc(num(q.n)), s: str(q.s, 5000), o: (Array.isArray(q.o) ? q.o : []).slice(0, 5).map((x) => str(x, 2000)), a: str(q.a, 5), e: str(q.e), x: str(q.x) } } : {}),
     ...(Array.isArray(b.im) && b.im.length ? { im: b.im.slice(0, 200).map((x) => ({ ...boxOf(x), page: Math.trunc(num(x?.page)), ...(typeof x?.path === "string" && x.path.startsWith("资料/") && !x.path.includes("..") ? { path: x.path as string } : {}) })) } : {}),
@@ -173,6 +174,24 @@ export function readBefore(hash: string, name: string, pages: number) {
   return s && s.ver >= READER ? { id: s.id, name: s.name, existed: true, exam_id: s.exam_id ?? "" } : null;
 }
 
+/**
+ * 以前读过的同一份，字一个没变，只是读法细处变了（词中间的空格、哪段是标题、图注、哪些要提醒）：
+ * 没人改过的段落换成新读的，图还用存着的；人关掉的提醒、点了“不用”的照旧
+ */
+function refresh(id: string, rows: { t: Kind; body: PieceBody; off: number; warn: string | null }[]) {
+  const had = all<{ body: string; orig: string | null; off: number; warn: string | null }>("select body, orig, off, warn from pieces where source_id = ? order by n", id);
+  if (had.length !== rows.length) return;
+  const bare = (b: PieceBody) => textOf(b).replace(/\s/g, "");
+  tx(() =>
+    rows.forEach((r, n) => {
+      const o = had[n];
+      const ob = JSON.parse(o.body) as PieceBody;
+      if (o.orig || bare(ob) !== bare(r.body)) return;
+      run("update pieces set type = ?, body = ?, off = ?, warn = ? where source_id = ? and n = ?", r.t, JSON.stringify({ ...r.body, ...(ob.im && { im: ob.im }) }), o.off || r.off ? 1 : 0, o.warn === null ? null : r.warn, id, n);
+    }),
+  );
+}
+
 /** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份；以前是旧读法读的，传完就换成这份新的 */
 export async function createSource(b: Record<string, unknown>, me: User) {
   const list = Array.isArray(b.pieces) ? (b.pieces as Record<string, unknown>[]) : [];
@@ -181,8 +200,9 @@ export async function createSource(b: Record<string, unknown>, me: User) {
   if (pages > MAX_PAGES || list.length > MAX_PIECES) throw new HttpError(400, `一份最多 ${MAX_PAGES} 页，拆成几份再传`);
   const rows = list.filter((p) => isKind(p.t)).map((p) => ({ t: p.t as Kind, page: Math.trunc(num(p.page)), body: cleanBody(p), off: p.off ? 1 : 0, warn: str(p.warn, 200) || null }));
   const fp = createHash("sha1").update(pages + "|" + rows.map((r) => textOf(r.body)).join("|").replace(/\s/g, "")).digest("hex");
-  const old = get<{ id: string; name: string; status: string; created_by: string | null; exam_id: string | null }>("select id, name, status, created_by, exam_id from sources where fp = ?", fp);
+  const old = get<{ id: string; name: string; status: string; created_by: string | null; exam_id: string | null; ver: number }>("select id, name, status, created_by, exam_id, ver from sources where fp = ?", fp);
   const hash = str(b.hash, 60);
+  if (old && old.status !== "loading" && old.ver < READER) refresh(old.id, rows);
   if (old && old.status !== "loading") run("update sources set ver = ?, hash = coalesce(hash, ?), past = 0, paper = case when paper = '-' then '-' end where id = ?", READER, hash || null, old.id);
   if (old && old.status !== "loading") return { id: old.id, name: old.name, existed: true, exam_id: old.exam_id ?? "" };
   if (old) await removeSource(old.id); // 上次传到一半断了，重新来
@@ -209,19 +229,26 @@ export function uploading(id: string, me: User) {
   return s;
 }
 
-export function addPage(id: string, page: SourcePage, shots: { n: number; i: number; path: string }[]) {
+export function addPage(id: string, page: SourcePage, shots: Shot[]) {
   tx(() => {
     run("insert or replace into source_pages (source_id, page, path, w, h) values (?,?,?,?,?)", id, page.page, page.path, page.w, page.h);
-    const by = new Map<number, typeof shots>();
-    for (const s of shots) by.set(s.n, [...(by.get(s.n) ?? []), s]);
-    for (const [n, list] of by) {
-      const p = get<{ body: string }>("select body from pieces where source_id = ? and n = ?", id, n);
-      if (!p) continue;
-      const body = JSON.parse(p.body) as PieceBody;
-      for (const s of list) if (body.im?.[s.i]) body.im[s.i].path = s.path;
-      run("update pieces set body = ? where source_id = ? and n = ?", JSON.stringify(body), id, n);
-    }
+    putShots(id, shots);
   });
+}
+/** Word 没有整页的图，只收里面的图片 */
+export const addShots = (id: string, shots: Shot[]) => tx(() => putShots(id, shots));
+type Shot = { n: number; i: number; path: string };
+/** 截下来的图各归各的那一段 */
+function putShots(id: string, shots: Shot[]) {
+  const by = new Map<number, Shot[]>();
+  for (const s of shots) by.set(s.n, [...(by.get(s.n) ?? []), s]);
+  for (const [n, list] of by) {
+    const p = get<{ body: string }>("select body from pieces where source_id = ? and n = ?", id, n);
+    if (!p) continue;
+    const body = JSON.parse(p.body) as PieceBody;
+    for (const s of list) if (body.im?.[s.i]) body.im[s.i].path = s.path;
+    run("update pieces set body = ? where source_id = ? and n = ?", JSON.stringify(body), id, n);
+  }
 }
 
 export function finishUpload(id: string, me: User) {
@@ -370,7 +397,8 @@ export function patchPiece(id: string, n: number, b: Record<string, unknown>, me
     if (b.body) {
       if (!!old.g !== !!next.g || (old.g && (next.g!.length !== old.g.length || next.g!.some((r, i) => r.length !== old.g![i].length)))) throw new HttpError(400, "表格的行列对不上，刷新一下再改");
       if (!!old.q !== !!next.q || (old.q && next.q!.o.length !== old.q.o.length)) throw new HttpError(400, "选项数对不上，刷新一下再改");
-      if (next.q && (!/^[A-E]+$/.test(next.q.a) || [...next.q.a].some((c) => c.charCodeAt(0) - 65 >= next.q!.o.length))) throw new HttpError(400, "答案要写选项的字母，比如 B 或者 ACD");
+      // 原文就没写答案的题，改别的地方时答案可以先空着
+      if (next.q && !(next.q.a === "" && old.q!.a === "") && (!/^[A-E]+$/.test(next.q.a) || [...next.q.a].some((c) => c.charCodeAt(0) - 65 >= next.q!.o.length))) throw new HttpError(400, "答案要写选项的字母，比如 B 或者 ACD");
       if (next.q) next.q.n = old.q!.n;
       if (!next.g && !next.q && p.type !== "img" && !next.s.trim()) throw new HttpError(400, "这一段不能清空，不想用就点“不用”");
     }
@@ -378,6 +406,8 @@ export function patchPiece(id: string, n: number, b: Record<string, unknown>, me
     if (t !== p.type && !(t in TEXT_KINDS && p.type in TEXT_KINDS)) throw new HttpError(400, "这一段不能换成这种");
     const same = JSON.stringify({ t, body: next }) === orig;
     if (JSON.stringify(next) !== p.body || t !== p.type) save(t, next, same ? null : orig);
+    // 缺的答案补上了，提醒跟着去掉
+    if (old.q && !old.q.a && next.q?.a) run("update pieces set warn = null where source_id = ? and n = ? and warn like '缺答案%'", id, n);
   }
   if (typeof b.off === "boolean") run("update pieces set off = ? where source_id = ? and n = ?", b.off ? 1 : 0, id, n);
   if (b.seen) run("update pieces set warn = null where source_id = ? and n = ?", id, n);

@@ -1,6 +1,8 @@
 import { api } from "@/lib/api";
 import type { SourceDetail } from "@/lib/sourceTypes";
-import { rowsOf, type Kept } from "./again";
+import { paperLines, type Kept } from "./again";
+
+export { paperLines };
 import { renew } from "./renew";
 
 /**
@@ -17,15 +19,6 @@ interface Tools {
   PIC: string;
 }
 const flow = <T>(f: string) => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ `/flow/${f}`) as Promise<T>;
-
-/** 存着的一段段还原成卷子的一行行。有图的地方留个记号，那道题就不会缺着图拿去用 */
-export const paperLines = (pieces: Pick<Kept, "t" | "body" | "off">[], pic: string) =>
-  pieces.flatMap((p) =>
-    p.off ? [] : p.t === "img" ? [pic] : rowsOf(p).map((r) => r.replace(/\[i\d+\]/g, pic).replace(/\[(?:\/|[kgaw][du]?|[du])\]/g, ""))
-        // 早先会把两道题的答案接成一段
-        .flatMap((r) => r.split(/(?<=[。】）])(?=\d{1,3}\s*[.．、]\s*【(?:参考|正确)?答案】)/))
-        .map((r) => r.trim()),
-  ).filter(Boolean);
 
 export const kindOf = (name: string, lines: string[]): PaperKind => (/真题|回忆/.test(name + lines.slice(0, 6).join("")) ? "zt" : "yt");
 

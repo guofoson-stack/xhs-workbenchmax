@@ -13,6 +13,8 @@ export interface Block {
   t: "h1" | "h2" | "h3" | "ex" | "p" | "tip" | "tb" | "img" | "op";
   s: string;
   lab?: string;
+  /** 图注：跟着上面那张图，小字居中 */
+  cap?: boolean;
   g?: (string | null)[][];
   w?: number[];
   /** 选项：并在一起排，每一条还记着自己是第几段 */
@@ -109,6 +111,13 @@ export function groupsOf(rows: PieceRow[]): Map<number, number> {
     else shut();
   });
   shut();
+  // 图注和它上面那张图不分开：图在哪道题里就跟到哪道题，不在题里的两个单独算一组
+  L.forEach((p, i) => {
+    const img = L[i - 1];
+    if (!p.body.cap || p.t !== "p" || img?.t !== "img" || out.has(p.n)) return;
+    if (!out.has(img.n)) out.set(img.n, id++);
+    out.set(p.n, out.get(img.n)!);
+  });
   return out;
 }
 
@@ -141,6 +150,7 @@ export function toBlocks(rows: PieceRow[], ed: Edits = {}, grp?: Map<number, num
       s,
       ...(g != null && { grp: g }),
       ...(p.body.lab && { lab: p.body.lab }),
+      ...(p.body.cap && p.t === "p" && { cap: true }),
       ...(p.body.g && { g: p.body.g.map((r, i) => r.map((c, j) => (c === null ? null : (ed[`${p.n}.${i}.${j}`] ?? c)))), w: p.body.w }),
       ...(p.body.im && { im: pics(p) }),
     });

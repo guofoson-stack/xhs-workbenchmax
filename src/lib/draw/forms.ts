@@ -69,7 +69,7 @@ const MK = /^((?:\[[kgaw]\])?)(\d+[.、]|[（(]\d+[)）]|[①-⑳]|◆|※)/;
 export const isAnswer = (b: Block) => b.t === "p" && /^(\[\w\])?※?(【(解析|答案)】|正确答案)/.test(b.s);
 const para = (b: Block, hang?: number) => {
   const x = hang && b.s.match(MK);
-  const c = isAnswer(b) ? "an" : "";
+  const c = b.cap ? "cap" : isAnswer(b) ? "an" : "";
   if (!x) return `<p class="${c}"${at(b.n)}>${txt(b.s, b)}</p>`;
   return `<p class="hg ${c}"${at(b.n)}><i>${x[1] ? `<b class="${x[1][1]}" data-m="${x[1][1]}">${esc(x[2])}</b>` : esc(x[2])}</i><span>${txt(x[1] + b.s.slice(x[0].length), b)}</span></p>`;
 };
@@ -122,7 +122,7 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
       if (b.t === "h3" || b.t === "ex") {
         out();
         head = b;
-      } else if (b.t === "p" && !isAnswer(b)) {
+      } else if (b.t === "p" && !isAnswer(b) && !b.cap) {
         const short = bare(b.s).length <= 46 && MK.test(b.s) && !b.s.includes("\n");
         if (!(head && !run.length) && !(short && run.length && bare(run.map((x) => x.s).join("")).length < 130)) out();
         run.push(b);
@@ -142,8 +142,9 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
       if (buf.length) o += `<div class="${buf.reduce((s, b) => s + size(b), 0) > 130 && buf.length > 2 ? "c2" : "c1"}">${buf.map((b) => one(b, { iw: 540, k: 1.55, hang: 1, w: 24 })).join("")}</div>`;
       buf = [];
     };
-    for (const b of l)
-      if (b.t === "h1" || (b.t === "tb" && b.g![0].length > 2) || big(b)) {
+    for (const [i, b] of l.entries())
+      // 通栏大图的图注跟着图，也通栏
+      if (b.t === "h1" || (b.t === "tb" && b.g![0].length > 2) || big(b) || (b.cap && l[i - 1] && big(l[i - 1]) && !buf.length)) {
         const h = b.t === "tb" && /^h/.test(buf[buf.length - 1]?.t ?? "") ? buf.pop() : null;
         out();
         o += (h ? one(h, {}) : "") + one(b, {});
