@@ -1,6 +1,7 @@
 import { NextResponse, connection } from "next/server";
-import { HttpError, errorResponse, requireUser } from "@/lib/session";
-import { mayDelete, patchSource, removeSource, sourceDb, sourceOf } from "@/lib/sources";
+import { errorResponse, requireUser } from "@/lib/session";
+import { patchSource, sourceOf } from "@/lib/sources";
+import { toTrash } from "@/lib/trash";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,13 +27,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 }
 
+/** 放进回收站，30 天内能找回 */
 export async function DELETE(_req: Request, ctx: Ctx) {
   try {
     const me = await requireUser();
-    const { id } = await ctx.params;
-    if (!mayDelete(sourceDb(id) as unknown as { created_by: string | null }, me)) throw new HttpError(403, "只有上传的人和管理员能删这份资料");
-    await removeSource(id);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, trash: toTrash("src", (await ctx.params).id, me) });
   } catch (e) {
     return errorResponse(e);
   }

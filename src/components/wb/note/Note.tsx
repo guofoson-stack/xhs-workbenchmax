@@ -4,7 +4,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBusy } from "@/components/content/useBusy";
 import { refreshMe } from "@/components/useMe";
-import { Dlg, Err, Tag, Wait, toast, useAct } from "@/components/wb/ui";
+import { Del } from "@/components/wb/del";
+import { Edit, type EditKind } from "@/components/wb/edit";
+import { Dlg, Err, More, Tag, Wait, toast, useAct, useChanged } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import { drawRow } from "@/lib/draw/row";
 import { LANES, type NoteFull } from "@/lib/factoryTypes";
@@ -38,6 +40,9 @@ export default function Note({ id }: { id: string | null }) {
   const [flow, setFlow] = useState<FlowApi | null>(null);
   const [ask, setAsk] = useState(false);
   const [reading, setReading] = useState(false);
+  /** 从做图那个框里点的修改和删除 */
+  const [pop, setPop] = useState<{ t: "edit"; kind: EditKind; id: string } | { t: "del"; kind: EditKind; id: string; name: string; done?: () => void } | null>(null);
+  const [gone, setGone] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const bridge = useRef<Bridge>(undefined);
   const thumb = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -112,6 +117,8 @@ export default function Note({ id }: { id: string | null }) {
         download(await render(live.current!, i, o), `${safeName(c.note!.ex)} ${i + 2}.${ext(o)}`);
       },
       busy: setReading,
+      edit: (kind, of) => setPop({ t: "edit", kind, id: of }),
+      del: (kind, of, name, done) => setPop({ t: "del", kind, id: of, name, done }),
       ready: (f) => {
         live.current = f;
         setFlow(f);
@@ -151,6 +158,7 @@ export default function Note({ id }: { id: string | null }) {
     addEventListener("resize", size);
     return () => removeEventListener("resize", size);
   }, [size]);
+  useChanged(load);
   if (n.err && !n.s) return <Err text={n.err} retry={load} />;
   if (!n.s) return <Wait />;
 
@@ -164,12 +172,24 @@ export default function Note({ id }: { id: string | null }) {
             返回今日
           </Link>
           <h1>{note ? note.exam : from ? "再来一篇" : "新建笔记"}</h1>
-          {note && <Tag t={note.st > 2 ? "t4" : note.st > 1 ? "t3" : "t2"}>{LANES[note.st]}</Tag>}
+          {note?.status === "dropped" ? <Tag>已删除</Tag> : note && <Tag t={note.st > 2 ? "t4" : note.st > 1 ? "t3" : "t2"}>{LANES[note.st]}</Tag>}
         </div>
         {note && (
-          <button className="gh sm" onClick={() => setAsk(true)}>
-            再来一篇
-          </button>
+          <div className="row">
+            <button className="gh sm" onClick={() => setAsk(true)}>
+              再来一篇
+            </button>
+            {note.can_delete && (
+              <More
+                label="这篇的更多操作"
+                items={[
+                  can && ["换一个考试", () => go(1)],
+                  can && !!note.exam_id && ["改考试名、地区", () => setPop({ t: "edit", kind: "exam", id: note.exam_id! })],
+                  ["删除这篇", () => setGone(true)],
+                ]}
+              />
+            )}
+          </div>
         )}
       </div>
       {n.lost && (
@@ -203,6 +223,9 @@ export default function Note({ id }: { id: string | null }) {
           <Whole note={note!} flow={flow} />
         </div>
       )}
+      {pop?.t === "edit" && <Edit kind={pop.kind} id={pop.id} kit={n.s.kit} onClose={() => setPop(null)} />}
+      {pop?.t === "del" && <Del kind={pop.kind} items={[{ id: pop.id, name: pop.name }]} onClose={() => setPop(null)} onDone={pop.done} />}
+      {gone && note && <Del kind="note" items={[{ id: note.id, name: note.title || note.exam }]} before={() => (flow?.saveNow(), flush().catch(() => {}))} onClose={() => setGone(false)} onDone={() => router.replace("/")} />}
       {ask && note && <Again note={note} n={n} flow={flow} onClose={() => setAsk(false)} />}
     </div>
   );

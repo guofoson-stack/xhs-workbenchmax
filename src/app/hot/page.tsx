@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AddExam } from "@/components/wb/AddExam";
-import { Ask, Err, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
+import { Del } from "@/components/wb/del";
+import { Err, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import type { ExamRow } from "@/lib/factoryTypes";
 
@@ -131,7 +132,7 @@ export default function HotPage() {
                 </button>
                 {e.can_delete && (
                   <button className="lk" onClick={() => setDlg({ t: "del" })}>
-                    删掉
+                    删除
                   </button>
                 )}
               </div>
@@ -150,20 +151,7 @@ export default function HotPage() {
         />
       )}
       {dlg?.t === "edit" && e && <AddExam old={e} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
-      {dlg?.t === "del" && e && (
-        <Ask
-          title={`删掉 ${e.name}？`}
-          text="做过的笔记都还在，只是这个考试不再出现在列表里。"
-          yes="删掉"
-          onClose={() => setDlg(null)}
-          onYes={async () => {
-            await api(`/api/wb/exams/${e.id}`, { method: "DELETE" });
-            setDlg(null);
-            setSel("");
-            await load();
-          }}
-        />
-      )}
+      {dlg?.t === "del" && e && <Del kind="exam" items={[{ id: e.id, name: e.name }]} onClose={() => setDlg(null)} onDone={() => setSel("")} />}
     </>
   );
 }

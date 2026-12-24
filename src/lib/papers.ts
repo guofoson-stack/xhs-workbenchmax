@@ -130,6 +130,11 @@ export function patchPaper(id: string, b: Record<string, unknown>) {
     if (!t) throw new HttpError(400, "名字不能空着");
     run("update papers set title = ? where id = ?", t, p.id);
   }
+  if (b.exam_id !== undefined && b.exam_id !== p.exam_id) {
+    const e = get<{ id: string; name: string }>("select id, name from exams where id = ?", String(b.exam_id));
+    if (!e) throw new HttpError(400, "这个考试不在了，刷新一下");
+    run("update papers set exam_id = ?, exam = ? where id = ?", e.id, e.name, p.id);
+  }
   if (b.kind === "yt" || b.kind === "zt") run("update papers set kind = ? where id = ?", b.kind, p.id);
 }
 

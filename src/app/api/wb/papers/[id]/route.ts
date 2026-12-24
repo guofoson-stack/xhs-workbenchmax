@@ -1,7 +1,7 @@
 import { NextResponse, connection } from "next/server";
-import { run } from "@/lib/db";
-import { mayRemove, paperDb, paperOf, patchPaper } from "@/lib/papers";
-import { HttpError, errorResponse, requireUser } from "@/lib/session";
+import { paperOf, patchPaper } from "@/lib/papers";
+import { errorResponse, requireUser } from "@/lib/session";
+import { toTrash } from "@/lib/trash";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -27,14 +27,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 }
 
-/** 删卷子和它的批注。已经提交过的图不受影响 */
+/** 放进回收站，30 天内能找回 */
 export async function DELETE(_req: Request, ctx: Ctx) {
   try {
     const me = await requireUser();
-    const { id } = await ctx.params;
-    if (!mayRemove(paperDb(id), me)) throw new HttpError(403, "只有上传的人和管理员能删这份卷子");
-    run("delete from papers where id = ?", id);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, trash: toTrash("paper", (await ctx.params).id, me) });
   } catch (e) {
     return errorResponse(e);
   }

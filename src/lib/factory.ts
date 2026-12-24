@@ -382,6 +382,7 @@ export function noteOf(id: string, me: User): { note: NoteFull; kit: Kit } {
       status: t.status,
       images: [...(t.cover_path ? [t.cover_path] : []), ...all<{ path: string }>("select path from ticket_images where ticket_id = ? order by position", id).map((r) => r.path)],
       can_edit: canEdit(t, me) && t.status === "making",
+      can_delete: canEdit(t, me) && t.status !== "dropped",
       can_review: me.role === "admin",
       checks: checksOf(t, spec?.words ?? "", imgsOf(t) + 1, benchOf(t), info?.timeline.map((r) => r.date).filter(Boolean) ?? [], !!exam, tags),
     },

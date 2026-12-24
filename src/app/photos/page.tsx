@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Ask, Dlg, Err, Field, Tag, Wait, toast, useAct, useLoad } from "@/components/wb/ui";
+import { Del } from "@/components/wb/del";
+import { Dlg, Err, Field, More, Tag, Wait, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import { IMG_W } from "@/lib/draw/meta";
 import type { Kit, Photo } from "@/lib/factoryTypes";
@@ -12,6 +13,8 @@ export default function PhotosPage() {
   const [more, setMore] = useState<string[]>([]);
   const [add, setAdd] = useState(false);
   const [del, setDel] = useState<Photo | null>(null);
+  const [move, setMove] = useState<Photo | null>(null);
+  const [act, busy, bad] = useAct();
   // 从别的页面点“去传”过来，把那个城市放在最前面
   const [first, setFirst] = useState("");
   useEffect(() => {
@@ -40,7 +43,7 @@ export default function PhotosPage() {
               {has(c).length ? <Tag t="t4">{has(c).length} 张</Tag> : <Tag t="t2">缺照片</Tag>}
             </div>
             {has(c).map((p) => (
-              <One key={p.id} p={p} onDel={() => setDel(p)} />
+              <One key={p.id} p={p} onDel={() => setDel(p)} onMove={() => setMove(p)} />
             ))}
             <Drop city={c} n={has(c).length} onDone={load} />
           </section>
@@ -66,24 +69,37 @@ export default function PhotosPage() {
           </form>
         </Dlg>
       )}
-      {del && (
-        <Ask
-          title="删掉这张照片？"
-          text="已经导出和提交的图不受影响，还没做完的笔记会换用这个城市别的照片。"
-          yes="删掉"
-          onClose={() => setDel(null)}
-          onYes={async () => {
-            await api(`/api/wb/photos/${del.id}`, { method: "DELETE" });
-            setDel(null);
-            await load();
-          }}
-        />
+      {del && <Del kind="photo" items={[{ id: del.id, name: `${del.city}的地标照片` }]} onClose={() => setDel(null)} />}
+      {move && (
+        <Dlg title="这张照片是哪个城市的？" onClose={() => setMove(null)}>
+          <form
+            className="st"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const city = String(new FormData(e.currentTarget).get("c")).trim();
+              if (city) act(async () => (await api(`/api/wb/photos/${move.id}`, { method: "PATCH", json: { city } }), setMove(null), await load(), toast("换好了")));
+            }}
+          >
+            <Field label="城市">
+              <input name="c" maxLength={12} defaultValue={move.city} list="wb-city" autoFocus />
+            </Field>
+            <datalist id="wb-city">
+              {all.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+            {bad && <p className="bad">{bad}</p>}
+            <button className="btn" disabled={busy}>
+              改好了
+            </button>
+          </form>
+        </Dlg>
       )}
     </>
   );
 }
 
-function One({ p, onDel }: { p: Photo; onDel: () => void }) {
+function One({ p, onDel, onMove }: { p: Photo; onDel: () => void; onMove: () => void }) {
   const [y, setY] = useState(p.y);
   const save = () => y !== p.y && api(`/api/wb/photos/${p.id}`, { method: "PATCH", json: { y } }).then(() => toast("位置存好了"), (e: Error) => toast(e.message));
   return (
@@ -95,9 +111,7 @@ function One({ p, onDel }: { p: Photo; onDel: () => void }) {
           露出哪一段
           <input type="range" min={0} max={1} step={0.05} value={y} onChange={(e) => setY(Number(e.target.value))} onPointerUp={save} onKeyUp={save} onBlur={save} style={{ flex: 1, minWidth: 0, padding: 0, minHeight: 28 }} />
         </label>
-        <button className="lk" onClick={onDel}>
-          删掉
-        </button>
+        <More label="这张照片的更多操作" items={[["换个城市", onMove], ["删除", onDel]]} />
       </div>
     </div>
   );

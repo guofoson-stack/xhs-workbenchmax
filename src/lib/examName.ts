@@ -11,3 +11,8 @@ export function shortExam(name: string): string {
   const t = m ? m[2] + m[1] + m[3] : s;
   return t.replace(/^\d\d$/, "") || name;
 }
+
+/** 城市都存成不带“市”的写法，照片和考试才对得上 */
+export const cityOf = (v: unknown) => String(v ?? "").trim().replace(/市$/, "").slice(0, 12);
+/** 按名字猜是哪一类考试 */
+export const examKind = (n: string) => (["事业单位", "银行", "公务员", "教师", "军队文职"].find((c) => n.includes(c)) ?? (/国企|集团|公司|烟草|电网/.test(n) ? "国企" : /卫|医/.test(n) ? "医疗卫生" : /国考|省考|选调/.test(n) ? "公务员" : /事业|联考/.test(n) ? "事业单位" : "其他"));

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { refreshMe } from "@/components/useMe";
 import AddHit, { type FromBook } from "@/components/wb/AddHit";
 import { Pic } from "@/components/wb/note/Pic";
-import { Ask, Dlg, Err, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
+import { Del } from "@/components/wb/del";
+import { Dlg, Err, Field, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import type { Hit } from "@/lib/factoryTypes";
 
@@ -15,6 +16,7 @@ export default function HitsPage() {
   const [see, setSee] = useState<Hit | null>(null);
   const router = useRouter();
   const [del, setDel] = useState<Hit | null>(null);
+  const [edit, setEdit] = useState<Hit | null>(null);
   const [q, setQ] = useState("");
   const [n, setN] = useState(60);
   const [act, busy, bad] = useAct();
@@ -166,9 +168,14 @@ export default function HitsPage() {
                     照它新建笔记
                   </button>
                 )}
+                {(d.admin || see.can_delete) && (
+                  <button className="gh" onClick={() => (setEdit(see), setSee(null))}>
+                    修改
+                  </button>
+                )}
                 {see.can_delete && (
                   <button className="lk" onClick={() => (setDel(see), setSee(null))}>
-                    删掉
+                    删除
                   </button>
                 )}
               </div>
@@ -177,20 +184,48 @@ export default function HitsPage() {
         </Dlg>
       )}
       {add && <AddHit key={add === true ? "add" : "book"} from={add === true ? undefined : add} onClose={() => setAdd(null)} onDone={load} />}
-      {del && (
-        <Ask
-          title="删掉这篇对标？"
-          text="删了就找不回来了。照它做过的笔记不受影响。"
-          yes="删掉"
-          onClose={() => setDel(null)}
-          onYes={async () => {
-            await api(`/api/notes/${del.id}`, { method: "DELETE" });
-            setDel(null);
-            refreshMe();
-            await load();
-          }}
-        />
-      )}
+      {del && <Del kind="hit" items={[{ id: del.id, name: del.title }]} onClose={() => setDel(null)} />}
+      {edit && <EditHit h={edit} onClose={() => setEdit(null)} onDone={() => (setEdit(null), load())} />}
     </>
+  );
+}
+
+/** 采集时抓错了的，标题和数据能改 */
+function EditHit({ h, onClose, onDone }: { h: Hit; onClose: () => void; onDone: () => void }) {
+  const [v, setV] = useState({ title: h.title, likes: String(h.likes), collects: String(h.collects), comments: String(h.comments) });
+  const [act, busy, err] = useAct();
+  return (
+    <Dlg title="修改对标" onClose={onClose}>
+      <form
+        className="st"
+        onSubmit={(e) => {
+          e.preventDefault();
+          act(async () => {
+            await api(`/api/notes/${h.id}`, { method: "PATCH", json: v });
+            toast("改好了");
+            onDone();
+          });
+        }}
+      >
+        <Field label="标题">
+          <input value={v.title} maxLength={100} autoFocus onChange={(e) => setV({ ...v, title: e.target.value })} />
+        </Field>
+        {(
+          [
+            ["likes", "赞"],
+            ["collects", "藏"],
+            ["comments", "评"],
+          ] as const
+        ).map(([k, n]) => (
+          <Field key={k} label={n}>
+            <input type="number" min={0} max={9999999} required value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+          </Field>
+        ))}
+        {err && <p className="bad">{err}</p>}
+        <button className="btn" disabled={busy || !v.title.trim()}>
+          改好了
+        </button>
+      </form>
+    </Dlg>
   );
 }

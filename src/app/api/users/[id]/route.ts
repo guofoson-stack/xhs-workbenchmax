@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { get, run } from "@/lib/db";
-import { errorResponse, hashPassword, requireAdmin } from "@/lib/session";
+import { HttpError, errorResponse, hashPassword, requireAdmin } from "@/lib/session";
 
 /** 改名、重置密码、改角色、停用/启用（管理员） */
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -27,6 +27,21 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (b.role === "admin" || b.role === "staff") run("update users set role = ? where id = ?", b.role, id);
     if (typeof b.active === "boolean") run("update users set active = ? where id = ?", b.active ? 1 : 0, id);
     if (typeof b.exempt === "boolean") run("update users set exempt = ? where id = ?", b.exempt ? 1 : 0, id);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return errorResponse(e);
+  }
+}
+
+/** 加错了的人直接删掉。做过笔记的不删，用停用，不然以前的笔记不知道是谁做的 */
+export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  try {
+    const me = await requireAdmin();
+    const { id } = await ctx.params;
+    if (id === me.id) throw new HttpError(400, "不能删自己");
+    if (!get("select id from users where id = ?", id)) throw new HttpError(404, "没有这个成员");
+    if (get("select id from tickets where owner_id = ? and status <> 'dropped'", id)) throw new HttpError(409, "这个人名下还有笔记，先在“全部笔记”里删掉或换人做，或者用停用");
+    run("delete from users where id = ?", id);
     return NextResponse.json({ ok: true });
   } catch (e) {
     return errorResponse(e);

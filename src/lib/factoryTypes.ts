@@ -196,6 +196,7 @@ export interface NoteFull extends NoteCard {
   /** 提交时存下来的图：第一张是首图 */
   images: string[];
   can_edit: boolean;
+  can_delete: boolean;
   can_review: boolean;
   checks: Check[];
 }

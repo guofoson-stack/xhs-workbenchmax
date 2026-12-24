@@ -3,6 +3,7 @@ import type { Drawn } from "@/lib/draw/page";
 import type { RowAsk } from "@/lib/draw/row";
 import type { Extra } from "@/lib/draw/stage";
 import type { Kit, NoteFull, Row, Spec, UseSet } from "@/lib/factoryTypes";
+import type { EditKind } from "@/components/wb/edit";
 import type { Word } from "@/lib/reader/word";
 
 /** 前 7 步在 public/flow/ 里（和原型是同一套代码），放在一个框里跑。这里是两边说话的约定 */
@@ -27,6 +28,9 @@ export interface Bridge {
   saveWord(w: Word, name: string, more: Record<string, string>): Promise<{ id: string; existed: boolean }>;
   savePdf(f: File, name: string, say: (t: string) => void, more: Record<string, string>): Promise<{ id: string; existed: boolean }>;
   download(i: number): Promise<void>;
+  /** 改名字、删除：弹窗由外面的页面出 */
+  edit(kind: EditKind, id: string): void;
+  del(kind: "exam" | "src" | "paper", id: string, name: string, done?: () => void): void;
   /** 正在读文件，关网页要拦一下 */
   busy(on: boolean): void;
   size(): void;

@@ -58,7 +58,7 @@ const toSource = (s: SourceDb, me: User): Source => ({
   area: s.area ?? "",
 });
 
-const imagesOf = (id: string) => path.join(/*turbopackIgnore: true*/ COVER_DIR, "资料", id);
+export const imagesOf = (id: string) => path.join(/*turbopackIgnore: true*/ COVER_DIR, "资料", id);
 
 export async function removeSource(id: string) {
   run("delete from sources where id = ?", id);

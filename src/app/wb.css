@@ -51,7 +51,7 @@ table{width:100%;border-collapse:separate;border-spacing:0;background:#fff;borde
 /* 弹窗 */
 dialog{margin:auto;border:0;border-radius:12px;padding:22px;width:min(560px,94vw);max-height:92vh;overflow:auto;color:var(--ink)}dialog::backdrop{background:rgba(0,0,0,.55)}dialog.big{width:min(1180px,97vw);padding:16px}dialog .x{float:right}
 /* 做一篇：前 7 步在框里，占满右边；第 8、9 步框只剩步骤条 */
-main:has(.flowbox){padding:0;max-width:none}.flowbox{display:flex;flex-direction:column;height:100vh;height:100dvh}.flowbox .fh{display:flex;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px 18px;background:#fff;border-bottom:1px solid var(--line)}.flowbox .fh h1{font-size:17px}.flowbox .warn{border-radius:0;margin:0}
+main:has(.flowbox:not([style*="none"])){padding:0;max-width:none}.flowbox{display:flex;flex-direction:column;height:100vh;height:100dvh}.flowbox .fh{display:flex;gap:8px 16px;align-items:center;justify-content:space-between;padding:8px 18px;background:#fff;border-bottom:1px solid var(--line)}.flowbox .fh h1{font-size:17px}.flowbox .warn{border-radius:0;margin:0}
 .flow{display:block;width:100%;flex:1 1 0;min-height:0;border:0;background:var(--bg)}.flowbox.mini{height:auto;min-height:100vh}.flowbox.mini .flow{flex:none;height:var(--nav,86px)}
 .after{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px);gap:24px;align-items:start;padding:20px 28px 50px;max-width:1480px;width:100%;margin:0 auto}.all{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.all button{width:100%}.pg.sh img{display:block;width:100%;height:100%;object-fit:cover}
 .ed{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:20px;align-items:start}.ed .side{position:sticky;top:0}
@@ -65,6 +65,11 @@ main:has(.flowbox){padding:0;max-width:none}.flowbox{display:flex;flex-direction
 @media(prefers-reduced-motion:no-preference){.pk .pg,.tk{transition:box-shadow .12s,border-color .12s}}
 
 /* 原型里没有、正式版要用的 */
+.more{position:relative;display:inline-block}.more .pop{position:fixed;z-index:20;min-width:148px;background:#fff;border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:4px}.more .pop button{display:block;width:100%;min-height:40px;padding:0 12px;text-align:left;border-radius:6px;white-space:nowrap}.more .pop button:hover{background:var(--bg)}.more .pop .red{color:var(--red)}
+.tkw{position:relative}.tkw>.more{position:absolute;right:8px;bottom:16px}.tkw .tk>b,.tkw .tk>.mut{padding-right:62px;display:block}
+.ckb{width:20px;height:20px;min-height:0;accent-color:var(--red);cursor:pointer;vertical-align:middle}.stack .cb{width:44px}.stack .im1{width:66px}.stack .im1 .pg{width:48px;border-radius:4px}
+.sift{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.sift input{flex:1 1 220px;max-width:360px}.sift select{width:auto}
+.bulk{position:sticky;top:8px;z-index:9;background:var(--ink);color:#fff;border-radius:9px;padding:8px 14px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
 .pg img{display:block;width:100%;height:100%;object-fit:cover}
 .pg.ld::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.65) 50%,transparent 70%) 0 0/220% 100%;animation:wbld 1.3s linear infinite}
 .pg .no{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:10px;color:var(--mut);font-size:13px;line-height:1.5}
@@ -83,6 +88,7 @@ fieldset{border:0;margin:0;padding:0}
 .hb.sm{padding:3px 0}
 @media(max-width:900px){#side .me{display:block;margin:0 0 0 auto;padding:0 8px;flex:none}#side .me span{display:none}#side .me .pop{bottom:auto;top:46px;left:auto;right:0;width:130px;z-index:9}#side a.n{flex:none;gap:6px;padding:0 13px}#side{overflow:visible;flex-wrap:wrap}}
 @media(max-width:620px){.cw{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:620px){.stack .cb{width:auto}.stack td.cb{justify-content:flex-start}.stack td.cb+td{font-weight:700;text-align:left!important;justify-content:flex-start}.stack td.cb+td::before{display:none}.stack td.im1{width:auto;justify-content:flex-start}.stack td.im1+td{display:block;font-weight:700;text-align:left!important}.stack td.im1+td::before{display:none}}
 @media(prefers-reduced-motion:reduce){.pg.ld::after{animation:none}}
 }
 }

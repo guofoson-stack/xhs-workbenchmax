@@ -1,8 +1,9 @@
 import { NextResponse, connection } from "next/server";
-import { all, get, run, tx } from "@/lib/db";
+import { get } from "@/lib/db";
 import { cleanSpec, dueOf, namesOf, noteOf, saveSpec } from "@/lib/factory";
 import { HttpError, errorResponse, requireUser } from "@/lib/session";
-import { canEdit, editable, examOf, log, patchTicket, removeImage, ticketOf } from "@/lib/tickets";
+import { canEdit, editable, examOf, log, patchTicket, ticketOf } from "@/lib/tickets";
+import { toTrash } from "@/lib/trash";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -75,24 +76,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 }
 
-/** 不做了：从列表里拿掉，内容让出来给别人用。已发布的不能删 */
+/** 放进回收站，30 天内能找回 */
 export async function DELETE(_req: Request, ctx: Ctx) {
   try {
     const me = await requireUser();
-    const { id } = await ctx.params;
-    const t = ticketOf(id);
-    if (!canEdit(t, me)) throw new HttpError(403, "这篇是别人在做的，你不能删");
-    if (t.status === "published") throw new HttpError(409, "已经发布的要留着复盘，不能删");
-    const imgs = all<{ path: string }>("select path from ticket_images where ticket_id = ?", id);
-    tx(() => {
-      run("delete from uses where ticket_id = ?", id);
-      run("delete from paper_uses where ticket_id = ?", id);
-      run("delete from ticket_images where ticket_id = ?", id);
-      patchTicket(id, { status: "dropped" });
-      log(id, me, "不做了");
-    });
-    for (const i of imgs) await removeImage(i.path);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, trash: toTrash("note", (await ctx.params).id, me) });
   } catch (e) {
     return errorResponse(e);
   }

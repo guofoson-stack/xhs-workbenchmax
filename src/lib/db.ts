@@ -312,6 +312,17 @@ create table if not exists ticket_logs (
   created_at text not null default (datetime('now','localtime'))
 );
 
+-- 回收站：删掉的东西原样抄一份，留 30 天。data 是它在各张表里的行（JSON），ref 是原来的编号
+create table if not exists trash (
+  id text primary key,
+  kind text not null,
+  ref text not null,
+  name text not null,
+  by_id text not null,
+  at text not null default (datetime('now','localtime')),
+  data text not null
+);
+
 `;
 
 declare global {

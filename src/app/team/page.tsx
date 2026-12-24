@@ -21,7 +21,7 @@ export default function TeamPage() {
 function Team({ id }: { id: string }) {
   const { d, err, load } = useLoad<{ items: Man[] }>("/api/users");
   const { d: day } = useLoad<{ people: { id: string; n: number }[]; per: number }>("/api/wb/today");
-  const [dlg, setDlg] = useState<{ t: "add" } | { t: "man" | "off"; m: Man } | null>(null);
+  const [dlg, setDlg] = useState<{ t: "add" } | { t: "man" | "off" | "del"; m: Man } | null>(null);
   const [act, busy, bad] = useAct();
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
   const patch = (m: Man, json: object, say: string) =>
@@ -77,11 +77,21 @@ function Team({ id }: { id: string }) {
                           停用
                         </button>
                       )}
+                      {m.id !== id && (
+                        <button className="lk" onClick={() => setDlg({ t: "del", m })}>
+                          删除
+                        </button>
+                      )}
                     </>
                   ) : (
-                    <button className="gh sm" disabled={busy} onClick={() => patch(m, { active: true }, "又能登录了")}>
-                      恢复
-                    </button>
+                    <>
+                      <button className="gh sm" disabled={busy} onClick={() => patch(m, { active: true }, "又能登录了")}>
+                        恢复
+                      </button>
+                      <button className="lk" onClick={() => setDlg({ t: "del", m })}>
+                        删除
+                      </button>
+                    </>
                   )}
                 </span>
               </td>
@@ -91,6 +101,20 @@ function Team({ id }: { id: string }) {
       </table>
       {dlg?.t === "add" && <Man onClose={() => setDlg(null)} onDone={load} />}
       {dlg?.t === "man" && <Man m={dlg.m} onClose={() => setDlg(null)} onDone={load} />}
+      {dlg?.t === "del" && (
+        <Ask
+          title={`删除 ${dlg.m.name}？`}
+          text="加错了的人才用删除，删了找不回来。做过笔记的用停用，笔记都还在。"
+          yes="删除"
+          onClose={() => setDlg(null)}
+          onYes={async () => {
+            await api(`/api/users/${dlg.m.id}`, { method: "DELETE" });
+            setDlg(null);
+            await load();
+            toast("删掉了");
+          }}
+        />
+      )}
       {dlg?.t === "off" && (
         <Ask
           title={`停用 ${dlg.m.name}？`}

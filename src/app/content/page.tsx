@@ -3,7 +3,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import Upload from "@/components/content/Upload";
-import { Ask, Dlg, Field, toast, useAct } from "@/components/wb/ui";
+import { Del, usePick } from "@/components/wb/del";
+import { EditPaper, EditSource } from "@/components/wb/edit";
+import { More, toast, useChanged } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import { SUBJECTS, type Kit, type PaperInfo } from "@/lib/factoryTypes";
 import { STATUS, type Source } from "@/lib/sourceTypes";
@@ -22,6 +24,10 @@ export default function ContentPage() {
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
   }, [load]);
+
+  useChanged(load);
+  const [dlg, setDlg] = useState<{ t: "del"; l: Source[] } | { t: "edit"; s: Source } | null>(null);
+  const p = usePick((list ?? []).filter((s) => s.can_delete).map((s) => s.id));
 
   /** 改是哪一类、哪里的 */
   const put = (s: Source, json: { subject?: string; area?: string }) => {
@@ -47,9 +53,22 @@ export default function ContentPage() {
       ) : !list.length ? (
         <div className="card py-10 text-center text-sm text-muted">还没有资料。点右上角“传一份资料”，把 PDF 或 Word 放进来。</div>
       ) : (
+        <>
+        {!!p.ids.length && (
+          <div className="bulk">
+            选了 {p.ids.length} 份
+            <button className="gh sm" onClick={() => setDlg({ t: "del", l: list.filter((s) => p.ids.includes(s.id)) })}>
+              删除
+            </button>
+            <button className="lk" style={{ color: "#fff" }} onClick={p.clear}>
+              不选了
+            </button>
+          </div>
+        )}
         <table className="table max-sm:block">
           <thead className="max-sm:hidden">
             <tr>
+              <th className="w-10">{p.allBox}</th>
               <th>资料</th>
               <th>哪一类</th>
               <th>格式</th>
@@ -63,6 +82,7 @@ export default function ContentPage() {
           <tbody className="max-sm:block">
             {list.map((s) => (
               <tr key={s.id} className="max-sm:block max-sm:border-b max-sm:border-line max-sm:py-2">
+                <td className={CELL}>{s.can_delete && p.box(s.id, s.name)}</td>
                 <td className={CELL}>
                   <Link href={`/content/${s.id}`} className="text-[15px] font-semibold text-brand hover:underline">
                     {s.name}
@@ -106,16 +126,22 @@ export default function ContentPage() {
                   {s.used} 张
                 </td>
                 <td className={`${CELL} sm:!text-right`}>
-                  <Link href={`/content/${s.id}`} className="btn-ghost">
-                    打开
-                  </Link>
+                  <span className="inline-flex items-center gap-2">
+                    <Link href={`/content/${s.id}`} className="btn-ghost">
+                      打开
+                    </Link>
+                    <More label={`${s.name}的更多操作`} items={[["改名字", () => setDlg({ t: "edit", s })], s.can_delete && ["删除", () => setDlg({ t: "del", l: [s] })]]} />
+                  </span>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </>
       )}
       <Papers />
+      {dlg?.t === "del" && <Del kind="src" items={dlg.l.map((s) => ({ id: s.id, name: s.name }))} onClose={() => setDlg(null)} onDone={p.clear} />}
+      {dlg?.t === "edit" && <EditSource id={dlg.s.id} s={{ name: dlg.s.name, subject: dlg.s.subject, area: dlg.s.area }} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
       {up && (
         <Upload
           onClose={() => setUp(false)}
@@ -139,6 +165,7 @@ function Papers() {
   useEffect(() => {
     load();
   }, [load]);
+  useChanged(load);
   if (!kit) return null;
   return (
     <section className="mt-7">
@@ -180,7 +207,7 @@ function Papers() {
                   </button>
                   {p.can_delete && (
                     <button className="lk ml-3" onClick={() => setDlg({ t: "del", p })}>
-                      删掉
+                      删除
                     </button>
                   )}
                 </td>
@@ -189,53 +216,8 @@ function Papers() {
           </tbody>
         </table>
       )}
-      {dlg?.t === "del" && (
-        <Ask
-          title="删掉这份卷子？"
-          text="已经提交的图不受影响，还没做完的笔记要换别的题。"
-          yes="删掉"
-          onClose={() => setDlg(null)}
-          onYes={async () => {
-            await api(`/api/wb/papers/${dlg.p.id}`, { method: "DELETE" });
-            setDlg(null);
-            await load();
-          }}
-        />
-      )}
-      {dlg?.t === "edit" && <EditPaper p={dlg.p} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
+      {dlg?.t === "del" && <Del kind="paper" items={[{ id: dlg.p.id, name: dlg.p.title }]} onClose={() => setDlg(null)} />}
+      {dlg?.t === "edit" && <EditPaper p={dlg.p} exams={kit.exams} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
     </section>
-  );
-}
-function EditPaper({ p, onClose, onDone }: { p: PaperInfo; onClose: () => void; onDone: () => void }) {
-  const [title, setTitle] = useState(p.title);
-  const [kind, setKind] = useState(p.kind);
-  const [act, busy, err] = useAct();
-  return (
-    <Dlg title="修改卷子" onClose={onClose}>
-      <form
-        className="st"
-        onSubmit={(e) => {
-          e.preventDefault();
-          act(async () => {
-            await api(`/api/wb/papers/${p.id}`, { method: "PATCH", json: { title, kind } });
-            onDone();
-          });
-        }}
-      >
-        <Field label="名字">
-          <input value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} />
-        </Field>
-        <Field label="哪一类">
-          <select value={kind} onChange={(e) => setKind(e.target.value as PaperInfo["kind"])}>
-            <option value="yt">押题卷</option>
-            <option value="zt">历年真题</option>
-          </select>
-        </Field>
-        {err && <p className="bad">{err}</p>}
-        <button className="btn" disabled={busy || !title.trim()}>
-          改好了
-        </button>
-      </form>
-    </Dlg>
   );
 }

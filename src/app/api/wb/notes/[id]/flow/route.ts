@@ -7,7 +7,7 @@ import { MAX_TITLE } from "@/lib/ticketTypes";
 
 const now = () => new Date().toLocaleString("sv-SE");
 
-/** 往前往后走：take 我来做，submit 提交，approve 通过，reject 退回，withdraw 撤回来改，publish 记为已发布，recap 填数据 */
+/** 往前往后走：take 我来做，submit 提交，approve 通过，reject 退回，withdraw 撤回来改，publish 记为已发布，unpublish 点错了改回待发布，recap 填数据 */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const me = await requireUser();
@@ -72,6 +72,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
           // 对标用过的次数加一，下次推荐往后排
           if (t.note_id) run("update elements set use_count = use_count + 1 where note_id = ?", t.note_id);
           log(id, me, "记为已发布");
+        });
+        break;
+      case "unpublish":
+        mine();
+        need("published");
+        tx(() => {
+          patchTicket(id, { status: "approved", published_at: null });
+          if (t.note_id) run("update elements set use_count = max(0, use_count - 1) where note_id = ?", t.note_id);
+          log(id, me, "点错了，改回待发布");
         });
         break;
       case "recap": {

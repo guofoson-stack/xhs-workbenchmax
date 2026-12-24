@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { get, run } from "@/lib/db";
 import { emptyInfo, isCurrent, parseInfo, type ExamInfo } from "@/lib/examInfo";
+import { cityOf, examKind } from "@/lib/examName";
+import { namesOf } from "@/lib/factory";
 import { researchExam } from "@/lib/research";
 import { HttpError, errorResponse, requireUser } from "@/lib/session";
+import { toTrash } from "@/lib/trash";
 
 export const maxDuration = 300;
 type Ctx = { params: Promise<{ id: string }> };
@@ -14,14 +17,28 @@ const examDb = (id: string) => {
 /** 把人填的笔试日期写进时间线，人填的优先 */
 const withDate = (info: ExamInfo, date: string): ExamInfo => ({ ...info, timeline: [...info.timeline.filter((r) => !(isCurrent(r.basis) && /笔试/.test(r.event) && !/确认|成绩|准考证|大纲/.test(r.event))), ...(date ? [{ date, event: "笔试", basis: "本届" }] : [])] });
 
-/** 改城市、改笔试日期、改图上写的名字 */
+/** 改考试名、城市、笔试日期、图上写的名字 */
 export async function PATCH(req: Request, ctx: Ctx) {
   try {
     await requireUser();
     const e = examDb((await ctx.params).id);
     const b = await req.json();
-    if (b.city !== undefined) run("update exams set city = ? where id = ?", String(b.city).trim().replace(/市$/, "").slice(0, 12), e.id);
+    const was = namesOf({ exam_id: e.id, exam_name: e.name }).ex;
+    if (b.name !== undefined) {
+      const name = String(b.name).trim().slice(0, 40);
+      if (!name) throw new HttpError(400, "考试名要填");
+      if (name !== e.name) {
+        if (get("select id from exams where (name = ? or short_name = ?) and id <> ?", name, name, e.id)) throw new HttpError(400, "这个考试已经有了，换个名字");
+        run("update exams set name = ?, category = ? where id = ?", name, examKind(name), e.id);
+        run("update tickets set exam_name = ? where exam_id = ?", name, e.id);
+        run("update papers set exam = ? where exam_id = ?", name, e.id);
+      }
+    }
+    if (b.city !== undefined) run("update exams set city = ? where id = ?", cityOf(b.city), e.id);
     if (b.short !== undefined) run("update exams set short_name = ? where id = ?", String(b.short).trim().slice(0, 24) || null, e.id);
+    // 还在做的笔记，标题正文里写的考试名一起换。图上的打开时自动换
+    const now = namesOf({ exam_id: e.id, exam_name: e.name }).ex;
+    if (was && now !== was) for (const c of ["title", "body", "titles", "tags"]) run(`update tickets set ${c} = replace(${c}, ?, ?) where exam_id = ? and status = 'making' and ${c} is not null`, was, now, e.id);
     if (b.date !== undefined) {
       if (b.date && !/^20\d\d-\d\d-\d\d$/.test(b.date)) throw new HttpError(400, "笔试日期不对");
       run("update exams set info = ? where id = ?", JSON.stringify(withDate(parseInfo(e.info) ?? emptyInfo(), b.date)), e.id);
@@ -50,13 +67,11 @@ export async function POST(_req: Request, ctx: Ctx) {
   }
 }
 
+/** 放进回收站，30 天内能找回 */
 export async function DELETE(_req: Request, ctx: Ctx) {
   try {
     const me = await requireUser();
-    const e = examDb((await ctx.params).id);
-    if (me.role !== "admin" && e.created_by !== me.id) throw new HttpError(403, "只有录的人和管理员能删");
-    run("delete from exams where id = ?", e.id);
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, trash: toTrash("exam", (await ctx.params).id, me) });
   } catch (e) {
     return errorResponse(e);
   }

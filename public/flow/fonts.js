@@ -20,13 +20,14 @@ const Zt = (() => {
   const reg = async ({ k, l, b }) => { const f = new FontFace("My " + k, b); await f.load(); document.fonts.add(f); RAW[k] = b; M[k] = [l, "我传的", 0, `'My ${k}'`]; Cover.FF[k] = `"My ${k}","WB Sans",sans-serif`; };
   const add = async (file) => { const k = "my" + Date.now().toString(36), l = file.name.replace(/\.[^.]+$/, "").slice(0, 20), b = await file.arrayBuffer(); await reg({ k, l, b }); await db("readwrite", (s) => s.put({ k, l, b })).catch(() => {}); return k; };
   const mine = async () => { try { for (const x of (await db("readonly", (s) => s.getAll())) || []) await reg(x).catch(() => {}); } catch {} };
+  const del = async (k) => { delete M[k]; delete RAW[k]; delete Cover.FF[k]; last = last.filter((x) => x !== k); await db("readwrite", (s) => s.delete(k)).catch(() => {}); };
   const pv = (k) => M[k]?.[3] || (Cover.FF[k] || Cover.FF.黑体).replace(/"/g, "'"), name = (k) => M[k]?.[0] || "字体没找到";
   let last = [];
   /** 选字体的面板。now 正在用的，g 看哪一组 */
   const panel = (now, open, g, all) => {
-    const it = (k) => `<button data-a="ff" data-v="${k}" role="option" aria-selected="${k === now}"><b style="font-family:${pv(k)}">${Zi.H(name(k))}</b><small style="font-family:${pv(k)}">${ASK.test(k) ? "授权待确认" : /^en /.test(k) ? "Aa 2026" : M[k][3] && !/^my/.test(k) ? "必背考点26" : "必背考点"}</small></button>`, ks = Object.keys(M), own = ks.some((k) => M[k][1] === "我传的"), gs = ["全部", ...G, ...(own ? ["我传的"] : [])], cur = gs.includes(g) ? g : "全部";
+    const it = (k) => `<button data-a="ff" data-v="${k}" role="option" aria-selected="${k === now}"><b style="font-family:${pv(k)}">${Zi.H(name(k))}</b><small style="font-family:${pv(k)}">${ASK.test(k) ? "授权待确认" : /^en /.test(k) ? "Aa 2026" : M[k][3] && !/^my/.test(k) ? "必背考点26" : "必背考点"}</small></button>${M[k][1] === "我传的" ? `<button class="lk fd" data-a="fdel" data-v="${k}" aria-label="删除字体${Zi.H(name(k))}">删除这个字体</button>` : ""}`, ks = Object.keys(M), own = ks.some((k) => M[k][1] === "我传的"), gs = ["全部", ...G, ...(own ? ["我传的"] : [])], cur = gs.includes(g) ? g : "全部";
     const box = (t, l) => (l.length ? `<h4>${t}</h4>${l.map(it).join("")}` : "");
     return `<div class="fp"><button class="fpb" data-a="fopen" aria-expanded="${open}" aria-label="字体"><span style="font-family:${now ? pv(now) : "inherit"}">${now ? Zi.H(name(now)) : "原来的字体"}</span><i></i></button>${open ? `<div class="fpt">${gs.map((x) => `<button data-a="fg" data-v="${x}" aria-pressed="${x === cur}">${x}</button>`).join("")}</div><div class="fpl" role="listbox" aria-label="字体列表">${cur === "全部" ? box("刚用过", last.filter((k) => M[k])) : ""}${(cur === "全部" ? gs.slice(1) : [cur]).map((x) => box(x, ks.filter((k) => M[k][1] === x))).join("")}</div><div class="row"><label class="gh sm up">传自己的字体<input type="file" accept=".ttf,.otf,.woff,.woff2" data-font="1" aria-label="传自己的字体"></label>${all ? '<button class="gh sm" data-a="fall">整张都用这个字体</button>' : ""}</div>` : ""}</div>`;
   };
-  return { M, ff, add, mine, raw, panel, name, pv, use: (k) => { last = [k, ...last.filter((x) => x !== k)].slice(0, 3); }, one: (k) => M[k]?.[2] === 1, two: (k) => M[k]?.[2] === 2 };
+  return { M, ff, add, del, mine, raw, panel, name, pv, use: (k) => { last = [k, ...last.filter((x) => x !== k)].slice(0, 3); }, one: (k) => M[k]?.[2] === 1, two: (k) => M[k]?.[2] === 2 };
 })();

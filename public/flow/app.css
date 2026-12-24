@@ -169,3 +169,6 @@ dialog{border:0;border-radius:14px;padding:22px;width:min(600px,calc(100vw - 24p
 /* 手机上打开画布：顶栏和底栏收成一行，把地方让给图 */
 @media(max-width:860px){.bdon header p{display:none}.bdon header{padding-top:8px;padding-bottom:8px}.bdon footer p,.bdon #foot p,.bdon #foot span{display:none}.bdon footer,.bdon #foot{flex-shrink:0;padding-top:8px;padding-bottom:8px;flex-wrap:nowrap;overflow-x:auto}.bdon #foot button{white-space:nowrap;flex:none}.bdf .strip{display:flex;grid-auto-flow:row;overflow-x:auto;gap:10px;padding:4px}.bdf .strip button{flex:0 0 84px;width:84px}.stg{height:62vh}.bdf{max-height:200px}}
 .gh,.btn,a.gh{text-decoration:none}a.gh{color:inherit;display:inline-flex;align-items:center}
+
+.exw{position:relative}.exw .ex{padding-bottom:46px}.exw .ops{position:absolute;right:18px;bottom:16px}.ops{display:inline-flex;gap:12px;margin-left:10px;font-size:13.5px}.ops .lk{min-height:28px}
+.dc{display:flex;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}.lib .pw{position:relative;display:block}.lib .pw>button:first-child{width:100%;display:block}.lib .px{position:absolute;right:-4px;top:-4px;width:24px;height:24px;aspect-ratio:auto;border-radius:50%;background:#1b1b1a;color:#fff;border:2px solid #fff;font-size:14px;line-height:1;padding:0;overflow:visible}.fpl .fd{justify-content:flex-end;min-height:28px;color:var(--red);font-size:12.5px}

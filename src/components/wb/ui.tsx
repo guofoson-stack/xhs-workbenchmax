@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties } from "react";
 import { api } from "@/lib/api";
 
 /** 各页共用的小零件 */
@@ -132,7 +132,68 @@ export const Err = ({ text, retry }: { text: string; retry?: () => void }) => (
 );
 export const Wait = () => <p className="mut">正在打开…</p>;
 
+/** “更多”：点开几个操作 */
+export function More({ label, items }: { label: string; items: ([string, () => void] | false | null | undefined)[] }) {
+  const [at, setAt] = useState<CSSProperties | null>(null);
+  const open = !!at, setOpen = (v: false) => setAt(v || null);
+  const box = useRef<HTMLSpanElement>(null);
+  const list = items.filter((x): x is [string, () => void] => !!x), rows = list.length;
+  // 菜单跟着按钮，下面放不下就往上开，也不会被表格的边框裁掉；按钮滚出去了就收起来
+  const show = useCallback(() => {
+    const b = box.current?.getBoundingClientRect();
+    if (!b || b.bottom < 0 || b.top > innerHeight) return setAt(null);
+    const right = Math.max(8, document.documentElement.clientWidth - b.right);
+    setAt(b.bottom + rows * 40 + 20 > innerHeight ? { right, bottom: innerHeight - b.top + 4 } : { right, top: b.bottom + 4 });
+  }, [rows]);
+  useEffect(() => {
+    if (!open) return;
+    const setOpen = (v: false) => setAt(v || null);
+    const off = (e: Event) => {
+      if (!(e instanceof KeyboardEvent ? e.key !== "Escape" : box.current?.contains(e.target as Node))) setOpen(false);
+    };
+    // 点到做图那个框里时，这边收不到点击，只会失去焦点
+    const blur = () => setOpen(false);
+    document.addEventListener("pointerdown", off);
+    document.addEventListener("keydown", off);
+    addEventListener("blur", blur);
+    addEventListener("resize", show);
+    document.addEventListener("scroll", show, true);
+    return () => {
+      document.removeEventListener("pointerdown", off);
+      document.removeEventListener("keydown", off);
+      removeEventListener("blur", blur);
+      removeEventListener("resize", show);
+      document.removeEventListener("scroll", show, true);
+    };
+  }, [open, show]);
+  if (!list.length) return null;
+  return (
+    <span className="more" ref={box}>
+      <button className="gh sm" aria-label={label} aria-expanded={open} onClick={() => (open ? setOpen(false) : show())}>
+        更多
+      </button>
+      {at && (
+        <span className="pop" style={at}>
+          {list.map(([t, f]) => (
+            <button key={t} className={t.startsWith("删") ? "red" : ""} onClick={() => (setOpen(false), f())}>
+              {t}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /* ---------- 读数据、点按钮 ---------- */
+/** 删了、找回了、改了名字：告诉开着的页面重新读一遍 */
+export const changed = () => void dispatchEvent(new Event("wb-changed"));
+export function useChanged(f: () => void) {
+  useEffect(() => {
+    addEventListener("wb-changed", f);
+    return () => removeEventListener("wb-changed", f);
+  }, [f]);
+}
 /** 读一个接口。切回这个页面时自动读一遍新的，读失败时留着旧的 */
 export function useLoad<T>(url: string) {
   const [s, set] = useState<{ d: T | null; err: string }>({ d: null, err: "" });
@@ -148,7 +209,11 @@ export function useLoad<T>(url: string) {
       if (document.visibilityState === "visible") load();
     };
     document.addEventListener("visibilitychange", back);
-    return () => document.removeEventListener("visibilitychange", back);
+    addEventListener("wb-changed", load);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      removeEventListener("wb-changed", load);
+    };
   }, [load]);
   return { d: s.d, err: s.err, load, put: (d: T) => set({ d, err: "" }) };
 }

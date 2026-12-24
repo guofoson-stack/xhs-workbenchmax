@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { NoteMore } from "@/components/wb/NoteMore";
+import NoteTabs from "@/components/wb/NoteTabs";
 import { Pic } from "@/components/wb/note/Pic";
 import { Reject } from "@/components/wb/note/Reject";
 import { Dlg, Err, Tag, Wait, atText, toast, useAct, useLoad } from "@/components/wb/ui";
@@ -38,6 +40,7 @@ export default function TodayPage() {
           新建笔记
         </button>
       </div>
+      <NoteTabs />
       {err && <p className="warn">{err}</p>}
       {!!d.fill && (
         <p className="warn">
@@ -72,7 +75,8 @@ export default function TodayPage() {
                 <span>{c.length}</span>
               </h2>
               {c.map((x) => (
-                <button key={x.id} className={`tk ${x.mine ? "mine" : ""}`} onClick={() => (x.mine ? router.push(`/note/${x.id}`) : setSee(x))}>
+                <div className="tkw" key={x.id}>
+                <button className={`tk ${x.mine ? "mine" : ""}`} onClick={() => (x.mine ? router.push(`/note/${x.id}`) : setSee(x))}>
                   {(x.cover || x.thumb) && (
                     <span className="im">
                       {x.cover && <Pic path={x.cover} label="首图" />}
@@ -107,6 +111,8 @@ export default function TodayPage() {
                     </span>
                   )}
                 </button>
+                <NoteMore id={x.id} exam={x.exam} title={x.title} making={x.st < 2} can={x.mine || d.me.admin} />
+                </div>
               ))}
               {!c.length && <p className="no">还没有</p>}
             </div>

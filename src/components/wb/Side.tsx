@@ -61,8 +61,9 @@ export default function Side() {
         爆款工作台
       </strong>
       {MAIN.map(item)}
-      {admin && <hr />}
+      <hr />
       {admin && ADMIN.map(item)}
+      {item(["/trash", "回收站"])}
       {me && (
         <div className="me" ref={box}>
           {menu && (

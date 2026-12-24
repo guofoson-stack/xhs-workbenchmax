@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { refreshMe } from "@/components/useMe";
-import { Ask, Field, Tag, toast, useAct } from "@/components/wb/ui";
+import { Del } from "@/components/wb/del";
+import { Field, Tag, toast, useAct } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import { layName, styName } from "@/lib/draw/meta";
 import type { NoteFull } from "@/lib/factoryTypes";
@@ -184,7 +185,17 @@ export default function Publish({ api: n, note, flow, count, again, go }: StepPr
         )}
       </>,
     );
-  if (note.status === "dropped") return box(<h2>这篇已经不做了</h2>);
+  if (note.status === "dropped") return box(
+      <>
+        <h2>这篇已经删了</h2>
+        <p>还想要的话，到回收站点“找回”，内容都还在。</p>
+        <div className="row">
+          <Link href="/trash" className="btn">
+            去回收站
+          </Link>
+        </div>
+      </>,
+    );
   return box(
     <>
       <h2>已发布</h2>
@@ -205,6 +216,9 @@ export default function Publish({ api: n, note, flow, count, again, go }: StepPr
         </Link>
         <button className="gh" disabled={busy} onClick={() => act(() => pack(note))}>
           下载图片包
+        </button>
+        <button className="lk" disabled={busy} onClick={() => move({ action: "unpublish" }, "改回待发布了")}>
+          点错了，还没发
         </button>
       </div>
       <p className="mut">再来一篇会换样式、换首图、换内容，考试可以换。</p>
@@ -258,23 +272,10 @@ function Plan({ n, note }: { n: NoteApi; note: NoteFull }) {
       {err && <p className="bad">{err}</p>}
       <p>
         <button className="lk" onClick={() => setAsk(true)}>
-          这篇不做了
+          不做了，删除这篇
         </button>
       </p>
-      {ask && (
-        <Ask
-          title="这篇不做了？"
-          text="会从今日里拿掉，用到的内容让出来给别人用。"
-          yes="不做了"
-          onClose={() => setAsk(false)}
-          onYes={async () => {
-            await n.flush().catch(() => {});
-            await api(`/api/wb/notes/${note.id}`, { method: "DELETE" });
-            toast("拿掉了");
-            router.replace("/");
-          }}
-        />
-      )}
+      {ask && <Del kind="note" items={[{ id: note.id, name: note.title || note.exam }]} before={() => n.flush().catch(() => {})} onClose={() => setAsk(false)} onDone={() => router.replace("/")} />}
     </>
   );
 }

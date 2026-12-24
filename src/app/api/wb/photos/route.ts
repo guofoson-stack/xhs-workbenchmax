@@ -1,3 +1,4 @@
+import { cityOf } from "@/lib/examName";
 import { NextResponse } from "next/server";
 import { newId, run } from "@/lib/db";
 import { IMG_W } from "@/lib/draw/meta";
@@ -10,7 +11,7 @@ export async function POST(req: Request) {
     const me = await requireUser();
     const f = await req.formData();
     const file = f.get("file");
-    const city = String(f.get("city") ?? "").trim().replace(/市$/, "").slice(0, 12); // 和考试里的城市同一种写法
+    const city = cityOf(f.get("city")); // 和考试里的城市同一种写法
     const [w, h] = [Number(f.get("w")), Number(f.get("h"))];
     if (!(file instanceof File) || !file.size) throw new HttpError(400, "没收到照片");
     if (!city) throw new HttpError(400, "先写是哪个城市");

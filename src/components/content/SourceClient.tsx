@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Del } from "@/components/wb/del";
 import { api } from "@/lib/api";
 import { KIND_LABEL, STATUS, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type SourceDetail } from "@/lib/sourceTypes";
 import { fileUrl } from "@/lib/ticketTypes";
@@ -18,6 +19,7 @@ export default function SourceClient({ id }: { id: string }) {
   const [at, setAt] = useState<number | null>(null);
   const [only, setOnly] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [del, setDel] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(new Map<number, { left: number; saved: PieceRow }>());
@@ -123,13 +125,14 @@ export default function SourceClient({ id }: { id: string }) {
           {s.can_delete && (
             <button
               className="min-h-[42px] px-2 text-sm text-muted hover:text-brand"
-              onClick={() => confirm(`删掉“${s.name}”和拆出来的 ${pieces.length} 段？删了找不回来。`) && api(url, { method: "DELETE" }).then(() => router.replace("/content"), (e) => setErr(e.message))}
+              onClick={() => setDel(true)}
             >
               删除
             </button>
           )}
         </div>
       </div>
+      {del && <Del kind="src" items={[{ id, name: s.name }]} onClose={() => setDel(false)} onDone={() => router.replace("/content")} />}
       {err && (
         <div role="alert" className="fixed bottom-5 left-1/2 z-30 w-max max-w-[92vw] -translate-x-1/2 rounded-lg border border-brand bg-white px-4 py-3 text-sm text-brand shadow-lg">
           {err}
