@@ -58,6 +58,11 @@ export default function Note({ id }: { id: string | null }) {
   const step = !note ? 1 : note.st > 1 ? 9 : !can ? 7 : at >= 1 && at <= 9 ? at : first;
 
   const go = useCallback((s: number) => history.pushState(null, "", `/note/${id}?s=${s}`), [id]);
+  /** 换步骤、切到别的窗口、要回今日的时候，马上把小图画了 */
+  const thumbNow = useCallback(() => {
+    clearTimeout(thumb.current);
+    if (id && live.current) void saveThumb(id, live.current);
+  }, [id]);
   const size = useCallback(() => {
     const f = frame.current;
     const nav = f?.contentDocument?.getElementById("steps");
@@ -87,8 +92,9 @@ export default function Note({ id }: { id: string | null }) {
       draw: drawRow,
       save: (spec, uses) => {
         save({ spec, uses });
+        // 今日里的小图：手停了一阵再画。画一次要占住页面零点几秒，改图的时候画会一顿一顿的
         clearTimeout(thumb.current);
-        thumb.current = setTimeout(() => id && live.current && saveThumb(id, live.current), 2500);
+        thumb.current = setTimeout(thumbNow, 15000);
       },
       reload: load,
       go,
@@ -134,7 +140,7 @@ export default function Note({ id }: { id: string | null }) {
       live.current?.saveNow();
       live.current = null;
     };
-  }, [cur, asking, save, load, flush, put, go, size, id, router, from, hit]);
+  }, [cur, asking, save, load, flush, put, go, size, id, router, from, hit, thumbNow]);
 
   // 换步骤。到不了的（前面还没做），框里会退回到能到的那一步
   useEffect(() => {
@@ -145,10 +151,16 @@ export default function Note({ id }: { id: string | null }) {
     size();
     if (now !== step && note && can) history.replaceState(null, "", `/note/${id}?s=${now}`);
     if (now > 7) load(); // 标题正文的初稿是主机按图写的，拿最新的
+    thumbNow();
     scrollTo(0, 0);
     // 只在换步骤时叫一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flow, step]);
+  useEffect(() => {
+    const hide = () => document.hidden && thumbNow();
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [thumbNow]);
   // 资料、考试、照片有变化，框里跟着换
   const kit = n.s?.kit;
   const had = useRef(kit);
@@ -170,7 +182,7 @@ export default function Note({ id }: { id: string | null }) {
     <div className={`flowbox ${step > 7 ? "mini" : ""}`}>
       <div className="fh">
         <div className="row">
-          <Link href="/" className="lk">
+          <Link href="/" className="lk" onPointerEnter={thumbNow} onFocus={thumbNow}>
             返回今日
           </Link>
           <h1>{note ? note.exam : from ? "再来一篇" : "新建笔记"}</h1>
