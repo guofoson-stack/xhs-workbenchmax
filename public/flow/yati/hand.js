@@ -7,16 +7,6 @@ import { NEG } from "./paper.js";
 import { planPages } from "./pages.js";
 const L = "ABCDE",
   CN = "一二三四五六七八九十";
-export const HF = [
-  ["J7", "清松手写 7"],
-  ["J8", "清松手写 8"],
-  ["BQ", "白路俏丽"],
-  ["BB", "白路棒棒"],
-  ["PR", "品如手写"],
-  ["JN", "今年也要加油鸭"],
-  ["MY", "沐瑶随心"],
-  ["HT", "荷塘月色"],
-];
 export const POS = {
   left: { n: "题号左边", x0: 156, tw: 776, rb: 1064 },
   right: { n: "最右边", x0: 64, tw: 752, rb: 978 },
