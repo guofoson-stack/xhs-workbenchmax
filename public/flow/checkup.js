@@ -53,13 +53,13 @@ const runOne = async (j) => {
     const c = s.chk || { gap: 0, all: 0, gone: 0, first: "" };
     return { ...base, ...r, ...c, hash: Ck.hash(same(s)) };
   } catch (e) {
-    return { ...base, fail: e.message || "没有排出来", n: 0, pile: 0, over: 0, miss: [], all: 0, gone: 0, gap: 0 };
+    return { ...base, fail: e.message || "没有排出来", n: 0, pile: 0, over: 0, drift: 0, miss: [], all: 0, gone: 0, gap: 0 };
   }
 };
 
 /* ---------- 把数字加起来 ---------- */
-const add = (o, r) => { o.pages++; o.all += r.all; o.gone += r.gone; o.pile += r.pile ? 1 : 0; o.over += r.over ? 1 : 0; o.gap += r.gap > 25 ? 1 : 0; o.fail += r.fail ? 1 : 0; for (const c of r.miss) o.miss.add(c); return o; };
-const zero = () => ({ pages: 0, all: 0, gone: 0, pile: 0, over: 0, gap: 0, fail: 0, miss: new Set() });
+const add = (o, r) => { o.pages++; o.all += r.all; o.gone += r.gone; o.pile += r.pile ? 1 : 0; o.over += r.over ? 1 : 0; o.drift += r.drift ? 1 : 0; o.gap += r.gap > 25 ? 1 : 0; o.fail += r.fail ? 1 : 0; for (const c of r.miss) o.miss.add(c); return o; };
+const zero = () => ({ pages: 0, all: 0, gone: 0, pile: 0, over: 0, drift: 0, gap: 0, fail: 0, miss: new Set() });
 const tally = (pages) => {
   const total = zero(), docs = new Map();
   for (const r of pages) {
@@ -111,13 +111,13 @@ const speedLine = (e) => e.k === "open"
   : `${when(e.at)} 在“${STEP[e.step]}”待了 ${e.secs >= 90 ? Math.round(e.secs / 60) + " 分钟" : e.secs + " 秒"}，卡住超过 0.1 秒 ${e.stalls} 次，最长 ${(e.worst / 1000).toFixed(1)} 秒`;
 const speedText = () => Sp.read().slice(-12).reverse().map(speedLine);
 const cell = (n, of) => `<td class="n${n ? " bad" : ""}">${n ? `${n} 张` : "没有"}${n && of ? `<br><span class="mut">共 ${of} 张</span>` : ""}</td>`;
-const rowHtml = (name, o) => `<tr><td>${name}</td><td class="n">${o.pages}</td><td class="n${o.gone ? " bad" : ""}">${o.all ? pct(o.gone, o.all) + "%" : "不算"}</td>${cell(o.pile)}${cell(o.over)}${cell(o.gap)}<td>${o.miss.size ? esc([...o.miss].join(" ")) : "没有"}</td></tr>`;
-const HEAD = `<tr><th>资料</th><th class="n">排了几张</th><th class="n">没上图的字</th><th class="n">字叠在一起</th><th class="n">字跑到图外</th><th class="n">空四分之一以上</th><th>字体里没有的字</th></tr>`;
+const rowHtml = (name, o) => `<tr><td>${name}</td><td class="n">${o.pages}</td><td class="n${o.gone ? " bad" : ""}">${o.all ? pct(o.gone, o.all) + "%" : "不算"}</td>${cell(o.pile)}${cell(o.over)}${cell(o.drift)}${cell(o.gap)}<td>${o.miss.size ? esc([...o.miss].join(" ")) : "没有"}</td></tr>`;
+const HEAD = `<tr><th>资料</th><th class="n">排了几张</th><th class="n">没上图的字</th><th class="n">字叠在一起</th><th class="n">字跑到图外</th><th class="n">比排版多折行</th><th class="n">空四分之一以上</th><th>字体里没有的字</th></tr>`;
 const result = () => {
   if (!S.pages.length) return "";
-  const t = tally(S.pages), o = t.total, bad = S.pages.map((r, i) => [r, i, r.fail ? [r.fail] : Ck.say(r).slice(0, 3)]).filter((x) => x[2].length && (x[0].fail || x[0].pile || x[0].over || x[0].miss.length));
+  const t = tally(S.pages), o = t.total, bad = S.pages.map((r, i) => [r, i, r.fail ? [r.fail] : Ck.say(r).slice(0, 3)]).filter((x) => x[2].length && (x[0].fail || x[0].pile || x[0].over || x[0].drift || x[0].miss.length));
   const was = S.last?.total;
-  return `<p class="sum">一共排了 <b>${o.pages}</b> 张${S.ms ? `，用了 ${Math.round(S.ms / 1000)} 秒（平均每张 ${Math.round(S.ms / o.pages)} 毫秒）` : ""}。字叠在一起 <b class="${o.pile ? "bad" : "fine"}">${o.pile}</b> 张，字跑到图外 <b class="${o.over ? "bad" : "fine"}">${o.over}</b> 张，没排出来 <b class="${o.fail ? "bad" : "fine"}">${o.fail}</b> 张，空四分之一以上 ${o.gap} 张，资料里有 ${pct(o.gone, o.all)}% 的字没上图。</p>
+  return `<p class="sum">一共排了 <b>${o.pages}</b> 张${S.ms ? `，用了 ${Math.round(S.ms / 1000)} 秒（平均每张 ${Math.round(S.ms / o.pages)} 毫秒）` : ""}。字叠在一起 <b class="${o.pile ? "bad" : "fine"}">${o.pile}</b> 张，字跑到图外 <b class="${o.over ? "bad" : "fine"}">${o.over}</b> 张，比排版时多折行 <b class="${o.drift ? "bad" : "fine"}">${o.drift}</b> 张，没排出来 <b class="${o.fail ? "bad" : "fine"}">${o.fail}</b> 张，空四分之一以上 ${o.gap} 张，资料里有 ${pct(o.gone, o.all)}% 的字没上图。</p>
   ${was && !S.on ? `<p class="mut">上一次全查（${when(S.last.at)}）：字叠在一起 ${was.pile} 张，字跑到图外 ${was.over} 张，空四分之一以上 ${was.gap} 张，${pct(was.gone, was.all)}% 的字没上图。</p>` : ""}
   <table>${HEAD}${t.docs.map((d) => rowHtml(`${esc(d.name)}<br><span class="mut">${esc(d.kind)}</span>`, d.sum)).join("")}</table>
   <details><summary>按样式分开看</summary><table>${HEAD.replace("资料", "样式")}${[...new Set(S.pages.map((r) => r.sty))].map((k) => rowHtml(esc(nameOf[k]), S.pages.filter((r) => r.sty === k).reduce(add, zero()))).join("")}</table></details>

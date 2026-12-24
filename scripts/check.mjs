@@ -55,10 +55,11 @@ fs.writeFileSync(out, JSON.stringify({ at: new Date().toISOString(), pages }));
 
 /* ---------- 加起来，说结果 ---------- */
 const sum = (list) => {
-  const o = { pages: list.length, pile: 0, over: 0, fail: 0, gap: 0, all: 0, gone: 0, miss: new Set() };
+  const o = { pages: list.length, pile: 0, over: 0, drift: 0, fail: 0, gap: 0, all: 0, gone: 0, miss: new Set() };
   for (const r of list) {
     o.pile += r.pile ? 1 : 0;
     o.over += r.over ? 1 : 0;
+    o.drift += r.drift ? 1 : 0;
     o.fail += r.fail ? 1 : 0;
     o.gap += r.gap > 25 ? 1 : 0;
     o.all += r.all;
@@ -67,7 +68,7 @@ const sum = (list) => {
   }
   return o;
 };
-const line = (name, o) => `${name}：${o.pages} 张，字叠在一起 ${o.pile}，字跑到图外 ${o.over}，没排出来 ${o.fail}，空四分之一以上 ${o.gap}，没上图的字 ${o.all ? ((o.gone / o.all) * 100).toFixed(1) + "%" : "不算"}${o.miss.size ? "，字体里没有的字 " + [...o.miss].join("") : ""}`;
+const line = (name, o) => `${name}：${o.pages} 张，字叠在一起 ${o.pile}，字跑到图外 ${o.over}，比排版时多折行 ${o.drift}，没排出来 ${o.fail}，空四分之一以上 ${o.gap}，没上图的字 ${o.all ? ((o.gone / o.all) * 100).toFixed(1) + "%" : "不算"}${o.miss.size ? "，字体里没有的字 " + [...o.miss].join("") : ""}`;
 console.log(`用了 ${Math.round((Date.now() - t0) / 1000)} 秒`);
 console.log(line("全部", sum(pages)));
 for (const k of [...new Set(pages.map((r) => r.sty))]) console.log(line(names[k] || k, sum(pages.filter((r) => r.sty === k))));
@@ -84,7 +85,7 @@ if (old) {
     if (!w) continue;
     both++;
     if (w.hash !== r.hash) changed++;
-    const why = [r.fail && !w.fail && "排不出来了", r.pile > w.pile && "字叠在一起", r.over > w.over && "字跑到图外", r.gone > w.gone && `没上图的字从 ${w.gone} 变成 ${r.gone}`, r.gap > 25 && w.gap <= 25 && "空出四分之一以上", r.miss.some((c) => !w.miss.includes(c)) && "多了字体里没有的字"].filter(Boolean);
+    const why = [r.fail && !w.fail && "排不出来了", r.pile > w.pile && "字叠在一起", r.over > w.over && "字跑到图外", r.drift > (w.drift ?? r.drift) && "比排版时多折了行", r.gone > w.gone && `没上图的字从 ${w.gone} 变成 ${r.gone}`, r.gap > 25 && w.gap <= 25 && "空出四分之一以上", r.miss.some((c) => !w.miss.includes(c)) && "多了字体里没有的字"].filter(Boolean);
     if (why.length) worse.push(`${say(r)}：${why.join("，")}`);
   }
   console.log(`\n和旧成绩比：两边都有的 ${both} 张，画面变了 ${changed} 张，变差 ${worse.length} 张。${pages.length - both ? `新多出 ${pages.length - both} 张没法比。` : ""}`);

@@ -13,6 +13,10 @@ const Zt = (() => {
   /** key: [名字, 组, 粗细几种（0 不管）, 列表里显示用的字体] */
   const M = {}; for (const [k, v] of Object.entries(OLD)) M[k] = [v[0], v[1], 0, null];
   for (const [k, l, g, w] of NEW) M[k] = [l, g, w, ASK.test(k) ? `'${HAND[k]}'` : `'Zn ${k}'`]; for (const [k, l] of EN) M["en " + k] = [l, "英文数字", 0, `'${k}'`];
+  /* 次图版式自带的两款：排版时用的就是这两个名字，画布上要用同一个名字、同一串备用字体，换行才和排版时一样。
+     WB Wenkai 的粗体是 500，WB Hand8 的标点用悠哉体。不列在选字体的面板里，正在用的时候显示名字 */
+  const OWN = { wenkai: '"WB Wenkai","WB Yozai","WB Sans",sans-serif', qs8p: '"WB Hand8","WB Yozai","WB Sans",sans-serif' };
+  M.wenkai = ["霞鹜文楷", "版式自带", 2, "'WB Wenkai'"]; M.qs8p = ["清松手写体 8", "版式自带", 0, "'WB Hand8','WB Yozai'"];
   const ff = () => { const o = {}, S = '"WB Sans",sans-serif', R = '"WB Serif",serif'; for (const [k, , g, w] of NEW) o[k] = `${HAND[k] ? `"${HAND[k]}"` : `"Zk ${k}","Zk ${k} 2"`},${g === "宋体" ? R : w === 0 ? `"WB Kai",KaiTi,${S}` : S}`; for (const [k, , t] of EN) o["en " + k] = `"${k}",${t === "serif" ? R : S}`; return o; };
   /** 自己传的字体：存在这个浏览器里，刷新还能用 */
   const db = (m, f) => new Promise((ok, no) => { const r = indexedDB.open("zkfonts", 1); r.onupgradeneeded = () => r.result.createObjectStore("f", { keyPath: "k" }); r.onerror = no; r.onsuccess = () => { const t = r.result.transaction("f", m), q = f(t.objectStore("f")); t.oncomplete = () => ok(q?.result); t.onerror = no; }; });
@@ -29,5 +33,5 @@ const Zt = (() => {
     const box = (t, l) => (l.length ? `<h4>${t}</h4>${l.map(it).join("")}` : "");
     return `<div class="fp"><button class="fpb" data-a="fopen" aria-expanded="${open}" aria-label="字体"><span style="font-family:${now ? pv(now) : "inherit"}">${now ? Zi.H(name(now)) : "原来的字体"}</span><i></i></button>${open ? `<div class="fpt">${gs.map((x) => `<button data-a="fg" data-v="${x}" aria-pressed="${x === cur}">${x}</button>`).join("")}</div><div class="fpl" role="listbox" aria-label="字体列表">${cur === "全部" ? box("刚用过", last.filter((k) => M[k])) : ""}${(cur === "全部" ? gs.slice(1) : [cur]).map((x) => box(x, ks.filter((k) => M[k][1] === x))).join("")}</div><div class="row"><label class="gh sm up">传自己的字体<input type="file" accept=".ttf,.otf,.woff,.woff2" data-font="1" aria-label="传自己的字体"></label>${all ? '<button class="gh sm" data-a="fall">整张都用这个字体</button>' : ""}</div>` : ""}</div>`;
   };
-  return { M, ff, add, del, mine, raw, panel, name, pv, use: (k) => { last = [k, ...last.filter((x) => x !== k)].slice(0, 3); }, one: (k) => M[k]?.[2] === 1, two: (k) => M[k]?.[2] === 2 };
+  return { M, ff, OWN, add, del, mine, raw, panel, name, pv, use: (k) => { last = [k, ...last.filter((x) => x !== k)].slice(0, 3); }, one: (k) => M[k]?.[2] === 1, two: (k) => M[k]?.[2] === 2 };
 })();

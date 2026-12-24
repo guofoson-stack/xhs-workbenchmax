@@ -58,10 +58,11 @@ const Ck = (() => {
         if (!ch.trim()) continue;
         range.setStart(node, at);
         range.setEnd(node, i);
-        const r = range.getClientRects()[0];
+        /* 0xFFFC 是夹在句子里的图占的位置：量图的框，不量这个字 */
+        const pic = cp === 0xfffc && el.matches(".fi"), r = pic ? el.getBoundingClientRect() : range.getClientRects()[0];
         if (!r || !r.width) continue;
         out.push({ ch, x0: (r.left - box.left) * k, x1: (r.right - box.left) * k, y0: (r.top - box.top) * k, y1: (r.bottom - box.top) * k });
-        if (!hasChar(fam, cp)) miss.add(ch);
+        if (!pic && !hasChar(fam, cp)) miss.add(ch);
       }
       if (!fast && performance.now() - t > 6) { await rest(); t = performance.now(); }
     }
@@ -90,6 +91,19 @@ const Ck = (() => {
     return { n: out.length, pile: p.pairs > 2 ? p.lines : 0, near: p.pairs > 2 ? p.words : "", over, miss };
   };
 
+  /** 有几段字、几张表画出来比排版时高（多折了一行，会压到下面的东西）。排版时量好的高度记在元素上，画出来再量一遍，高出半行就算。
+      比排版时矮的不算：横线纸上带公式的段落，排版时就特意留高了，好对上横线 */
+  const drift = (s, pg) => {
+    const k = W / pg.getBoundingClientRect().width;
+    let n = 0;
+    for (const e of s.els) {
+      if ((e.t !== "text" && e.t !== "table") || e.v || e.ro || !e.h) continue;
+      const d = pg.querySelector(`[data-id="${e.id}"]`), half = e.t === "table" ? 14 : e.fs * (e.lh || 1.4) * 0.5;
+      if (d && d.getBoundingClientRect().height * k - e.h > half) n++;
+    }
+    return n;
+  };
+
   /* ---------- 照元素画出来再量 ---------- */
   let lab = null, line = Promise.resolve();
   const wait = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
@@ -102,7 +116,7 @@ const Ck = (() => {
       pg.getBoundingClientRect();
       await wait(document.fonts.ready, 6000);
       await wait(Promise.all([...pg.querySelectorAll("img")].map((m) => m.decode().catch(() => {}))), 6000);
-      try { return await page(pg, fast); } finally { lab.innerHTML = ""; }
+      try { return { ...(await page(pg, fast)), drift: drift(s, pg) }; } finally { lab.innerHTML = ""; }
     });
     line = job.catch(() => {});
     return job;
@@ -112,6 +126,7 @@ const Ck = (() => {
   const say = (r) => [
     r.pile ? `有 ${r.pile} 行字叠在一起` : "",
     r.over ? `有 ${r.over} 个字跑到图外面` : "",
+    r.drift ? `有 ${r.drift} 段字比排版时多折了一行` : "",
     r.miss?.length ? `“${r.miss.slice(0, 6).join(" ")}”这款字体里没有，换台电脑字形可能不一样` : "",
     r.gone ? `还有 ${r.gone} 个字没放上图` : "",
   ].filter(Boolean);
