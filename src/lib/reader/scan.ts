@@ -9,6 +9,8 @@ export interface Char {
   color: string;
   /** 公式字体，或者读不出来的字 */
   math: boolean;
+  /** 看图认出来的字才有：有几成把握 */
+  sure?: number;
 }
 export interface Box {
   x0: number;
@@ -35,6 +37,10 @@ export interface Scan {
   imgs: Box[];
   /** 所有画出来的东西，用来找流程图、时间线、柱状图 */
   draws: Draw[];
+  /** 本来是截图、已经认成文字的地方 */
+  seen?: Box[];
+  /** 读出来是乱码，看图也没认出来 */
+  bad?: boolean;
 }
 
 type M = [number, number, number, number, number, number];
@@ -98,6 +104,8 @@ export function scan(ops: Ops, OPS: Record<string, number>, view: { width: numbe
   let lx = 0;
   let ly = 0;
   let x = 0;
+  /** 斜着写的字，多半是水印 */
+  const slant = new Set<Char>();
   const move = (dx: number, dy: number) => {
     lx += dx;
     ly += dy;
@@ -173,6 +181,8 @@ export function scan(ops: Ops, OPS: Record<string, number>, view: { width: numbe
         const t = mul(g.m, tm);
         const size = Math.abs(g.size) * Math.hypot(t[2], t[3]);
         const math = /math/i.test(g.font);
+        const deg = Math.abs((Math.atan2(t[1], t[0]) * 180) / Math.PI) % 90;
+        const tilt = Math.min(deg, 90 - deg) > 5;
         for (const q of (a[0] ?? []) as (Glyph | number | null)[]) {
           if (q === null) continue;
           if (typeof q === "number") {
@@ -182,7 +192,11 @@ export function scan(ops: Ops, OPS: Record<string, number>, view: { width: numbe
           const w = (q.width / 1000) * g.size * g.hs;
           const p = at(t, x, ly + g.rise);
           const e = at(t, x + w, ly + g.rise);
-          for (const c of q.unicode || "\uFFFD") out.chars.push({ c, x: Math.min(p[0], e[0]), x1: Math.max(p[0], e[0]), y: p[1], size, color: g.fill, math: math || lost(c) });
+          for (const c of q.unicode || "\uFFFD") {
+            const one = { c, x: Math.min(p[0], e[0]), x1: Math.max(p[0], e[0]), y: p[1], size, color: g.fill, math: math || lost(c) };
+            out.chars.push(one);
+            if (tilt) slant.add(one);
+          }
           x += w + (g.cs + (q.isSpace ? g.ws : 0)) * g.hs;
         }
         break;
@@ -209,5 +223,7 @@ export function scan(ops: Ops, OPS: Record<string, number>, view: { width: numbe
         break;
     }
   });
+  // 整页大半都是斜的，那是扫歪了，不是水印
+  if (slant.size && slant.size < out.chars.length * 0.4) out.chars = out.chars.filter((c) => !slant.has(c));
   return out;
 }

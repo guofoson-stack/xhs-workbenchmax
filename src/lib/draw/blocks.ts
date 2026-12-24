@@ -99,4 +99,7 @@ export function toFact(p: PieceRow, ed: Edits = {}): Fact | null {
   return { n: p.n, ym: m?.[1] ?? "", d: m ? m[1].replace(/^\d{4}年/, "") + m[2] : "", f: f && at("f", f), s: at("s", s.replace(/（\s*）/g, "（　）")), o: q.o.map((o, i) => at("o" + i, o)), a: q.a, x: at("x", pick(q.x || "")) };
 }
 export const isShortFact = (x: Fact) => !!x.f && bare(x.f).length <= 78;
-export const isShortQuiz = (x: Fact) => bare(x.s).length <= 72 && (x.s.match(/（　）/g) ?? []).length === 1 && x.a.length === 1 && x.o.join("").length <= 52;
+/** 一道题占多少地方：题干加选项的字数，题号和行距按 20 个字算 */
+export const quizSize = (x: Fact) => bare(x.s).length + x.o.join("").length + 20;
+/** 能上题目图的：多选和长一点的也收，太长的、答案填不回去的不收 */
+export const isShortQuiz = (x: Fact) => bare(x.s).length <= 130 && (x.s.match(/（　）/g) ?? []).length === 1 && !!x.a && x.o.join("").length <= 96;

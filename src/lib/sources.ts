@@ -13,13 +13,14 @@ import { KIND_LABEL, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type 
 const MAX_PAGES = 400;
 const MAX_PIECES = 12000;
 
-interface SourceDb extends Omit<Source, "blank" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam"> {
+interface SourceDb extends Omit<Source, "blank" | "ocr" | "missing" | "can_delete" | "cards" | "label" | "exam_id" | "exam"> {
   subject: string | null;
   area: string | null;
   label: string | null;
   exam_id: string | null;
   exam: string | null;
   blank: string | null;
+  ocr: string | null;
   missing: string | null;
   created_by: string | null;
   chars: number;
@@ -48,6 +49,7 @@ const toSource = (s: SourceDb, me: User): Source => ({
   total: s.total,
   missing: s.missing ?? "",
   blank: parseJsonCol<number[]>(s.blank, []),
+  ocr: parseJsonCol<number[]>(s.ocr, []),
   who: s.who,
   created_at: s.created_at,
   checker: s.checker,
@@ -131,6 +133,7 @@ const examIn = (v: unknown) => {
   return id;
 };
 
+const pageList = (v: unknown) => JSON.stringify((Array.isArray(v) ? v : []).slice(0, MAX_PAGES).map(num));
 const isKind = (v: unknown): v is Kind => typeof v === "string" && v in KIND_LABEL;
 
 /** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份 */
@@ -148,8 +151,8 @@ export async function createSource(b: Record<string, unknown>, me: User) {
   const name = str(b.name, 60).trim() || "没起名字的资料";
   tx(() => {
     run(
-      "insert into sources (id, name, format, label, exam_id, kind, pages, fp, total, missing, blank, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?)",
-      id, name, b.format === "Word" ? "Word" : "PDF", labelIn(b.label) || null, examIn(b.exam_id), b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, JSON.stringify((Array.isArray(b.blank) ? b.blank : []).slice(0, MAX_PAGES).map(num)), me.id,
+      "insert into sources (id, name, format, label, exam_id, kind, pages, fp, total, missing, blank, ocr, created_by) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      id, name, b.format === "Word" ? "Word" : "PDF", labelIn(b.label) || null, examIn(b.exam_id), b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, pageList(b.blank), pageList(b.ocr), me.id,
     );
     rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", id, n, r.page, r.t, JSON.stringify(r.body), r.off, r.warn));
   });

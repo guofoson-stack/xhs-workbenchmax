@@ -112,7 +112,7 @@ export default function Upload({ onClose, onDone }: { onClose: () => void; onDon
           ))}
         </ul>
       )}
-      <p className="mt-3 text-[13px] text-muted">读文字、分段都在你这台电脑上完成，不用 AI。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份。押题卷和真题在做笔记时传，会自动认出来。"}</p>
+      <p className="mt-3 text-[13px] text-muted">读文字、看图认字、分段都在你这台电脑上完成，不联网。扫描件也能传，一页要几秒到十几秒。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份。押题卷和真题在做笔记时传，会自动认出来。"}</p>
     </dialog>
   );
 }

@@ -108,6 +108,7 @@ export default function SourceClient({ id }: { id: string }) {
           <p className="text-[13.5px] text-muted">
             共 {s.pages} 页，{s.missing ? <b className="text-brand">有 {[...s.missing].length} 个字没放进来：{s.missing.slice(0, 30)}</b> : `原文 ${s.total.toLocaleString("zh-CN")} 个字都读到了，一个没漏`}
             {!!s.blank.length && <b className="text-brand">。第 {s.blank.join("、")} 页是图，没有文字</b>}
+            {!!s.ocr.length && <b className="text-brand">。{s.ocr.length === s.pages ? "整份" : `第 ${s.ocr.slice(0, 20).join("、")}${s.ocr.length > 20 ? " 等" : ""} 页`}是看图认出来的字，可能有错字，对着原页看一遍</b>}
             {s.checked_at && `。${s.checker ?? "已删除的成员"} ${s.checked_at.slice(0, 10)} 核对过`}
           </p>
         </div>

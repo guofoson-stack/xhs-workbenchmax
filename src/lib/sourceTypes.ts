@@ -21,6 +21,8 @@ export interface Source {
   missing: string;
   /** 一个字都读不到的页 */
   blank: number[];
+  /** 整页看图认出来的页 */
+  ocr: number[];
   who: string | null;
   created_at: string;
   checker: string | null;

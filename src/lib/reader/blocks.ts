@@ -51,6 +51,8 @@ const IMG = "\uFFFC";
 const MARK = /^(\d+[.、．]|[（(]\d+[)）]|[①-⑳]|[A-E][.、．]|【|※|◆|★|[（(][一二三四五六七八九十]+[）)]|[一二三四五六七八九十]+、|高频考点|随笔练习|正确答案)/;
 const OPTION = /^[A-E][.、．]/;
 const END = /[。：；？！:;?!）)]$/;
+/** 答案的几种写法：【答案】、【参考答案】、参考答案：、正确答案：、答案： */
+const ANS = "(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\\s*[:：])";
 const EX = /^(随笔|随堂|课后|课堂|巩固|真题|强化)?(练习|演练)题?$/;
 
 export const plain = (s: string) => s.replace(/\[\/?[kgaw]?[du]?\]/g, "").replace(/\[i\d+\]/g, "");
@@ -124,6 +126,9 @@ interface Line {
   box: Box;
   cs: Rich[];
   text: string;
+  /** 分栏的页：这一栏的左边和右边在哪 */
+  left?: number;
+  full?: number;
 }
 
 function toLine(page: number, cs: Rich[]): Line {
@@ -188,6 +193,14 @@ function splitOptions(l: Line): Line[] {
   });
   if (!cuts.length || (!OPTION.test(l.text) && !/[）)？?：:]$/.test(l.cs.slice(0, cuts[0]).map((c) => c.c).join("").trim()))) return [l];
   return [0, ...cuts].map((a, i) => toLine(l.page, l.cs.slice(a, cuts[i] ?? undefined).filter((c, k, all) => c.c !== "\u3000" || k < all.length - 1)));
+}
+
+/** 答案后面紧跟着下一题的拆开：参考答案：A 7.9月3日…… */
+function splitAnswer(l: Line): Line[] {
+  const m = new RegExp(`${ANS}\\s*[A-E]{1,5}[。.．]?\\s*(?=\\d{1,3}[.．、][^\\s\\d]|\\d{1,3}[.．、]\\d{1,4}[月年日])`).exec(l.cs.map((c) => c.c).join(""));
+  if (!m) return [l];
+  const k = m.index + m[0].length;
+  return [toLine(l.page, l.cs.slice(0, k)), toLine(l.page, l.cs.slice(k))];
 }
 
 /* ---------- 拼成带记号的文字 ---------- */
@@ -278,6 +291,78 @@ function furniture(pages: Scan[]) {
   return edge.map((l) => l.filter((x) => /^[-—–\s·第页共/\d]+$/.test(x.text) || (seen.get(key(x)) ?? 0) >= Math.min(3, pages.length)).map((x) => x.box));
 }
 
+
+/** 平着写的浅色水印：好几页同一个位置都是同一个字，颜色又很浅 */
+function unmark(pages: Scan[]): Scan[] {
+  const pale = (c: Char) => {
+    const { l } = hsl(c.color);
+    return l > 0.62 && l < 0.985;
+  };
+  const key = (c: Char) => `${c.c}|${Math.round(c.x / 3)}|${Math.round(c.y / 3)}`;
+  const seen = new Map<string, number>();
+  for (const p of pages) for (const k of new Set(p.chars.filter((c) => c.c.trim() && pale(c)).map(key))) seen.set(k, (seen.get(k) ?? 0) + 1);
+  const many = Math.max(3, pages.length * 0.5);
+  if (![...seen.values()].some((n) => n >= many)) return pages;
+  return pages.map((p) => ({ ...p, chars: p.chars.filter((c) => !pale(c) || (seen.get(key(c)) ?? 0) < many) }));
+}
+
+/** 左右两栏的页：拆成上下几块，分栏的那块先左后右，一块一块读。不分栏的原样返回 */
+function regions(p: Scan, n: number, off: Box[], S: number): { p: Scan; col: boolean }[] {
+  const one = [{ p, col: false }];
+  const chars = p.chars.filter((c) => c.c.trim() && !off.some((b) => inside((c.x + c.x1) / 2, c.y - c.size * 0.3, b, 1)));
+  if (chars.length < 120) return one;
+  const rows = toLines(n, chars.map((c) => ({ ...c, mark: "", tag: false })));
+  const X0 = Math.min(...rows.map((r) => r.box.x0));
+  const X1 = Math.max(...rows.map((r) => r.box.x1));
+  const W = X1 - X0;
+  if (W < S * 24) return one;
+  const wide = [...tables(p).tables.map((t) => t.box), ...p.imgs.filter((b) => b.y1 - b.y0 < p.h * 0.7)];
+  type Row = { y: number; l: Rich[]; r: Rich[]; cross: boolean };
+  const cutAt = (x: number): Row[] =>
+    [
+      ...rows.map((l) => {
+        const cs = l.cs.filter((c) => c.c.trim());
+        return { y: l.y - l.size * 0.35, l: cs.filter((c) => c.x1 <= x), r: cs.filter((c) => c.x >= x), cross: cs.some((c) => c.x < x + S * 0.5 && c.x1 > x - S * 0.5) || wide.some((b) => b.x0 < x - 2 && b.x1 > x + 2 && l.y > b.y0 && l.y - l.size * 0.7 < b.y1) };
+      }),
+      ...wide.filter((b) => b.x0 < x - 2 && b.x1 > x + 2).map((b) => ({ y: mid(b).y, l: [], r: [], cross: true })),
+    ].sort((a, b) => a.y - b.y);
+  const good = (g: Row[], x: number) => {
+    const long = (side: "l" | "r", room: number) => {
+      const has = g.filter((r) => r[side].length);
+      const len = has.map((r) => r[side][r[side].length - 1].x1 - r[side][0].x).sort((a, b) => a - b);
+      return has.length >= 6 && len[len.length >> 1] > room * 0.55 && has.filter((r) => OPTION.test(r[side].slice(0, 2).map((c) => c.c).join(""))).length < has.length * 0.5;
+    };
+    return long("l", x - X0) && long("r", X1 - x);
+  };
+  let best: { x: number; g: Row[][]; n: number } | null = null;
+  for (let x = X0 + W * 0.35; x <= X0 + W * 0.65; x += 3) {
+    const g: Row[][] = [[]];
+    for (const r of cutAt(x)) {
+      if (r.cross) g.push([]);
+      else g[g.length - 1].push(r);
+    }
+    const ok = g.filter((l) => l.length >= 6 && good(l, x));
+    const got = ok.reduce((a, l) => a + l.length, 0);
+    if (got && (!best || got > best.n)) best = { x, g: ok, n: got };
+  }
+  if (!best) return one;
+  const { x, g } = best;
+  const part = (y0: number, y1: number, x0: number, x1: number): Scan => {
+    const at = (b: Box) => mid(b).y >= y0 && mid(b).y < y1 && mid(b).x >= x0 && mid(b).x < x1;
+    // 两栏中间的分隔线不要
+    const bar = (b: Box) => b.x1 - b.x0 < 3 && b.y1 - b.y0 > S * 6 && Math.abs(mid(b).x - x) < S * 2;
+    return { ...p, chars: p.chars.filter((c) => at({ x0: c.x, x1: c.x1, y0: c.y - c.size * 0.7, y1: c.y })), fills: p.fills.filter(at), lines: p.lines.filter((b) => at(b) && !bar(b)), imgs: p.imgs.filter(at), draws: p.draws.filter((b) => at(b) && !bar(b)) };
+  };
+  const out: { p: Scan; col: boolean }[] = [];
+  let y = -Infinity;
+  for (const l of g) {
+    const [a, b] = [l[0].y - S * 0.7, l[l.length - 1].y + S * 0.7];
+    out.push({ p: part(y, a, -Infinity, Infinity), col: false }, { p: part(a, b, -Infinity, x), col: true }, { p: part(a, b, x, Infinity), col: true });
+    y = b;
+  }
+  out.push({ p: part(y, Infinity, -Infinity, Infinity), col: false });
+  return out;
+}
 
 /* ---------- 画出来的图 ---------- */
 const CAPTION = /^(图|表|附图|Figure|Fig\.?)\s*[\d一二三四五六七八九十]/;
@@ -538,7 +623,7 @@ function readPage(whole: Scan, n: number, off: Box[], S: number, logos: (b: Box)
     }
   }
   const items: Item[] = [
-    ...(loose.length ? plainTables(toLines(n, loose).flatMap(splitOptions), S) : []),
+    ...(loose.length ? plainTables(toLines(n, loose).flatMap(splitOptions).flatMap(splitAnswer), S) : []),
     ...tb.tables.map((t, i) => ({ y: t.box.y0, table: { t, cells: cells[i] } })),
     ...blocks.map((img) => ({ y: img.y0, img })),
   ];
@@ -561,8 +646,9 @@ function cellText(cs: Rich[], n: number, right: number, im: Shot[]) {
 }
 
 /* ---------- 整份 ---------- */
-export function read(pages: Scan[]): Read {
-  const off = furniture(pages);
+export function read(all: Scan[]): Read {
+  const pages = unmark(all);
+  const off = furniture(all);
   const kept = pages.map((p, n) => p.chars.filter((c) => !off[n].some((b) => inside((c.x + c.x1) / 2, c.y - c.size * 0.3, b, 1))));
   const grid = pages.map((p) => tables(p).tables);
   const S = bodySize(kept.flatMap((cs, n) => cs.filter((c) => !grid[n].some((t) => inside(c.x, c.y - 2, t.box)))));
@@ -570,10 +656,24 @@ export function read(pages: Scan[]): Read {
   const spot = (b: Box) => [b.x0, b.y0, b.x1, b.y1].map(Math.round).join();
   const spots = new Map<string, number>();
   for (const p of pages) for (const k of new Set([...p.imgs, ...p.draws].map(spot))) spots.set(k, (spots.get(k) ?? 0) + 1);
-  const items = pages.map((p, n) => readPage(p, n + 1, off[n], S, (b) => (spots.get(spot(b)) ?? 0) >= 3));
+  const edges = (lines: Line[]) => ({
+    full: [...lines.map((l) => l.box.x1)].sort((a, b) => a - b)[Math.floor(lines.length * 0.9)] ?? 0,
+    left: levels(lines.map((l) => l.box.x0), 2).map((x) => [x, lines.filter((l) => Math.abs(l.box.x0 - x) < 3).length]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0,
+  });
+  const items = pages.map((p, n) =>
+    regions(p, n + 1, off[n], S).flatMap((r) => {
+      const got = readPage(r.p, n + 1, off[n], S, (b) => (spots.get(spot(b)) ?? 0) >= 3);
+      if (r.col) {
+        const ls = got.flatMap((i) => (i.line ? [i.line] : []));
+        const e = edges(ls);
+        for (const l of ls) [l.left, l.full] = [e.left, e.full];
+      }
+      return got;
+    }),
+  );
   const lines = items.flat().flatMap((i) => (i.line ? [i.line] : []));
-  const full = [...lines.map((l) => l.box.x1)].sort((a, b) => a - b)[Math.floor(lines.length * 0.9)] ?? 0;
-  const left = levels(lines.map((l) => l.box.x0), 2).map((x) => [x, lines.filter((l) => Math.abs(l.box.x0 - x) < 3).length]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  const whole = lines.filter((l) => l.left === undefined);
+  const { full, left } = edges(whole.length ? whole : lines);
 
   /* 标题分级：字比正文大，整行是彩色或者白字；或者大得多 */
   const real = (l: Line) => l.cs.filter((c) => c.c.trim() && !c.img);
@@ -592,7 +692,7 @@ export function read(pages: Scan[]): Read {
   const quiz = readQuiz(items, isHead, levelOf, left, S);
   const note = quiz ? null : readNote(items, isHead, levelOf, coloured, full, left, S);
   const pieces = quiz ?? note!.pieces;
-  for (const p of pieces) p.warn = p.warn || check(p);
+  for (const p of pieces) p.warn = p.warn || eyed(p, pages[p.page - 1]) || check(p);
 
   /* 对一遍：原文每个字都要在内容里 */
   const have = new Map<string, number>();
@@ -616,6 +716,23 @@ export function read(pages: Scan[]): Read {
 export function textOf(p: Pick<Piece, "s" | "lab" | "g" | "q">) {
   if (p.q) return plain(`${p.q.n}.${p.q.s}${p.q.o.map((o, i) => "ABCDE"[i] + "." + o).join("")}【答案】${p.q.a}。${p.q.e}${p.q.x && "【拓展】" + p.q.x}`);
   return plain((p.lab ?? "") + (p.g ? p.g.flat().map((c) => c ?? "").join("") : p.s));
+}
+
+/** 一行行的文字，不分段 */
+export const linesOf = (pages: Scan[]) =>
+  pages.flatMap((p, n) => {
+    const S = bodySize(p.chars);
+    return regions(p, n + 1, [], S).flatMap((r) => toLines(n + 1, r.p.chars.map((c) => ({ ...c, mark: "", tag: false }))).flatMap(splitAnswer).map((l) => l.text.replace(/\u3000/g, "  ")));
+  });
+
+/** 看图认出来的字：截图里的每段都提醒看一眼，整页认的只提醒没把握的 */
+function eyed(p: Piece, s: Scan): string {
+  if (p.t === "img") return "";
+  if (s.bad) return "这一页读出来像乱码，对着原页看一下";
+  const doubt = [...new Set(s.chars.filter((c) => c.sure !== undefined && c.sure < 0.6 && /[\p{L}\p{N}]/u.test(c.c) && inside((c.x + c.x1) / 2, c.y - c.size * 0.35, p.box, 1)).map((c) => c.c))];
+  const tail = doubt.length ? `没把握的字：${doubt.slice(0, 8).join("、")}` : "";
+  if (s.seen?.some((b) => mid(p.box).y > b.y0 && mid(p.box).y < b.y1)) return `从图片里认出来的，对着原图看一眼${tail && "。" + tail}`;
+  return tail && `看图认出来的，${tail}`;
 }
 
 function check(p: Piece): string {
@@ -708,8 +825,9 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
       if (lab) cs = l.cs.filter((c) => !c.tag);
       else if (l.cs.some((c) => c.tag)) cs = l.cs.flatMap((c, k) => (!c.tag ? [c] : [...(l.cs[k - 1]?.tag ? [] : [{ ...c, c: "【", tag: false }]), c, ...(l.cs[k + 1]?.tag ? [] : [{ ...c, c: "】", tag: false }])]));
       const last = out[out.length - 1];
-      const wasFull = prev && prev.box.x1 > full - S * 1.6;
-      const flow = prev && last?.text && !lab && (prev.page !== n || l.y - prev.y < S * 3) && l.box.x0 < Math.max(left, prev.page === n ? Math.min(prev.box.x0, last.box.x0) : left) + S * 1.4;
+      const L = l.left ?? left;
+      const wasFull = prev && prev.box.x1 > (prev.full ?? full) - S * 1.6;
+      const flow = prev && last?.text && !lab && (prev.page !== n || l.y - prev.y < S * 3) && l.box.x0 < Math.max(L, prev.page === n && prev.left === l.left ? Math.min(prev.box.x0, last.box.x0) : L) + S * 1.4;
       const fresh = MARK.test(l.text);
       const cont = flow && (wasFull ? !(fresh && END.test(prev!.text)) && !OPTION.test(l.text) : !END.test(prev!.text) && prev!.text.length > 28 && !fresh);
       if (cont) {
@@ -732,20 +850,26 @@ function readNote(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
   return { pieces, again };
 }
 
-/** 答案的几种写法：【答案】、【参考答案】、参考答案：、正确答案：、答案： */
-const ANS = "(?:【(?:参考|正确)?答案】|(?:参考|正确)?答案\\s*[:：])";
 /** 整份都是题的资料：题号、选项、答案、解析、【拓展】。不是这种就返回 null */
 function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Line) => Kind, left: number, S: number): Piece[] | null {
   const all = items.flat().flatMap((i) => (i.line ? [i.line] : []));
   const answers = all.filter((l) => new RegExp(ANS).test(l.text)).length;
   if (answers < 10) return null;
-  const parts: { head?: Line; ls: Line[]; no: number }[] = [];
-  for (const l of all) {
+  const parts: { head?: Line; ls: Line[]; no: number; pics?: Shot[] }[] = [];
+  for (const it of items.flatMap((page, i) => page.map((x) => ({ ...x, n: i + 1 })))) {
+    if (it.img && parts.length) (parts[parts.length - 1].pics ??= []).push({ ...it.img, page: it.n });
+    if (!it.line) continue;
+    const l = it.line;
     const m = /^(\d{1,3})[.．、]/.exec(l.text);
     const cur = parts[parts.length - 1];
     const no = m ? +m[1] : 0;
+    // 题号接着上一题的。中间缺一两道（贴成图没认出来的）也接得上，前提是上一题已经写完答案
+    const next = (v: number) => {
+      const last = parts.findLast((p) => p.no)?.no ?? 0;
+      return v === last + 1 || (v === 1 && (!cur || !!cur.head)) || (v > last && v <= last + 3 && !!cur?.no && cur.ls.some((x) => new RegExp(ANS).test(x.text)) && /^\d{1,3}[.．、]\s*\D|^\d{1,3}[.．、]\d{1,4}[年月日]/.test(l.text));
+    };
     if (isHead(l)) parts.push({ head: l, ls: [], no: 0 });
-    else if (no && (no === (parts.findLast((p) => p.no)?.no ?? 0) + 1 || (no === 1 && (!cur || !!cur.head)))) parts.push({ ls: [l], no });
+    else if (no && next(no)) parts.push({ ls: [l], no });
     else if (cur && !cur.head) cur.ls.push(l);
     else parts.push({ ls: [l], no: 0 });
   }
@@ -753,7 +877,14 @@ function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
   if (qs.length < 10 || qs.length < answers * 0.9) return null;
   const out: Piece[] = [];
   let bad = 0;
+  let pics: Shot[] = [];
+  const pin = () => {
+    for (const b of pics) out.push({ t: "img", page: b.page, box: only(b), s: "", im: [b], warn: "题目里的图，出图时不会跟着题一起放" });
+    pics = [];
+  };
   for (const p of parts) {
+    pin();
+    pics = p.pics ?? [];
     if (p.head) {
       out.push({ t: levelOf(p.head), page: p.head.page, box: p.head.box, s: new Text().add(p.head.cs, p.head.page, true).end() });
       continue;
@@ -777,7 +908,8 @@ function readQuiz(items: Item[][], isHead: (l: Line) => boolean, levelOf: (l: Li
       continue;
     }
     const one = (v = "") => tidy(v.replace(/\n/g, ""));
-    out.push({ t: "q", ...base, s: "", q: { n: +m[1], s: one(m[2]), o: o.map(one), a: m[4], e: one(m[5]), x: one(m[6]) } });
+    out.push({ t: "q", ...base, s: "", q: { n: +m[1], s: one(m[2]), o: o.map(one), a: m[4], e: one(m[5]), x: one(m[6]) }, ...(pics.length && { warn: "这道题带图，图没放进题里，用之前看一眼" }) });
   }
+  pin();
   return bad > qs.length * 0.1 ? null : out;
 }

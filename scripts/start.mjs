@@ -148,11 +148,11 @@ const lockFile = path.join(ROOT, "package-lock.json");
 const lockHash = fs.existsSync(lockFile) ? createHash("md5").update(fs.readFileSync(lockFile)).digest("hex") : "none";
 const lockStamp = path.join(ROOT, "node_modules", ".workbench-lock-hash");
 const installedHash = fs.existsSync(lockStamp) ? fs.readFileSync(lockStamp, "utf8") : "";
-// 字体包装不上不影响启动，但每次启动都再试一次
+// 字体包、看图认字的组件装不上不影响启动，但每次启动都再试一次
 const noFont = Object.keys(JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).optionalDependencies ?? {}).some((d) => !fs.existsSync(path.join(ROOT, "node_modules", d)));
 const changed = installedHash !== lockHash;
 if (!fs.existsSync(NEXT) || changed || noFont) {
-  say(!fs.existsSync(NEXT) ? "📦 第一次运行，正在安装依赖（1–3 分钟，只需要一次）…\n" : changed ? "📦 新版本的依赖有变化，正在更新依赖…\n" : "📦 上次有字体没装上，再试一次…\n");
+  say(!fs.existsSync(NEXT) ? "📦 第一次运行，正在安装依赖（1–3 分钟，只需要一次）…\n" : changed ? "📦 新版本的依赖有变化，正在更新依赖…\n" : "📦 上次有字体或者看图认字的组件没装上，再试一次…\n");
   const r = spawnSync("npm", ["install", "--no-audit", "--no-fund"], { stdio: "inherit", shell: true });
   if (r.status !== 0 && (changed || !fs.existsSync(NEXT))) fail("依赖安装失败，请检查网络后重试。");
   fs.writeFileSync(lockStamp, lockHash);

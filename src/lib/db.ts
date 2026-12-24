@@ -413,6 +413,8 @@ function migrate(d: Database) {
   // 资料叫什么（公基、企业文化……自己起，空着按旧分类认），只给哪个考试用（空着是所有考试通用）
   if (!colsOf("sources").has("label")) d.exec("alter table sources add column label text");
   if (!colsOf("sources").has("exam_id")) d.exec("alter table sources add column exam_id text");
+  // 哪几页是看图认出来的字
+  if (!colsOf("sources").has("ocr")) d.exec("alter table sources add column ocr text");
   // 押题卷 yt、历年真题 zt，给哪个考试用
   const paperCols = colsOf("papers");
   if (!paperCols.has("kind")) d.exec("alter table papers add column kind text not null default 'yt'");

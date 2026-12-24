@@ -45,7 +45,9 @@
     "@fontsource/zcool-qingke-huangyou": "^5.3.1",
     "@fontsource/zcool-xiaowei": "^5.3.1",
     "@fontsource/zhi-mang-xing": "^5.3.1",
-    "@hanzi.pro/webfonts-lxgw-wenkai": "0.1.0"
+    "@hanzi.pro/webfonts-lxgw-wenkai": "0.1.0",
+    "onnxruntime-web": "1.31.1",
+    "pdfmarkdown-ppocrv5-models": "1.0.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

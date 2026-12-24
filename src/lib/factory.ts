@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { runChecks } from "@/lib/checks";
-import { bare, isShortFact, isShortQuiz, toFact } from "@/lib/draw/blocks";
+import { bare, isShortFact, isShortQuiz, quizSize, toFact } from "@/lib/draw/blocks";
 import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Mode, type Sty } from "@/lib/draw/meta";
 import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
@@ -160,16 +160,20 @@ export function noteSegs(rows: PieceRow[]): Seg[] {
   }
   return out;
 }
-/** 时政：速记一段 24 条，题目一段 14 道 */
+/** 时政：速记一段 24 条；题目按长短切，一段大约一张图，短题 14 道，长题少一些 */
+const QUIZ_FULL = 1260;
 function quizSegs(rows: PieceRow[], mode: "S" | "Q"): Seg[] {
   const l = rows.map((p) => toFact(p)).filter((x) => x !== null).filter(mode === "S" ? isShortFact : isShortQuiz);
-  const n = mode === "S" ? 24 : 14;
+  const [most, full] = mode === "S" ? [24, Infinity] : [14, QUIZ_FULL];
   const out: Seg[] = [];
-  for (let i = 0; i < l.length; i += n) {
+  for (let i = 0; i < l.length; ) {
+    let [n, w] = [0, 0];
+    while (n < most && i + n < l.length && (!n || w + quizSize(l[i + n]) <= full)) w += quizSize(l[i + n++]);
     const part = l.slice(i, i + n);
-    if (part.length < n / 2 && out.length) break;
-    const [x, y] = [part[0].d, part[part.length - 1].d];
-    out.push({ a: part[0].n, b: part[part.length - 1].n, title: x && y ? (x === y ? x : `${x} 到 ${y}`) : `第 ${i + 1} 到 ${i + part.length} 条` });
+    if (out.length && n < most / 2 && (mode === "S" || w < full / 2)) break;
+    const [x, y] = [part[0].d, part[n - 1].d];
+    out.push({ a: part[0].n, b: part[n - 1].n, title: x && y ? (x === y ? x : `${x} 到 ${y}`) : `第 ${i + 1} 到 ${i + n} 条` });
+    i += n;
   }
   return out;
 }

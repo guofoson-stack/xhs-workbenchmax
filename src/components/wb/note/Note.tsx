@@ -110,6 +110,7 @@ export default function Note({ id }: { id: string | null }) {
       readWord: async (f) => (await import("@/lib/reader/word")).readWord(f),
       saveWord: async (w, name, more) => (await import("@/lib/reader/word")).uploadWord(w, name, more),
       savePdf: async (f, name, say, more) => (await import("@/lib/reader/upload")).uploadPdf(f, name, say, () => false, more),
+      eyeLines: async (f, say) => (await import("@/lib/reader/upload")).eyeLines(f, say),
       download: async (i) => {
         const c = cur.current!;
         const o = outOf(c.kit);

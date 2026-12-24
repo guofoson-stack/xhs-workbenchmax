@@ -1,7 +1,9 @@
 "use client";
 import { api } from "@/lib/api";
 import { loadPdf } from "@/lib/pdf";
-import { read, type Shot } from "./blocks";
+import { linesOf, read, type Shot } from "./blocks";
+import { openEye } from "./eye";
+import { look, type Draw, type Eye } from "./look";
 import { scan, type Scan } from "./scan";
 
 /** 整页图的宽度，和次图一样宽 */
@@ -40,31 +42,83 @@ function cut(from: HTMLCanvasElement, x: number, y: number, w: number, h: number
   return c;
 }
 
-/** 读一份 PDF 并存进内容库。读文字、拆段都在这台电脑的浏览器里做，不用 AI */
+/** 一份文件只读一次、只认一次：先看是哪类资料，再收进来，用的是同一份结果 */
+const looked = new WeakMap<File, Awaited<ReturnType<typeof look>>>();
+
+type Opened = Awaited<ReturnType<typeof loadPdf>>;
+/** 把每页的字、线、图读出来。贴成图的文字、扫描的页、读出来是乱码的页，看图认字补上 */
+async function scans({ pdfjs, doc }: Opened, file: File, say: (s: string) => void, halt: () => void) {
+  const had = looked.get(file);
+  if (had) return had;
+  if (doc.numPages > MAX_PAGES) throw new Error(`这份有 ${doc.numPages} 页，一份最多 ${MAX_PAGES} 页，拆开再传`);
+  const pages: Scan[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    halt();
+    say(`正在读第 ${n} / ${doc.numPages} 页`);
+    const page = await doc.getPage(n);
+    const ops = await page.getOperatorList();
+    const fonts = new Map<string, string>();
+    for (const [i, fn] of ops.fnArray.entries()) if (fn === pdfjs.OPS.setFont) fonts.set(String(ops.argsArray[i][0]), "");
+    for (const f of fonts.keys()) fonts.set(f, await new Promise<string>((ok) => (f.startsWith("g_") ? page.commonObjs : page.objs).get(f, (x: { name?: string } | null) => ok(x?.name ?? ""))));
+    pages.push(scan(ops, pdfjs.OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 }), (f) => fonts.get(f) ?? ""));
+  }
+  let fault: Error | null = null;
+  const eye: Eye = async (pic, worth) => {
+    halt();
+    if (fault) return [];
+    try {
+      return await (await openEye())(pic, worth);
+    } catch (e) {
+      fault = e as Error;
+      return [];
+    }
+  };
+  const draw: Draw = async (n, b) => {
+    const page = await doc.getPage(n);
+    const [w, h] = [b.x1 - b.x0, b.y1 - b.y0];
+    const z = Math.min(2.4, 1750 / Math.max(w, h));
+    const viewport = page.getViewport({ scale: z, offsetX: -b.x0 * z, offsetY: -b.y0 * z });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(w * z));
+    canvas.height = Math.max(1, Math.round(h * z));
+    await page.render({ canvas, viewport, background: "#ffffff" }).promise;
+    const g = canvas.getContext("2d", { willReadFrequently: true })!;
+    const pic = { data: g.getImageData(0, 0, canvas.width, canvas.height).data, w: canvas.width, h: canvas.height };
+    canvas.width = 0;
+    return { pic, z };
+  };
+  const r = await look(pages, draw, eye, (n) => say(`第 ${n} / ${doc.numPages} 页有图，正在看图认字，一页大约几秒到十几秒`));
+  halt();
+  if (!r.pages.some((p) => p.chars.some((c) => c.c.trim()))) throw fault ?? new Error("这份整页都是图，看图也没认出字来。换一份清楚一点的");
+  if (r.failed.length > pages.length / 2) throw fault ?? new Error("这份的字体做过处理，读出来是乱码，看图也没认出来。换一份 PDF");
+  if (!fault) looked.set(file, r);
+  return r;
+}
+
+/** 只要一行行的文字，用来看是哪类资料、是不是卷子。平常的读法读不出来时才用 */
+export async function eyeLines(file: File, say: (s: string) => void): Promise<string[]> {
+  const pdf = await loadPdf(file);
+  try {
+    return linesOf((await scans(pdf, file, say, () => {})).pages);
+  } finally {
+    void pdf.task.destroy();
+  }
+}
+
+/** 读一份 PDF 并存进内容库。读文字、认图、拆段都在这台电脑的浏览器里做，不联网 */
 export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean, more: Record<string, string> = {}): Promise<{ id: string; name: string; existed: boolean }> {
-  const { pdfjs, doc, task } = await loadPdf(file);
+  const pdf = await loadPdf(file);
+  const { doc, task } = pdf;
   const halt = () => {
     if (stopped()) throw new Stopped();
   };
   let id = "";
   let done = false;
   try {
-    if (doc.numPages > MAX_PAGES) throw new Error(`这份有 ${doc.numPages} 页，一份最多 ${MAX_PAGES} 页，拆开再传`);
-    const pages: Scan[] = [];
-    for (let n = 1; n <= doc.numPages; n++) {
-      halt();
-      say(`正在读第 ${n} / ${doc.numPages} 页`);
-      const page = await doc.getPage(n);
-      const ops = await page.getOperatorList();
-      const fonts = new Map<string, string>();
-      for (const [i, fn] of ops.fnArray.entries()) if (fn === pdfjs.OPS.setFont) fonts.set(String(ops.argsArray[i][0]), "");
-      for (const f of fonts.keys()) fonts.set(f, await new Promise<string>((ok) => (f.startsWith("g_") ? page.commonObjs : page.objs).get(f, (x: { name?: string } | null) => ok(x?.name ?? ""))));
-      pages.push(scan(ops, pdfjs.OPS as unknown as Record<string, number>, page.getViewport({ scale: 1 }), (f) => fonts.get(f) ?? ""));
-    }
-    if (!pages.some((p) => p.chars.some((c) => c.c.trim()))) throw new Error("这份是扫描件，整页都是图，读不到文字。换一份能选中文字的 PDF");
+    const { pages, ocr } = await scans(pdf, file, say, halt);
     const r = read(pages);
     say("正在保存");
-    const made = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, kind: r.kind, pages: pages.length, total: r.total, missing: r.missing, blank: r.blank, pieces: r.pieces, ...more } });
+    const made = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, kind: r.kind, pages: pages.length, total: r.total, missing: r.missing, blank: r.blank, ocr, pieces: r.pieces, ...more } });
     if (made.existed) return made;
     id = made.id;
     const shots: { n: number; i: number; at: Shot }[] = r.pieces.flatMap((p, n) => (p.im ?? []).map((at, i) => ({ n, i, at })));

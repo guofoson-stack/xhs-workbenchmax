@@ -422,8 +422,8 @@ const readAll = (fs, hint) => {
     const P = []; B.busy(true);
     for (const u of us) {
       try {
-        upSet(u, { why: "正在读" }); const lines = await linesOf(u), g = Reader.guess(lines), s = u.n + lines.slice(0, 6).join("");
-        if (g.scan) throw Error("没有读到文字，多半是扫描的图。换一份能选中文字的");
+        upSet(u, { why: "正在读" }); let lines = await linesOf(u), g = Reader.guess(lines); /* 扫描件、读出来是乱码的，看图认字再看是哪类 */ if (/\.pdf$/i.test(u.f.name) && (g.scan || Reader.odd(lines))) { lines = u.lines = await B.eyeLines(u.f, (t) => { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; }); g = Reader.guess(lines); } const s = u.n + lines.slice(0, 6).join("");
+        if (g.scan) throw Error("没有读到文字，看图也没认出来。换一份清楚一点的");
         const hp = isP(hint) ? hint : "", hs = hint && !hp ? hint[0] : "", hl = hint && !hp ? hint.slice(2) : ""; u.why = g.why;
         /* 内容是卷子的按卷子收，卷子只给这个考试 */
         if ((g.k === "押题卷" && g.sure) || (hp && !g.sure)) { u.k = hp || (/真题|回忆/.test(s) ? "zt" : "yt"); if (hint && !hp) toast(`看内容是一份卷子，先按${tn(u.k)}收，不对可以改`); P.push(u); continue; }
