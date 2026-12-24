@@ -158,7 +158,21 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
   let part: Laid["part"];
   let tail: Block | null = null;
   const b = l[lo];
-  if (b) {
+  /** 图放下了、它的图注没放下：把图缩一点，图和图注一起留在这张，不拆开 */
+  const withCap = () => {
+    const im = l[lo - 1];
+    if (!b?.cap || !im || im.t !== "img" || !same(im, b) || (l[lo + 1] && same(l[lo + 1], b))) return false;
+    put(l.slice(0, lo));
+    const full = [...bd.querySelectorAll<HTMLElement>(".im img")].pop()?.offsetHeight ?? 0;
+    for (let h = full - 30; full && h >= full * 0.5; h -= 30)
+      if (put([...l.slice(0, lo - 1), { ...im, mh: h }, b])) {
+        l[lo - 1] = { ...im, mh: h };
+        n = lo + 1;
+        return true;
+      }
+    return false;
+  };
+  if (b && !withCap()) {
     // 下一块是一道题里的：整道题留给下一张，不拆开。除非这道题自己就比一张图长
     const [g0, g1] = b.grp == null ? [lo, lo] : [l.findIndex((x) => same(x, b)), l.findLastIndex((x) => same(x, b)) + 1];
     if (g1 > g0 && up(g0) > c0 && put([...l.slice(0, c0), ...l.slice(g0, g1)])) {
@@ -167,7 +181,7 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
       put(l.slice(0, n));
       if (free(bd) > bd.clientHeight * BLANK)
         for (let m = lo; m > g0; m--)
-          if (l[m].grp! % 1 && !head(l[m - 1])) {
+          if (l[m].grp! % 1 && !l[m].cap && !head(l[m - 1])) {
             n = m;
             break;
           }

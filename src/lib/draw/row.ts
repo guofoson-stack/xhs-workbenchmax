@@ -38,6 +38,8 @@ export interface RowAsk extends Pos {
   mode: Mode;
   title: string;
   ctx: Ctx;
+  /** 知识点用哪种排版：A 讲义、B 紧凑、C 双栏、D 左标题右正文。不给就是紧凑 */
+  lay?: "A" | "B" | "C" | "D";
 }
 /** 这张图管的那一截一共多少字，其中多少没放上去，头一处没放上的是什么。连着排的时候 gone 应该是 0 */
 export interface Lost {
@@ -113,7 +115,7 @@ export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise
   if (up) blocks.unshift({ n: up.n, t: up.t as "h1" | "h2", s: up.body.s + "（续）", cr: true });
   // 标题底下那行小字写这张图在哪一章。太长的放不下，就还写“知识点整理”
   const chap = L.slice(0, i0 + 1).findLast((r) => r.t === "h1")?.body.s.replace(/\[[^\]]*\]/g, "").trim() ?? "";
-  const d = await queue(() => draw({ sty, lay: "B", top, mode, title, ...(chap && chap.length <= 20 && chap !== title && { sub: chap }), ctx, blocks }));
+  const d = await queue(() => draw({ sty, lay: o.lay ?? "B", top, mode, title, ...(chap && chap.length <= 20 && chap !== title && { sub: chap }), ctx, blocks }));
   const { n, part } = d.laid!;
   const b = blocks[n];
   let next: Pos | null = null;

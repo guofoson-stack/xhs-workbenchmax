@@ -5,7 +5,7 @@ import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
 import { runChecks } from "@/lib/checks";
 import { bare, isShortFact, isShortQuiz, quizLines, toFact } from "@/lib/draw/blocks";
-import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Mode, type Sty } from "@/lib/draw/meta";
+import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Lay, type Mode, type Sty } from "@/lib/draw/meta";
 import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
 import { shortExam } from "@/lib/examName";
@@ -194,7 +194,59 @@ function quizSegs(rows: PieceRow[], mode: "S" | "Q"): Seg[] {
   }
 }
 
-const segCache = new Map<string, { rev: string; F: Seg[]; S: Seg[]; Q: Seg[] }>();
+const segCache = new Map<string, { rev: string; F: Seg[]; S: Seg[]; Q: Seg[]; chs: string[]; lay: Lay; fit: string }>();
+/** 这份资料里什么多：q 例题，f 公式，t 表格，i 图。选样式那步拿它把合适的样式排前面 */
+export const fitFor = (rows: PieceRow[]): string => {
+  const l = rows.filter((r) => !r.off && r.t !== "q");
+  const n = (f: (r: PieceRow) => boolean) => l.filter(f).length;
+  return [
+    n((r) => r.t === "ex") >= 5 || n((r) => r.t === "p" && /^\s*(\[\w+\])?[A-D][.．、]/.test(r.body.s ?? "")) >= 10 ? "q" : "",
+    n((r) => /\[i\d+\]/.test(r.body.s ?? "")) >= 8 ? "f" : "",
+    n((r) => r.t === "tb") >= 5 ? "t" : "",
+    n((r) => r.t === "img") >= 8 ? "i" : "",
+  ].join("");
+};
+/**
+ * 这份资料的知识点默认用哪种排版，照内容挑：
+ * 带例题的（行测那种）用紧凑；宽表、图多的用讲义（通栏，最像原文件）；小标题多、每个下面话不长的用左标题右正文；
+ * 一条一条都很短的用双栏。拿不准的都是紧凑。修改图片时能换。
+ */
+export const layFor = (rows: PieceRow[]): Lay => {
+  const l = rows.filter((r) => !r.off && r.t !== "q");
+  const of = (t: Kind) => l.filter((r) => r.t === t);
+  const len = (r: PieceRow) => bare(r.body.s ?? "").length;
+  const mid = (v: number[]) => (v.length ? v.sort((a, b) => a - b)[v.length >> 1] : 0);
+  const [P, H3, TB] = [of("p"), of("h3"), of("tb")];
+  if (l.length < 12 || of("ex").length >= 5 || P.filter((r) => /^\s*(\[\w+\])?[A-D][.．、]/.test(r.body.s ?? "")).length >= 10) return "B";
+  const wide = TB.filter((r) => (r.body.g?.[0]?.length ?? 0) >= 4).length;
+  if ((TB.length >= 5 && wide * 3 >= TB.length) || of("img").length * 7 >= l.length) return "A";
+  // 每个小标题下面有多少字（表格、图各算 60 字）
+  const under: number[] = [];
+  let cur = -1;
+  for (const r of l) {
+    if (/^h\d$|^ex$/.test(r.t)) {
+      if (cur >= 0) under.push(cur);
+      cur = r.t === "h3" ? 0 : -1;
+    } else if (cur >= 0) cur += r.t === "p" || r.t === "tip" ? len(r) : 60;
+  }
+  if (cur >= 0) under.push(cur);
+  if (H3.length >= 8 && H3.length * 8 >= l.length && mid(H3.map(len)) <= 10 && mid(under) <= 220) return "D";
+  if (P.length >= 30 && mid(P.map(len)) <= 30 && !wide) return "C";
+  return "B";
+};
+/** 一份资料分成哪几章：有两个以上一级标题就按一级标题分，不然按二级标题分。顺手给每一段记上它在第几章 */
+function chapters(rows: PieceRow[], segs: Seg[]): string[] {
+  const live = rows.filter((p) => !p.off);
+  const heads = ["h1", "h2"].map((t) => live.filter((p) => p.t === t)).find((l) => l.length > 1) ?? [];
+  for (const s of segs) {
+    const i = heads.findLastIndex((h) => h.n <= Math.floor(s.a));
+    if (i >= 0) s.ch = i;
+  }
+  return heads.map((h) => {
+    const t = [...bare(h.body.s).trim()];
+    return t.length > 26 ? t.slice(0, 25).join("") + "…" : t.join("");
+  });
+}
 /** 一张 PNG 真正的宽高，只读文件头。排版要按它来，不然图会被裁掉两边 */
 const picSizes = new Map<string, [number, number] | null>();
 function picSize(rel: string): [number, number] | null {
@@ -257,12 +309,13 @@ export function rowsOf(extra: string[] = []): Row[] {
     if (c?.rev !== s.rev) {
       const rows = piecesOf(s.id);
       const quiz = rows.some((r) => r.t === "q" && !r.off);
-      c = { rev: s.rev, F: s.kind === "quiz" ? [] : noteSegs(rows), S: quiz ? quizSegs(rows, "S") : [], Q: quiz ? quizSegs(rows, "Q") : [] };
+      const F = s.kind === "quiz" ? [] : noteSegs(rows);
+      c = { rev: s.rev, F, S: quiz ? quizSegs(rows, "S") : [], Q: quiz ? quizSegs(rows, "Q") : [], chs: chapters(rows, F), lay: F.length ? layFor(rows) : "B", fit: F.length ? fitFor(rows) : "" };
       segCache.set(s.id, c);
     }
     const label = labelOf(s);
     const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev, ...(s.past && { past: true }), ...(s.format !== "Word" && s.ver < READER && { stale: true }), ...(maybePaper(s) && { maybe: true }), ...(s.past && s.paper && { paper: s.paper }) };
-    const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs }] : []);
+    const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs, ...(mode === "F" && c.chs.length > 1 && { chs: c.chs }), ...(mode === "F" && c.lay !== "B" && { lay: c.lay }), ...(mode === "F" && c.fit && { fit: c.fit }) }] : []);
     const isNews = label.includes("时政");
     const news = isNews ? label : s.name.slice(0, 10);
     return [...mk("F", shortOf(s.name, label).replace(/重点$/, ""), shortOf(s.name, label), c.F), ...mk("S", news + "速记", isNews ? news + "速记" : news, c.S), ...mk("Q", news + "题", isNews ? news + "必刷题" : news, c.Q)];
@@ -441,6 +494,13 @@ const pickOf = (v: unknown, old: boolean): Record<string, number> =>
       .slice(0, 40),
   );
 const offsOf = (v: unknown): Record<string, 1> => Object.fromEntries(Object.keys(obj(v)).filter((k) => /^[\w-]{6,40}$/.test(k)).slice(0, 200).map((k) => [k, 1 as const]));
+const chsOf = (v: unknown): Record<string, number[]> =>
+  Object.fromEntries(
+    Object.entries(obj(v))
+      .filter(([k, l]) => /^[\w-]{6,40}$/.test(k) && Array.isArray(l) && l.length)
+      .slice(0, 200)
+      .map(([k, l]) => [k, [...new Set((l as unknown[]).map((i) => int(i, 0, 999)))].slice(0, 200)]),
+  );
 export const specOf = (raw: string | null): Spec | null => {
   const s = parseJsonCol<(Omit<Spec, "f"> & { f: number }) | null>(raw, null);
   if (s?.f === 2) return { ...s, f: 3, pick: pickOf(s.pick, true) };
@@ -580,6 +640,9 @@ export function cleanSpec(v: unknown, id: string): Spec {
     far: int(s.far, 1, STEPS.length),
     pick: pickOf(s.pick, false),
     offs: offsOf(s.offs),
+    chs: chsOf(s.chs),
+    lays: Object.fromEntries(Object.entries(obj(s.lays)).filter(([k, v]) => /^[\w-]{6,40}$/.test(k) && /^[ABCD]$/.test(String(v))).slice(0, 200)) as Record<string, Lay>,
+    ...(typeof s.lay0 === "string" && { lay0: s.lay0 === "B" ? "B" : "" }),
     sty: STYS.includes(s.sty as Sty) ? String(s.sty) : "",
     // 没选过顶部的不写，流程里会给新笔记轮着配一种
     ...(typeof s.top === "string" && { top: ["A", "B", "F"].includes(s.top) ? s.top : "" }),

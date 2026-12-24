@@ -6,6 +6,7 @@
 //
 // 要先把工作台开起来（npm run build 再 npm start），里面要有资料。资料不放在仓库里。
 // 环境变量：WB 网址（默认 http://localhost:3000），WB_USER、WB_PASS 登录名和密码，
+// LAY 知识点强制用哪种排版（A 讲义、B 紧凑、C 双栏、D 左标题右正文），不给就用每份资料自己该用的那种。
 // PLAYWRIGHT 装着 playwright 的 node_modules 目录，CHROME 浏览器路径，TABS 开几个窗口（默认 4）。
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -31,7 +32,7 @@ if (!login.ok()) {
 const runTab = async (stys, withPapers) => {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.error("网页报错：", e.message.slice(0, 300)));
-  await page.goto(`${URL0}/check?auto=1&sty=${stys.join(",")}&pap=${withPapers ? 1 : 0}`);
+  await page.goto(`${URL0}/check?auto=1&sty=${stys.join(",")}&pap=${withPapers ? 1 : 0}${process.env.LAY ? "&lay=" + process.env.LAY : ""}`);
   let frame;
   while (!(frame = page.frames().find((f) => /check\.html/.test(f.url())))) await page.waitForTimeout(100);
   await frame.waitForFunction(() => window.__done, null, { timeout: 20 * 60 * 1000, polling: 500 });

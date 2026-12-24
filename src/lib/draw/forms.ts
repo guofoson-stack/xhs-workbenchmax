@@ -138,7 +138,7 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
     out();
     return o;
   },
-  /** 双栏：标题、三列以上的表和大图通栏，其余分两栏排平 */
+  /** 双栏：标题、表格和大图通栏，其余分两栏排平。栏里的东西都不从中间断开：一段跨两栏，画布那一版会把它画到一起去 */
   C: (l) => {
     let o = "";
     let buf: Block[] = [];
@@ -148,7 +148,7 @@ export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
     };
     for (const [i, b] of l.entries())
       // 通栏大图的图注跟着图，也通栏
-      if (b.t === "h1" || (b.t === "tb" && b.g![0].length > 2) || big(b) || (b.cap && l[i - 1] && big(l[i - 1]) && !buf.length)) {
+      if (b.t === "h1" || b.t === "tb" || big(b) || (b.cap && l[i - 1] && big(l[i - 1]) && !buf.length)) {
         const h = b.t === "tb" && /^h/.test(buf[buf.length - 1]?.t ?? "") ? buf.pop() : null;
         out();
         o += (h ? one(h, {}) : "") + one(b, {});

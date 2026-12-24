@@ -32,6 +32,12 @@ export interface Spec {
   pick: Record<string, number>;
   /** 这篇不用的那几份资料 */
   offs?: Record<string, 1>;
+  /** 只要其中几章的资料：资料编号 → 第几章。没写的整份都抽 */
+  chs?: Record<string, number[]>;
+  /** 知识点的排版，这一篇里单独给哪份资料定过：资料编号 → A 讲义、B 紧凑、C 双栏、D 左标题右正文 */
+  lays?: Record<string, "A" | "B" | "C" | "D">;
+  /** 没单独定过的用哪种：空是照内容挑的那种（Row.lay），B 是紧凑（有这个功能以前做的笔记，免得画面变样） */
+  lay0?: string;
   sty: string;
   /** 平板样式的顶部：空是小笔栏，A 一行蓝色栏，B 浅色页签，F 完整界面。只有平1、平2、平5、平6 能换 */
   top?: string;
@@ -74,6 +80,8 @@ export interface Seg {
   a: number;
   b: number;
   title: string;
+  /** 在第几章里（Row.chs 里的第几个）。第一章前面的那几段没有 */
+  ch?: number;
 }
 /** 资料里能放进图的一类：一份笔记是一行，一份题有速记和题目两行 */
 export interface Row {
@@ -91,6 +99,12 @@ export interface Row {
   /** 资料改过就会变，用来判断要不要重排 */
   rev: string;
   segs: Seg[];
+  /** 这份资料分成哪几章，选内容时能只要其中几章。不到两章的没有 */
+  chs?: string[];
+  /** 知识点照内容挑的排版（A 讲义、C 双栏、D 左标题右正文）。紧凑的不写 */
+  lay?: "A" | "C" | "D";
+  /** 这份资料里什么多：q 例题，f 公式，t 表格，i 图。都不多的不写 */
+  fit?: string;
   /** 已经换成新读法那一份了，只给还在用它的老笔记看，不再抽 */
   past?: boolean;
   /** 旧读法读的 */
