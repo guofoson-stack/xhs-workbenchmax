@@ -86,6 +86,17 @@ export default function ContentPage() {
     toast(bad ? `有 ${bad} 份没改成，再点一次` : status === "ok" ? `${done.length} 份都核对好了，做笔记能用了` : "改回要核对了", status === "ok" && done.length ? () => void check(done, "check") : undefined);
   }
 
+  /** 选中的几份一起改叫什么、谁能用。改错了能撤销，撤销是各自改回原来的 */
+  async function putAll(l: Source[], to: (s: Source) => { label?: string; exam_id?: string }, said: string) {
+    setBusy(true);
+    const r = await Promise.allSettled(l.map((s) => api(`/api/sources/${s.id}`, { method: "PATCH", json: to(s) })));
+    const done = l.filter((_, i) => r[i].status === "fulfilled");
+    const bad = l.length - done.length;
+    await load();
+    setBusy(false);
+    if (said) p.clear();
+    toast(bad ? `有 ${bad} 份没改成（别人传的改不了），其余 ${done.length} 份改好了` : said || "改回去了", said && done.length ? () => void putAll(done, (s) => ({ label: s.label, exam_id: s.exam_id }), "") : undefined);
+  }
   /** 改叫什么、谁能用 */
   const put = (s: Source, json: { label?: string; exam_id?: string }) => {
     setList((l) => l && l.map((x) => (x.id === s.id ? ({ ...x, ...json } as Source) : x)));
@@ -148,6 +159,47 @@ export default function ContentPage() {
             <button className="gh sm" disabled={!gone.length} onClick={() => setDlg({ t: "del", l: gone })}>
               {gone.length ? `删除 ${gone.length} 份` : "选中的都是别人传的，删不了"}
             </button>
+          )}
+          {!!picked.length && (
+            <select
+              aria-label="选中的改成谁能用"
+              className="!min-h-9 !w-auto !max-w-[190px] !py-1 !text-sm"
+              value=""
+              disabled={busy}
+              onChange={(e) => {
+                const v = e.target.value === "all" ? "" : e.target.value;
+                const who = v ? `只给 ${exams.find((x) => x.id === v)?.name ?? "这个考试"}` : "所有考试通用";
+                void putAll(picked, () => ({ exam_id: v }), `${picked.length} 份都改成了${who}`);
+              }}
+            >
+              <option value="" disabled>
+                选中的改成谁能用…
+              </option>
+              <option value="all">所有考试通用</option>
+              {exams.map((x) => (
+                <option key={x.id} value={x.id}>
+                  只给 {x.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {!!picked.length && (
+            <form
+              className="flex items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const box = e.currentTarget.elements.namedItem("label") as HTMLInputElement;
+                const v = box.value.replace(/[\s~:：]/g, "");
+                if (!v) return;
+                box.value = "";
+                void putAll(picked, () => ({ label: v }), `${picked.length} 份都改叫“${v}”了，做笔记时排在同一行`);
+              }}
+            >
+              <input name="label" aria-label="选中的都改叫什么" placeholder="选中的都改叫…" maxLength={12} disabled={busy} className="!min-h-9 !w-36 !py-1 !text-sm" />
+              <button className="gh sm" disabled={busy}>
+                改名
+              </button>
+            </form>
           )}
         </PickBar>
         <table className="table max-sm:block">
