@@ -6,7 +6,8 @@
 //
 // 要先把工作台开起来（npm run build 再 npm start），里面要有资料。资料不放在仓库里。
 // 环境变量：WB 网址（默认 http://localhost:3000），WB_USER、WB_PASS 登录名和密码，
-// LAY 知识点强制用哪种排版（A 讲义、B 紧凑、C 双栏、D 左标题右正文），不给就用每份资料自己该用的那种。
+// LAY 知识点强制用哪种排版（A 讲义、B 紧凑、C 双栏、D 左标题右正文、E 宽松），不给就用每份资料自己该用的那种。
+// E 宽松是照新笔记查的（重新编号、题库只出选择题、时政也排成宽松），张数和别的排版不一样，不要拿去和别的排版的成绩比。
 // PLAYWRIGHT 装着 playwright 的 node_modules 目录，CHROME 浏览器路径，TABS 开几个窗口（默认 4）。
 import fs from "node:fs";
 import { createRequire } from "node:module";

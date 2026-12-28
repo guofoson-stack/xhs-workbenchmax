@@ -243,5 +243,5 @@ const Sc = (() => {
   /** 整段换样子时，把里面单独改过的同一项去掉 */
   const clearRun = (q, ks) => { if (!q.rg) return; q.rg = q.rg.map((r) => { r = { ...r }; for (const k of ks) { delete r[k]; if (k === "u") { delete r.ud; delete r.ul; } } return r; }).filter((r) => Object.keys(r).length > 1); if (!q.rg.length) delete q.rg; };
   const setText = (q, t) => { if (q.ks) q.ks = Zi.shift(q.ks, q.tx, t); if (q.rg) { q.rg = Zi.shift(q.rg, q.tx, t); if (!q.rg.length) delete q.rg; } q.tx = t; };
-  return { set pw(v) { PW = v; }, flat, page, el, body, wrap, segs, tcss, uid, clone, setRun, clearRun, setText, fam, fk, cw, GEO, RUNK, auto, bgCss, hex, W, H: HH };
+  return { set pw(v) { PW = v; }, flat, page, el, body, wrap, segs, tcss, uid, clone, pinSig, setRun, clearRun, setText, fam, fk, cw, GEO, RUNK, auto, bgCss, hex, W, H: HH };
 })();

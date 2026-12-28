@@ -9,7 +9,9 @@ const ask = new URLSearchParams(location.search);
 /** 只看一份资料：每种样式整份连着排一遍，挑最合适的几种（素材库里那份资料的体检报告点过来） */
 const ONE = ask.get("src") || "";
 /** 知识点强制用哪种排版（A 讲义、B 紧凑、C 双栏、D 左标题右正文）。不给就用每份资料自己该用的那种 */
-const LAY = /^[ABCD]$/.test(ask.get("lay") || "") ? ask.get("lay") : "";
+const LAY = /^[ABCDE]$/.test(ask.get("lay") || "") ? ask.get("lay") : "";
+/* 宽松照新笔记的做法查：每张图从 1 重新编号，题库只出选择题。别的排版照旧笔记的做法查（沿用原序号、原文照排），成绩才能和以前的比 */
+const OLD = LAY === "E" ? { n: {}, fm: {} } : { n: { num: "keep", kind0: "a" }, fm: { no: "keep", kind: "a" } };
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const toast = (t) => { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (e.hidden = true), 2600); };
 
@@ -50,7 +52,7 @@ const keyOf = (row, seg) => `${row.mode}~${row.src}~${seg.a}`;
 const lookOf = (j) => {
   if (j.p) { const k = `Y~${j.p.id}~${j.src}`; return [k, [k], { sty: "", top: "", pap: j.pap }, examOf(j.p.exam_id)]; }
   const k = keyOf(j.row, j.row.segs[j.i]);
-  return [k, [k], { sty: j.sty, top: "", pap: "", ...(LAY && { lay0: LAY }) }, examOf(j.row.exam_id)];
+  return [k, [k], { sty: j.sty, top: "", pap: "", ...(LAY && { lay0: LAY }), ...OLD.n }, examOf(j.row.exam_id)];
 };
 const NIL = { n: 0, pile: 0, over: 0, drift: 0, miss: [], all: 0, gone: 0, gap: 0 };
 const flowAt = (i) => `连着排第 ${i} 张`;

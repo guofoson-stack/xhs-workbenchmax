@@ -634,8 +634,11 @@ export function cleanSpec(v: unknown, id: string): Spec {
     pick: pickOf(s.pick, false),
     offs: offsOf(s.offs),
     chs: chsOf(s.chs),
-    lays: Object.fromEntries(Object.entries(obj(s.lays)).filter(([k, v]) => /^[\w-]{6,40}$/.test(k) && /^[ABCD]$/.test(String(v))).slice(0, 200)) as Record<string, Lay>,
-    ...(typeof s.lay0 === "string" && { lay0: s.lay0 === "B" ? "B" : "" }),
+    lays: Object.fromEntries(Object.entries(obj(s.lays)).filter(([k, v]) => /^[\w-]{6,40}$/.test(k) && /^[ABCDE]$/.test(String(v))).slice(0, 200)) as Record<string, Lay>,
+    ...(typeof s.lay0 === "string" && { lay0: s.lay0 === "B" || s.lay0 === "E" ? s.lay0 : "" }),
+    ...(typeof s.num === "string" && { num: s.num === "keep" ? "keep" : "" }),
+    ...(typeof s.kind0 === "string" && { kind0: s.kind0 === "a" ? "a" : "" }),
+    kinds: Object.fromEntries(Object.entries(obj(s.kinds)).filter(([k, v]) => /^[\w-]{6,40}$/.test(k) && /^[qka]$/.test(String(v))).slice(0, 200)) as Record<string, "q" | "k" | "a">,
     tune: { ...(typeof obj(s.tune).ts === "string" && { ts: str(obj(s.tune).ts, 6) }), ...(/^#[0-9a-f]{6}$/i.test(String(obj(s.tune).k)) && { k: String(obj(s.tune).k) }) },
     sty: STYS.includes(s.sty as Sty) ? String(s.sty) : "",
     // 没选过顶部的不写，流程里会给新笔记轮着配一种

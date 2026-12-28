@@ -758,3 +758,19 @@ td:first-child{font-weight:700;text-align:left}
 .p.H7.v11 .op i{margin-right:0}
 /* 一行一个选项的，右边留一个字：拆成元素时字母后面的点是补上去的，会宽一点，刚好占满一行的会多折一行 */
 .p.H7.v11 .op.one>span{padding-right:1em}
+
+/* E 宽松：一栏大字，行距宽。每一行同字号同行距、顶格，整页的字能并成一个文本框（public/flow/data.js 的 oneBox） */
+.p.F.v11.FE.FE{--fs:35px;--u:61px}
+.p.F.v11.FE .bd p.l{margin:0;padding:0;text-align:left;text-indent:0;background:none;font-size:var(--fs)}
+.p.F.v11.FE .bd .t1{font-weight:900;color:var(--h)}
+.p.F.v11.FE .bd .t2{font-weight:800;color:var(--h)}
+.p.F.v11.FE .bd .t3{font-weight:800}
+.p.F.v11.FE .bd .a,.p.F.v11.FE .bd .w{text-decoration:underline;text-decoration-color:var(--ul);text-decoration-thickness:2px;text-underline-offset:6px}
+.p.F.v11.FE td,.p.F.v11.FE th{border:1.5px solid var(--ln);padding:3px 12px;font-size:calc(var(--fs) - 6px);line-height:43px!important}
+.p.F.v11.FE th{background:var(--ti)}
+.p.F.v11.FE .bd p.an{color:var(--g2)}
+.p.F.v11.FE .im{margin:8px 0}
+.H1.v11.FE .sheet{background:linear-gradient(transparent 59.5px,#d9dccb 59.5px) 0 5px/100% 61px #fbfaea}
+.H5.v11.FE .sheet{background:linear-gradient(#e6e9ed 1.5px,transparent 1.5px) 0 7px/61px 61px,linear-gradient(90deg,#e6e9ed 1.5px,transparent 1.5px) 0 0/61px 61px #fff}
+.p.H1.F.v11.FE .bd :is(.im,table),.p.H5.F.v11.FE .bd :is(.im,table){margin-top:0;margin-bottom:0}
+.p.F.v11.FE .bd table{margin:14px 0 10px}

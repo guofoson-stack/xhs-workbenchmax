@@ -35,6 +35,8 @@ export interface Ask {
 
 /** 横线纸和方格纸：每一行都要落在线上 */
 const LINE: Partial<Record<Sty, number>> = { H1: 37, H5: 36 };
+/** 宽松排版的行距，和 draw.css 的 .FE 一致 */
+const LOOSE = 61;
 export type Mark = [string, "h" | "u" | "o", string];
 /** 哪些字用荧光笔、画线、画圈 */
 const INK: Partial<Record<Sty, Mark[]>> = {
@@ -128,7 +130,8 @@ const same = (a: Block, b: Block) => a.grp != null && b.grp != null && Math.floo
 const BLANK = 0.25;
 function layBlocks(a: Ask, bd: HTMLElement): Laid {
   const l = a.blocks!.slice(0, 110);
-  const line = LINE[a.sty];
+  // 宽松的行距是 61，横线纸、方格纸的格子跟着放大（draw.css 的 .FE）
+  const line = LINE[a.sty] && a.lay === "E" ? LOOSE : LINE[a.sty];
   const put = (u: Block[]) => {
     bd.innerHTML = a.sty === "H2" && (a.lay === "A" || a.lay === "B") ? margin(u, a.lay) : FORM[a.lay](u);
     snapFi(bd, line);
@@ -239,7 +242,8 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
   const u = [...l.slice(0, n), ...(tail ? [tail] : [])];
   put(u);
   // 后面那块放不下、空得多的，拉开得多一点
-  if (!line) spread(bd, free(bd) > 150 ? 34 : 18);
+  // 宽松不拉段距：每一行都一样高，整页才能并成一个文本框
+  if (!line && a.lay !== "E") spread(bd, free(bd) > 150 ? 34 : 18);
   const z = tail ?? (n > 0 && l[n] && same(l[n - 1], l[n]) ? l[n] : null);
   const torn = z?.grp == null ? 0 : z.grp % 1 ? 1 : 2;
   return { used: u.filter((x) => !x.cr).flatMap((x) => (x.o ? x.o.map((o) => o.n) : [x.n])), n, ...(part && { part }), ...(torn && { torn }) };

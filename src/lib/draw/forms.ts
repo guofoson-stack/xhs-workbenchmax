@@ -109,7 +109,25 @@ const size = (b: Block) => (b.t === "img" ? 160 : bare(b.s || (b.o ? b.o.map((x)
 const big = (b: Block) => b.t === "img" && (b.im?.[0]?.w ?? 0) > 420;
 
 /* ---------- 四种排版 ---------- */
-export const FORM: Record<"A" | "B" | "C" | "D", (l: Block[]) => string> = {
+/** 宽松的一行：同字号、同行距、顶格，不悬挂不缩进。排好以后上下挨着的会并成一个文本框（public/flow/data.js 的 oneBox） */
+const ln = (c: string, k: string | number, h: string) => `<p class="l${c ? " " + c : ""}"${at(k)}>${h}</p>`;
+const loose1 = (b: Block): string => {
+  if (b.t === "h1" || b.t === "h2" || b.t === "h3" || b.t === "ex") return ln(b.t === "h1" ? "t1" : b.t === "h2" ? "t2" : "t3", b.n, txt(b.s, b));
+  if (b.t === "tip") return ln("", b.n, `<b class="g" data-m="g">${esc(b.lab || "提示")}：</b>${txt(b.s, b)}`);
+  if (b.t === "tb" || b.t === "img") return one(b, { iw: 640, k: FIG });
+  if (b.t === "op") {
+    // 选项：短的四个一行，中等的两个一行，长的一个一行，中间用空格隔开
+    const c = cols(b.o!.map((x) => bare(x.s)));
+    const per = c === "one" ? 1 : c === "two" ? 2 : 4;
+    let o = "";
+    for (let i = 0; i < b.o!.length; i += per) o += ln("", b.o![i].n, b.o!.slice(i, i + per).map((x) => txt(x.s)).join("\u3000\u3000"));
+    return o;
+  }
+  return b.cap ? para(b) : ln(isAnswer(b) ? "an" : "", b.n, txt(isAnswer(b) ? b.s : calm(b.s), b));
+};
+export const FORM: Record<"A" | "B" | "C" | "D" | "E", (l: Block[]) => string> = {
+  /** 宽松：一栏，字大行距宽，整页的字是一个文本框。表格和图还是单独一块 */
+  E: (l) => l.map(loose1).join(""),
   /** 讲义：最像原文件 */
   A: (l) => l.map((b) => one(b, { iw: 640, k: FIG })).join(""),
   /** 紧凑：小标题和正文接在一行，连着的短点也接着排，不各占一行 */

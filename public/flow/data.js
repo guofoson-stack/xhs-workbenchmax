@@ -50,9 +50,9 @@ const Dt = (() => {
   const others = (k, l) => { const [m, s] = parts(k); return m === "F" ? [] : l.filter((o) => !isY(o) && o[0] !== "F" && o[0] !== m && parts(o)[1] === s).map((o) => +parts(o)[2]); };
   /* 顶上的图：先用这个考试自己的（标志、实景照片），没有就用它那个城市的地标照片 */ const photoOf = (x, i) => { const all = B.kit().photos, mine = all.filter((p) => p.exam_id === x.id), l = mine.length ? mine : all.filter((p) => !p.exam_id && p.city && p.city === x.a); return l.length ? l[Math.max(0, i) % l.length] : null; };
   /* 平板样式的顶部：只有平1、平2、平5、平6 能换 */ const topOf = (n) => (/^H[1256]$/.test(n.sty) ? n.top || "" : "");
-  /* 知识点的排版：这一篇里给这份资料单独定过的，没定过用主机按内容挑的那种（rows 里的 lay），都没有就是紧凑。横线纸、方格纸要对齐格线，别的排版容易空一截，自动挑时只用紧凑 */ const autoLay = (r, sty) => (/^H[15]$/.test(sty) ? "" : r.lay || ""), layOf = (k, n) => { const r = rowOf(k); return (r?.mode === "F" && (n.lays?.[r.src] || n.lay0 || autoLay(r, n.sty))) || ""; };
-  /* 这张图用的排版，加上整篇一起改的：标题后面跟的字（ts，不写就是“重点”）、重点字的颜色（k） */ const fmOf = (k, n) => { const t = n.tune || {}; return { lay: layOf(k, n), ...(t.ts != null && { ts: t.ts }), ...(t.k && { k: t.k }) }; };
-  const kKey = (k, l, sty, x, top = "", fm = {}) => { const lay = fm.lay; const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, before(k, l).map((o) => parts(o)[2]), others(k, l).sort(), sty, x.ex, x.a, p && [p.path, p.y, p.kind], ...(top ? [top] : []), ...(lay && lay !== "B" ? ["L" + lay] : []), ...(fm.ts != null ? ["t" + fm.ts] : []), ...(fm.k ? ["c" + fm.k] : [])]); };
+  /* 知识点的排版：这一篇里给这份资料单独定过的，没定过用主机按内容挑的那种（rows 里的 lay），都没有就是紧凑。横线纸、方格纸要对齐格线，别的排版容易空一截，自动挑时只用紧凑 */ const autoLay = (r, sty) => (/^H[15]$/.test(sty) ? "" : r.lay || ""), layOf = (k, n) => { const r = rowOf(k), own = r && (n.lays?.[r.src] || n.lay0); return (r?.mode === "F" ? own || autoLay(r, n.sty) : own === "E" ? "E" : "") || ""; };
+  /* 这张图用的排版，加上整篇一起改的：标题后面跟的字（ts，不写就是“重点”）、重点字的颜色（k） */ /* 还有题目的序号（no：keep 是沿用原序号）、这份资料用哪一种内容（kind：q 选择题、k 考点、a 原文） */ const fmOf = (k, n) => { const t = n.tune || {}, r = rowOf(k), kind = (r && n.kinds?.[r.src]) || n.kind0 || ""; return { lay: layOf(k, n), ...(t.ts != null && { ts: t.ts }), ...(t.k && { k: t.k }), ...(n.num === "keep" && { no: "keep" }), ...(kind && { kind }) }; };
+  const kKey = (k, l, sty, x, top = "", fm = {}) => { const lay = fm.lay; const r = rowOf(k), p = sty[0] === "T" ? photoOf(x, l.indexOf(k)) : null; return JSON.stringify([k, r?.rev, before(k, l).map((o) => parts(o)[2]), others(k, l).sort(), sty, x.ex, x.a, p && [p.path, p.y, p.kind], ...(top ? [top] : []), ...(lay && lay !== "B" ? ["L" + lay] : []), ...(fm.ts != null ? ["t" + fm.ts] : []), ...(fm.k ? ["c" + fm.k] : []), ...(fm.no ? ["n" + fm.no] : []), ...(fm.kind ? ["K" + fm.kind] : [])]); };
   /** 排一张：从 pos 起排满为止。i 是这一篇里的第几张，考试特色的照片轮着用 */
   const layK = async (row, pos, i, sty, x, top = "", stop, fm = {}) => {
     const lay = fm.lay;
@@ -61,14 +61,16 @@ const Dt = (() => {
     /* 标题前面已经印了考试名，资料名里再带一遍就去掉 */ const cut = [x.n, x.ex].reduce((t, p) => (p && t.startsWith(p) && t.length - p.length >= 2 ? t.slice(p.length) : t), row.short);
     /* 去掉以后读不通的（“五粮液酒的酿酒工艺”去掉“五粮液”剩“酒的酿酒工艺”）就不去 */ const tt = /^.{0,2}[的之]|^[和与及、，·—-]/.test(cut) ? row.short : cut;
     /* 资料名后面跟的“重点”两个字，整篇可以一起换成别的，或者不要 */ const title = fm.ts != null && /重点$/.test(tt) && tt.length - 2 + fm.ts.length >= 2 ? tt.slice(0, -2) + fm.ts : tt;
-    const d = await B.draw(row, { ...pos, stop, sty, top, ...(lay && row.mode === "F" && { lay }), ...(fm.k && { tune: { k: fm.k } }), mode: row.mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
+    const d = await B.draw(row, { ...pos, stop, sty, top, ...(lay && (row.mode === "F" || lay === "E") && { lay }), ...(fm.no && { num: fm.no }), ...(fm.kind && row.mode === "F" && { kind: fm.kind }), ...(fm.k && { tune: { k: fm.k } }), mode: row.mode, title, ctx: { ex: x.ex, city: x.a && x.a !== "全国" ? x.a : "这个城市", tabs, at, day, ...(p ? { photo: { src: B.url(p.path), y: p.y, logo: p.kind === "logo" } } : {}) } });
     const b = await stage(); b.innerHTML = d.html; const e = b.firstElementChild; e.querySelectorAll("svg.ink").forEach((s) => s.remove());
     const lim = () => e.querySelector(".bd").getBoundingClientRect().bottom; await ready(b);
     for (const [q, w, c] of d.ink) e.querySelectorAll(q.split(",").map((s) => ".bd " + s).join(",")).forEach((n) => { if ([...n.getClientRects()].some((r) => r.width > 8 && r.bottom < lim() + 4)) n.dataset.ink = JSON.stringify({ k: w, c }); });
     /* 体检要看的：底下空了百分之几，这张管的那一截有多少字没放上图，有没有拆开一道题，是不是这份资料的最后一张 */
     const bdh = e.querySelector(".bd").getBoundingClientRect().height, chk = { gap: bdh ? Math.round((d.left / bdh) * 100) : 0, ...d.lost, ...(d.torn ? { torn: 1 } : {}), ...(d.half ? { half: 1 } : {}), ...(d.next ? {} : { end: 1 }) };
+    /* 画面是按 1080 宽记的，排版的纸是 1242 宽 */ const bd = e.querySelector(".bd").getBoundingClientRect(), pg = e.getBoundingClientRect(), kx = 1080 / pg.width, box = { x: (bd.left - pg.left) * kx, y: (bd.top - pg.top) * kx, w: bd.width * kx, h: bd.height * kx };
     const s = absorb(Sc.flat(e, { group: ".top,.tool,.gn,.pill,.nb", gn: () => "b", src: (v) => v })); b.innerHTML = "";
-    s.used = d.used; s.chk = chk; s.next = d.next; s.from = d.from; return s;
+    if (lay === "E") oneBox(s, box);
+    s.used = d.used; s.chk = chk; s.next = d.next; s.from = d.from; if (d.kind) { s.kind = d.kind; s.has = d.has; } return s;
   };
   const DONE = "这份资料前面几张已经把内容排完了，这张可以删掉，或者换一段内容";
   /** 一张知识点或时政。同一份资料前面还有图的，接着它停的地方排：中间不丢字，也不重 */
@@ -83,7 +85,7 @@ const Dt = (() => {
     return lay(gap ? { a } : { ...e, cont: true });
   };
   /** 体检用：从任意位置起排一张，不管这一篇里有什么 */
-  const flow = (row, pos, sty, x, top = "", lay = autoLay(row, sty)) => { const p = line.then(() => layK(row, pos, 0, sty, x, top, undefined, { lay })); line = p.catch(() => {}); return p; };
+  const flow = (row, pos, sty, x, top = "", lay = autoLay(row, sty), more = {}) => { const p = line.then(() => layK(row, pos, 0, sty, x, top, undefined, { lay, ...more })); line = p.catch(() => {}); return p; };
 
   /* ---------- 卷子 ---------- */
   const PAP = new Map(); let mods = null;
@@ -110,6 +112,32 @@ const Dt = (() => {
   };
 
   /** 铺满整张的底，算背景；盖在照片上的遮罩记住是哪张照片的 */
+  /* 宽松：上下挨着的一行行字并成一个文本框，整页的字就在一个框里改，不用一段一段对齐。表格、图、图注还是各自一块。
+     每一段自己的粗细、颜色记成这一段的样子（rg），排版时每行从哪个字开始照旧记着（lb），画出来和并之前一行不差 */
+  const RGK = [["c", "c"], ["b", "b"], ["u", "u"], ["ud", "ud"], ["dk", "k"], ["hl", "h"], ["hr", "hr"], ["gr", "gr"], ["tk", "tk"], ["i", "i"]];
+  const joinText = (r, bx) => {
+    const base = r.reduce((a, e) => (e.tx.length > a.tx.length ? e : a)), T = { ...Sc.clone(r[0]), x: bx.x, w: bx.w + 0.5, y: r[0].y, h: r.at(-1).y + r.at(-1).h - r[0].y, a: "left", c: base.c, b: base.b };
+    for (const k of ["nw", "k", "ks", "lb", "rg", "i", "u", "ud", "dk", "hl", "hr", "gr", "tk", "ti"]) delete T[k];
+    let tx = ""; const rg = [], at = [];
+    for (const e of r) {
+      const o = tx ? tx.length + 1 : 0, own = {}; if (tx) tx += "\n";
+      for (const [a, z] of RGK) if (a === "c" || a === "b" ? e[a] !== T[a] : e[a] != null) own[z] = e[a];
+      if (Object.keys(own).length) rg.push({ p: [o, o + e.tx.length], ...own });
+      for (const g of e.rg || []) rg.push({ ...g, p: [g.p[0] + o, g.p[1] + o] });
+      for (const v of e.lb?.at || []) at.push(v + o); tx += e.tx;
+    }
+    T.tx = tx; if (rg.length) T.rg = rg; T.lb = { at, sig: Sc.pinSig(T) }; return T;
+  };
+  const oneBox = (s, bx) => {
+    const ok = (e) => e.t === "text" && !e.v && !e.bx && !e.pre && !e.ls && !e.ts && e.y >= bx.y - 6 && e.y + e.h <= bx.y + bx.h + 8 && e.x >= bx.x - 3 && e.x + e.w <= bx.x + bx.w + 6;
+    const out = []; let run = null;
+    for (const e of s.els) {
+      const p = run?.at(-1);
+      if (ok(e) && p && Math.abs(e.fs - p.fs) < 0.05 && e.f === p.f && Math.abs(e.lh - p.lh) < 0.01 && Math.abs(e.y - p.y - p.h) < 3) run.push(e);
+      else if (ok(e)) out.push((run = [e])); else { run = null; out.push(e); }
+    }
+    s.els = out.map((r) => (Array.isArray(r) ? (r.length > 1 ? joinText(r, bx) : r[0]) : r));
+  };
   const absorb = (s) => {
     while (s.els[0]?.t === "shape" && s.els[0].k === "rect" && s.els[0].w > 1070 && s.els[0].h > 1430 && !s.els[0].bd && !s.els[0].mask && s.els[0].op == null) { const e = s.els.shift(); if (e.c) { s.bg.c0 = e.c; s.bg.l = []; } if (e.raw) s.bg.l = [e.raw, ...(s.bg.l || [])]; }
     for (const e of s.els) if (e.src?.startsWith(location.origin)) e.src = e.src.slice(location.origin.length);
