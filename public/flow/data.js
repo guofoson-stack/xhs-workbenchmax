@@ -18,7 +18,9 @@ const Dt = (() => {
   const paperOf = (k) => B.kit().papers.find((p) => p.id === parts(k)[1]);
   /* 资料只有两种：通用的 c:名字；这个考试自己的、或者从别的考试拿过来的 o:名字。卷子是 yt、zt，都算考试自己的 */
   const lent = (id, x) => B.kit().lends.some((l) => l.exam_id === x.id && l.ref === id);
-  const srcType = (r, x) => (!r.exam_id ? "c:" + r.label : r.exam_id === x.id || lent(r.src || r.id, x) ? "o:" + r.label : "");
+  /* 类目通用的资料：一个类目都没勾的所有考试都带；勾了类目的，只有那几个类目下的考试带。别的类目的考试想用，可以“借用” */
+  const inCat = (r, x) => !r.cats?.length || (!!x.cat && r.cats.includes(x.cat));
+  const srcType = (r, x) => (!r.exam_id ? (inCat(r, x) ? "c:" + r.label : lent(r.src || r.id, x) ? "o:" + r.label : "") : r.exam_id === x.id || lent(r.src || r.id, x) ? "o:" + r.label : "");
   const mineP = (p, x) => (p.exam_id ? p.exam_id === x.id : p.exam === x.n) || lent(p.id, x);
   const catOf = (k, x) => { if (isY(k)) { const p = paperOf(k); return p && mineP(p, x) ? p.kind : ""; } const r = rowOf(k); return r ? srcType(r, x) : ""; };
   /** 图顶上那排页签：自己起的名字顶掉最像的那一个 */

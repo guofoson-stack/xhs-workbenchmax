@@ -35,6 +35,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
       }
     }
     if (b.city !== undefined) run("update exams set city = ? where id = ?", cityOf(b.city), e.id);
+    if (b.cat_id !== undefined) {
+      const cat = b.cat_id ? get<{ id: string }>("select id from cats where id = ?", String(b.cat_id)) : null;
+      if (b.cat_id && !cat) throw new HttpError(400, "该类目已不存在，请刷新后重试");
+      run("update exams set cat_id = ? where id = ?", cat?.id ?? null, e.id);
+    }
     if (b.short !== undefined) run("update exams set short_name = ? where id = ?", String(b.short).trim().slice(0, 24) || null, e.id);
     // 还在做的笔记，标题正文里写的考试名一起换。图上的打开时自动换
     const now = namesOf({ exam_id: e.id, exam_name: e.name }).ex;

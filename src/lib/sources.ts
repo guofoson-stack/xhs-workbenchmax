@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { COVER_DIR, all, get, newId, parseJsonCol, run, tx } from "@/lib/db";
-import { ANSWERS, labelOf, maybePaper } from "@/lib/factory";
+import { ANSWERS, catsBySource, labelOf, maybePaper } from "@/lib/factory";
 import { textOf } from "@/lib/reader/blocks";
 import { HttpError, type User } from "@/lib/session";
 import { KIND_LABEL, READER, TEXT_KINDS, type Kind, type PieceBody, type PieceRow, type Source, type SourceDetail, type SourcePage } from "@/lib/sourceTypes";
@@ -45,7 +45,7 @@ const mayDelete = (s: { created_by: string | null }, me: User) => me.role === "a
 /** 大约能出几张：题一张 6 到 7 道，知识点一张五六百字，图占四分之一张 */
 const cardsOf = (s: SourceDb) => Math.max(1, Math.round(s.kind === "quiz" ? s.qs / 6.6 : s.total / 580 + s.pics / 4));
 
-const toSource = (s: SourceDb, me: User): Source => ({
+const toSource = (s: SourceDb, me: User, cats?: Map<string, string[]>): Source => ({
   id: s.id,
   name: s.name,
   format: s.format,
@@ -67,6 +67,7 @@ const toSource = (s: SourceDb, me: User): Source => ({
   label: labelOf(s),
   exam_id: s.exam_id ?? "",
   exam: s.exam_id ? (s.exam ?? "已经删掉的考试") : "",
+  cats: s.exam_id ? [] : (cats?.get(s.id) ?? []),
   stale: s.format !== "Word" && s.ver < READER,
   maybe: maybePaper(s),
   file: s.file ?? "",
@@ -84,7 +85,8 @@ export async function listSources(me: User): Promise<Source[]> {
   for (const s of all<{ id: string }>("select id from sources where status = 'loading' and created_at < datetime('now','localtime','-2 hours')")) await removeSource(s.id);
   // 被新读法换掉的，没有笔记再用了就清掉（回收站里的笔记还能找回，也算在用）
   for (const s of all<{ id: string }>("select id from sources where past = 1 and paper is null and not exists (select 1 from tickets t where t.spec like '%' || sources.id || '%')")) await removeSource(s.id);
-  return all<SourceDb>(`${SQL} where s.status <> 'loading' and s.past = 0 order by s.created_at desc, s.name`).map((s) => toSource(s, me));
+  const cats = catsBySource();
+  return all<SourceDb>(`${SQL} where s.status <> 'loading' and s.past = 0 order by s.created_at desc, s.name`).map((s) => toSource(s, me, cats));
 }
 
 export function sourceDb(id: string) {
@@ -107,7 +109,7 @@ const toPiece = (p: PieceDb): PieceRow => ({ n: p.n, page: p.page, t: p.type, bo
 export function sourceOf(id: string, me: User): SourceDetail {
   const s = sourceDb(id);
   return {
-    source: toSource(s, me),
+    source: toSource(s, me, catsBySource()),
     pages: all<SourcePage & Record<string, unknown>>("select page, path, w, h from source_pages where source_id = ? order by page", id),
     pieces: all<PieceDb & Record<string, unknown>>("select n, page, type, body, orig, off, warn from pieces where source_id = ? order by n", id).map(toPiece),
   };
@@ -193,6 +195,15 @@ function refresh(id: string, rows: { t: Kind; body: PieceBody; off: number; warn
 }
 
 /** 存拆好的内容，图后面一页一页传。同一份资料已经有了就返回以前那份；以前是旧读法读的，传完就换成这份新的 */
+/** 给哪几个类目用：只留真有的类目 */
+const catsIn = (v: unknown) => {
+  const have = new Set(all<{ id: string }>("select id from cats").map((c) => c.id));
+  return [...new Set((Array.isArray(v) ? v : []).map((x) => str(x, 40)).filter((x) => have.has(x)))];
+};
+const setCats = (id: string, cats: string[]) => {
+  run("delete from source_cats where source_id = ?", id);
+  for (const c of cats) run("insert into source_cats (source_id, cat_id) values (?,?)", id, c);
+};
 export async function createSource(b: Record<string, unknown>, me: User) {
   const list = Array.isArray(b.pieces) ? (b.pieces as Record<string, unknown>[]) : [];
   const pages = Math.trunc(num(b.pages));
@@ -217,6 +228,9 @@ export async function createSource(b: Record<string, unknown>, me: User) {
       id, name, b.format === "Word" ? "Word" : "PDF", (twin ? twin.label : labelIn(b.label)) || null, exam, b.kind === "quiz" ? "quiz" : "note", pages, fp, Math.trunc(num(b.total)), str(b.missing, 500) || null, pageList(b.blank), pageList(b.ocr), READER, hash || null, twin?.id ?? null, me.id,
     );
     rows.forEach((r, n) => run("insert into pieces (source_id, n, page, type, body, off, warn) values (?,?,?,?,?,?,?)", id, n, r.page, r.t, JSON.stringify(r.body), r.off, r.warn));
+    // 换掉旧的那份时，给哪几个类目用也照旧
+    if (twin) run("insert into source_cats (source_id, cat_id) select ?, cat_id from source_cats where source_id = ?", id, twin.id);
+    else if (!exam) setCats(id, catsIn(b.cats));
   });
   return { id, name, existed: false, again: !!twin && !fixed(twin.id), kept: !!twin && fixed(twin.id), exam_id: exam ?? "" };
 }
@@ -364,8 +378,11 @@ export function patchSource(id: string, b: Record<string, unknown>, me: User) {
       // 变成通用的，或者归了那个考试，就不用再“拿过来”了
       if (exam) run("delete from lends where ref = ? and exam_id = ?", id, exam);
       else run("delete from lends where ref = ?", id);
+      if (exam) run("delete from source_cats where source_id = ?", id);
     });
   }
+  // 类目通用的给哪几个类目用。空的是所有类目
+  if (b.cats !== undefined && !get<{ exam_id: string | null }>("select exam_id from sources where id = ?", id)?.exam_id) tx(() => setCats(id, catsIn(b.cats)));
   // 不是卷子，或者收错了要改回来
   if (b.paper === false) run("update sources set paper = '-', past = 0 where id = ?", id);
   if (b.status === "ready") finishUpload(id, me);

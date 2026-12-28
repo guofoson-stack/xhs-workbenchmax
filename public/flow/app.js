@@ -25,8 +25,8 @@ const isY = Dt.isY, nm = Dt.name, MAX = 17, cleanLb = (v) => v.replace(/[\s~:：
 const fresh = () => ({ f: 3, ex: "", far: 1, pick: {}, offs: {}, chs: {}, sty: "", pap: "", vers: null, v: 0, at: 0, cov: null, sc: {}, ed: {}, seen: {}, tset: 0 });
 let S = { step: 1, q: "", area: null, cat: "", up: [], load: 0 }, n0 = fresh(), past = [], fut = [], PICS = {};
 const N = () => n0, note = () => B.note(), kit = () => B.kit(), can = () => !note() || note().can_edit;
-const exams = () => kit().exams.map((e) => ({ id: e.id, n: e.name, ex: e.short || e.name, a: e.city || "全国", who: e.who, by: e.by }));
-let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.k === kit() && xc.id === o.exam_id && xc.nm === o.exam) return xc.x; const x = exams().find((e) => e.id === o.exam_id) || { id: o.exam_id, n: o.exam, ex: o.ex, a: o.city || "全国", who: "", by: [] }; xc = { k: kit(), id: o.exam_id, nm: o.exam, x }; return x; };
+const exams = () => kit().exams.map((e) => ({ id: e.id, n: e.name, ex: e.short || e.name, a: e.city || "全国", cat: e.cat || "", at: e.at || "", who: e.who, by: e.by }));
+let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.k === kit() && xc.id === o.exam_id && xc.nm === o.exam) return xc.x; const x = exams().find((e) => e.id === o.exam_id) || { id: o.exam_id, n: o.exam, ex: o.ex, a: o.city || "全国", cat: "", at: "", who: "", by: [] }; xc = { k: kit(), id: o.exam_id, nm: o.exam, x }; return x; };
 /* 存：停下来一会儿就存一次。画面大，只在真的变了的时候才发 */
 let sent = "", st0 = 0;
 const pack = () => {
@@ -476,7 +476,7 @@ const uType = (u) => (u.k === "k" ? u.sc + ":" + u.lb : u.k), took = (t) => { co
 const linesOf = async (u, say) => { if (u.lines) return u.lines; if (/\.docx$/i.test(u.f.name)) { u.word = await B.readWord(u.f); return (u.lines = u.word.lines); } if (/\.doc$/i.test(u.f.name)) throw Error("这是老格式的 .doc，在 Word 里另存为 .docx 再传"); if (!/\.pdf$/i.test(u.f.name) && u.f.type !== "application/pdf") throw Error("只认 PDF 和 Word（.docx）"); return (u.lines = await B.pdfLines(u.f, say)); };
 /** 知识点：读字、分段，存进内容库 */
 const saveSrc = async (u) => {
-  const x = X(), name = u.n.replace(/\.(pdf|docx)$/i, "").slice(0, 60), more = { label: u.lb, exam_id: u.sc === "o" ? x.id : "" }, say = (t) => { if (u.why !== t) { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; else if (S.step === 4) draw(); } };
+  const x = X(), name = u.n.replace(/\.(pdf|docx)$/i, "").slice(0, 60), more = { label: u.lb, exam_id: u.sc === "o" ? x.id : "", ...(u.sc !== "o" && x.cat && { cats: [x.cat] }) }, say = (t) => { if (u.why !== t) { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; else if (S.step === 4) draw(); } };
   const r = u.word || /\.docx$/i.test(u.n) ? await B.saveWord(u.word || (u.word = await B.readWord(u.f)), name, more) : await B.savePdf(u.f, name, say, more); u.src = r.id; u.old = 0; u.fix = 0; let pre = r.again ? "用新的读法重新读了，旧的那份已经换掉。" : r.kept ? "用新的读法重新读了。旧的那份你们改过字，先留着，不要了就删掉。" : "";
   /* 以前传过的不动它原来的名字和归属。是别的考试的，就拿过来用 */
   if (r.existed) { u.fix = 1; pre = "以前传过，直接用那份。"; if (r.exam_id && r.exam_id !== x.id) { await B.api("/api/wb/lends", { json: { exam_id: x.id, ref: r.id, on: true } }); pre = `${exName(r.exam_id)}传过这份，直接拿过来用了。`; } }

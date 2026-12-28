@@ -40,7 +40,7 @@ export interface Settings {
   gapDays: number; // 几天内不重复用同一段内容
   imgType: "PNG" | "JPG"; // 出图格式
   imgQuality: "高" | "标准"; // 出图质量
-  needCheck: boolean; // 新资料要有人核对过才能拿来做图
+  mustCheck: boolean; // 新资料要有人核对过才能拿来做图。默认不拦：传完就能用，拿不准的地方出图后提醒（旧的 needCheck 默认是拦，换了名字，旧设置不再算数）
   aiMark: boolean; // 代码读不懂的格式允许用 AI 标行
   offCombos: string[]; // 关掉的样式和排版搭配，比如 H2C
   designUrl: string; // 做封面页「打开稿定」的链接，可以换成团队模板的地址
@@ -72,7 +72,7 @@ const DEFAULTS: Settings = {
   gapDays: 7,
   imgType: "PNG",
   imgQuality: "高",
-  needCheck: true,
+  mustCheck: false,
   aiMark: true,
   offCombos: ["H2C", "H2D", "H6C"],
   designUrl: "https://www.gaoding.com",
@@ -113,7 +113,7 @@ export function readSettings(): Settings {
     gapDays: Math.max(1, count(saved.gapDays, DEFAULTS.gapDays)),
     imgType: saved.imgType === "JPG" ? "JPG" : "PNG",
     imgQuality: saved.imgQuality === "标准" ? "标准" : "高",
-    needCheck: saved.needCheck ?? DEFAULTS.needCheck,
+    mustCheck: saved.mustCheck ?? DEFAULTS.mustCheck,
     aiMark: saved.aiMark ?? DEFAULTS.aiMark,
     offCombos: Array.isArray(saved.offCombos) ? saved.offCombos.map(String) : DEFAULTS.offCombos,
     designUrl: saved.designUrl || DEFAULTS.designUrl,

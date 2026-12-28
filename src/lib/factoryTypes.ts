@@ -96,8 +96,10 @@ export interface Row {
   short: string;
   /** 叫什么：公基、行测、企业文化……同名的排在同一行 */
   label: string;
-  /** 只给哪个考试用，空着是所有考试通用 */
+  /** 只给哪个考试用，空着是类目通用 */
   exam_id: string;
+  /** 类目通用的资料给哪几个类目用。空的是所有类目通用 */
+  cats: string[];
   /** 资料改过就会变，用来判断要不要重排 */
   rev: string;
   segs: Seg[];
@@ -150,6 +152,8 @@ export interface ExamRow {
   city: string;
   /** 笔试哪天，没录是空的 */
   date: string;
+  /** 归在哪个类目，没归的是空的 */
+  cat: string;
   photos: number;
   facts: string[];
   /** 联网查过没有 */
@@ -179,9 +183,11 @@ export interface Kit {
   today: { sty: string | null; lay: string | null; cov: string | null; exam_id: string | null; who: string; mine: boolean; id: string }[];
   papers: PaperInfo[];
   photos: Photo[];
-  exams: { id: string; name: string; short: string; city: string; who: string; by: string[] }[];
+  exams: { id: string; name: string; short: string; city: string; cat: string; at: string; who: string; by: string[] }[];
+  /** 类目，按素材库里的先后 */
+  cats: { id: string; name: string }[];
   /** 还没核对、或者没分类的资料 */
-  wait: { id: string; name: string; label: string; exam_id: string; ok: boolean }[];
+  wait: { id: string; name: string; label: string; exam_id: string; cats: string[]; ok: boolean }[];
   /** 别的考试的资料、卷子，哪个考试拿去用了 */
   lends: { exam_id: string; ref: string }[];
   hits: Hit[];

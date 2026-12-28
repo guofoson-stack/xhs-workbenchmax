@@ -65,7 +65,7 @@ export function PickBar({ p, n, unit, children }: { p: ReturnType<typeof usePick
       <button className="gh sm" onClick={p.all ? p.clear : p.pickAll}>
         {p.all ? "取消全选" : `全选 ${n} ${unit}`}
       </button>
-      <span className="text-muted">{on ? `选了 ${on} ${unit}` : "勾上几份，可以一起处理"}</span>
+      <span className="text-muted">{on ? `已选 ${on} ${unit}` : "勾选后可批量处理"}</span>
       {children}
     </div>
   );

@@ -10,7 +10,7 @@ import type { ExamRow } from "@/lib/factoryTypes";
 
 /** 热点：最近要考的考试，按笔试日期排 */
 export default function HotPage() {
-  const { d, err, load } = useLoad<{ exams: ExamRow[]; today: string }>("/api/wb/exams");
+  const { d, err, load } = useLoad<{ exams: ExamRow[]; cats: { id: string; name: string }[]; today: string }>("/api/wb/exams");
   const [sel, setSel] = useState("");
   const [dlg, setDlg] = useState<{ t: "add" } | { t: "edit" } | { t: "del" } | null>(null);
   const [act, busy, bad] = useAct();
@@ -142,6 +142,7 @@ export default function HotPage() {
       )}
       {dlg?.t === "add" && (
         <AddExam
+          cats={d.cats}
           onClose={() => setDlg(null)}
           onDone={(id) => {
             setSel(id);
@@ -150,7 +151,7 @@ export default function HotPage() {
           }}
         />
       )}
-      {dlg?.t === "edit" && e && <AddExam old={e} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
+      {dlg?.t === "edit" && e && <AddExam old={e} cats={d.cats} onClose={() => setDlg(null)} onDone={() => (setDlg(null), load())} />}
       {dlg?.t === "del" && e && <Del kind="exam" items={[{ id: e.id, name: e.name }]} onClose={() => setDlg(null)} onDone={() => setSel("")} />}
     </>
   );

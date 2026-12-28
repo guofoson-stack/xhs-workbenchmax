@@ -5,11 +5,13 @@ import { useBusy } from "./useBusy";
 
 /** tag 是猜出来的叫什么、给谁用；ask 是没认准，要人看一眼 */
 type Row = { name: string; state: "wait" | "run" | "ok" | "old" | "bad"; say: string; id?: string; tag?: { label: string; exam_id: string }; ask?: boolean };
+/** 在哪个类目里传的：认成通用的资料就归到这个类目 */
+type Into = { id: string; name: string } | null;
 const CHIPS = ["公基", "行测", "时政", "企业文化", "本地时政", "特色知识", "省情", "市情"];
 const TONE = { wait: "text-muted", run: "text-ink", ok: "text-[#1e6b45]", old: "text-[#8a5200]", bad: "text-brand" };
 
 /** 传资料：可以一次选几份，一份一份读 */
-export default function Upload({ exams, labels, onClose, onDone }: { exams: { id: string; name: string }[]; labels: string[]; onClose: () => void; onDone: (ids: string[], open: boolean) => void }) {
+export default function Upload({ exams, labels, cat = null, exam = "", onClose, onDone }: { exams: { id: string; name: string }[]; labels: string[]; cat?: Into; exam?: string; onClose: () => void; onDone: (ids: string[], open: boolean) => void }) {
   const box = useRef<HTMLDialogElement>(null);
   const stop = useRef(false);
   const live = useRef(true);
@@ -29,12 +31,12 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
 
   async function start(list: File[]) {
     if (busy || !list.length) return;
-    if (list.some((f) => /\.doc$/i.test(f.name))) return setErr("老格式的 .doc 读不了，先在 Word 里另存为 .docx 再传。");
+    if (list.some((f) => /\.doc$/i.test(f.name))) return setErr("暂不支持旧版 .doc 格式，请在 Word 中另存为 .docx 后上传。");
     const files = list.filter((f) => f.type === "application/pdf" || /\.(pdf|docx)$/i.test(f.name));
-    if (!files.length) return setErr("这里只收 PDF 和 Word。");
+    if (!files.length) return setErr("仅支持 PDF 和 Word 文件。");
     setErr("");
     stop.current = false;
-    const now: Row[] = files.map((f) => ({ name: f.name.replace(/\.(pdf|docx)$/i, "").slice(0, 60), state: "wait", say: "排队" }));
+    const now: Row[] = files.map((f) => ({ name: f.name.replace(/\.(pdf|docx)$/i, "").slice(0, 60), state: "wait", say: "等待中" }));
     const set = (i: number, r: Partial<Row>) => {
       now[i] = { ...now[i], ...r };
       setRows([...now]); // 切走了也记着，回来看到的不会一直是“正在存”
@@ -44,27 +46,29 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
     const { guessSource } = await import("@/lib/reader/guess");
     for (const [i, f] of files.entries()) {
       if (stop.current) {
-        set(i, { state: "bad", say: "没传" });
+        set(i, { state: "bad", say: "未上传" });
         continue;
       }
-      set(i, { state: "run", say: "正在打开" });
+      set(i, { state: "run", say: "正在读取" });
       try {
         const word = /\.docx$/i.test(f.name) ? await import("@/lib/reader/word") : null;
         const doc = word ? await word.readWord(f) : null;
         // 先读出字来，猜这份叫什么、给谁用；PDF 只读这一次，下面存的时候接着用
         const g = await guessSource(now[i].name, doc ? doc.lines : await pdfLines(f, (say) => set(i, { say })), exams, labels);
-        const more = { label: g.label, exam_id: g.exam_id };
+        // 在某个考试下面传的：认不出归属就算这个考试的专属资料。认成通用的，归到当前类目
+        const exam_id = g.exam_id || (exam && !g.sure ? exam : "");
+        const more = { label: g.label, exam_id, ...(!exam_id && cat && { cats: [cat.id] }) };
         const r = word ? await word.uploadWord(doc!, now[i].name, more) : await uploadPdf(f, now[i].name, (say) => set(i, { say }), () => stop.current, more);
-        set(i, r.existed ? { state: "old", say: r.name === now[i].name ? "已经传过，不用再传" : `已经传过，叫“${r.name}”`, id: r.id } : { state: "ok", say: "again" in r && r.again ? "用新的读法重新读了，旧的已经换掉，去核对" : "kept" in r && r.kept ? "用新的读法重新读了。旧的那份改过字，先留着，不要了就删掉" : "读好了，去核对", id: r.id });
+        set(i, r.existed ? { state: "old", say: r.name === now[i].name ? "该文件已上传过，无需重复上传" : `该文件已上传过，名称为“${r.name}”`, id: r.id } : { state: "ok", say: "again" in r && r.again ? "已按新的识别方式重新读取，并替换旧版本" : "kept" in r && r.kept ? "已按新的识别方式重新读取。旧版本有人工修改，暂时保留，可手动删除" : "已读取，可直接使用", id: r.id });
         // 新传的：猜的名字和归属摆出来，不对当场改
-        if (!r.existed && !("again" in r && r.again) && !("kept" in r && r.kept)) set(i, { tag: more, ask: !g.sure });
+        if (!r.existed && !("again" in r && r.again) && !("kept" in r && r.kept)) set(i, { tag: { label: more.label, exam_id }, ask: false });
         // 是真题或押题卷的，直接收成卷子，题目和答案配在一起
         const p = await (await import("@/lib/reader/paper")).toPaper(r.id, { exams });
         if (p !== "no") set(i, { tag: undefined, ask: false });
-        if (typeof p === "object") set(i, { state: "ok", id: undefined, say: `是一份${p.kind === "zt" ? "历年真题" : "押题卷"}，已经收成卷子。认出 ${p.all} 道题，能用 ${p.good} 道` });
-        else if (p === "exam") set(i, { state: "old", id: undefined, say: "是一份卷子。关掉这个框，在它名字旁边点“收成卷子”，选好给哪个考试用" });
+        if (typeof p === "object") set(i, { state: "ok", id: undefined, say: `识别为${p.kind === "zt" ? "历年真题" : "押题卷"}，已归入试卷。共识别 ${p.all} 道题，可用 ${p.good} 道` });
+        else if (p === "exam") set(i, { state: "old", id: undefined, say: "识别为试卷，但未能确定所属考试。请关闭本窗口，在该资料名称旁点击“转为试卷”并选择考试" });
       } catch (e) {
-        set(i, { state: "bad", say: e instanceof Stopped ? "停下了，没有保存" : (e as Error).message });
+        set(i, { state: "bad", say: e instanceof Stopped ? "已停止，未保存" : (e as Error).message });
       }
     }
     const ids = now.flatMap((r) => (r.id ? [r.id] : []));
@@ -72,17 +76,17 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
   }
 
   /** 改叫什么、给谁用，当场存 */
-  const put = (i: number, json: { label?: string; exam_id?: string }) => {
+  const put = (i: number, json: { label?: string; exam_id?: string; cats?: string[] }) => {
     const r = rows[i];
     if (!r?.id || !r.tag) return;
-    setRows((l) => l.map((x, k) => (k === i ? { ...x, tag: { ...x.tag!, ...json }, ask: false } : x)));
-    api(`/api/sources/${r.id}`, { method: "PATCH", json }).then(() => onDone([], false), (e: Error) => setErr(`“${r.name}”没改成：${e.message}`));
+    setRows((l) => l.map((x, k) => (k === i ? { ...x, tag: { label: json.label ?? x.tag!.label, exam_id: json.exam_id ?? x.tag!.exam_id }, ask: false } : x)));
+    api(`/api/sources/${r.id}`, { method: "PATCH", json }).then(() => onDone([], false), (e: Error) => setErr(`“${r.name}”修改失败：${e.message}`));
   };
 
   return (
     <dialog
       ref={box}
-      aria-label="传一份资料"
+      aria-label="上传资料"
       className="m-auto w-[min(560px,94vw)] rounded-xl p-[22px] text-ink backdrop:bg-black/55"
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return; // 选文件时点了取消，也会冒到这里，不能把框关掉
@@ -91,9 +95,9 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
       }}
     >
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-bold">传一份资料</h2>
+        <h2 className="text-lg font-bold">上传资料</h2>
         <button type="button" className="btn-ghost" onClick={() => (busy ? (stop.current = true) : onClose())}>
-          {busy ? "停下" : "关闭"}
+          {busy ? "停止" : "关闭"}
         </button>
       </div>
       <label
@@ -106,7 +110,7 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
           void start([...e.dataTransfer.files]);
         }}
       >
-        点这里选 PDF 或 Word，或者把文件拖进来。可以一次选几份
+        拖拽文件到此处，或点击选择。支持 PDF、Word，可一次选择多份
         <input
           type="file"
           accept=".pdf,.docx"
@@ -138,13 +142,13 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
               <span className={TONE[r.state]}>{r.say}</span>
               {r.tag && r.id && (
                 <span className={`flex w-full flex-wrap items-center gap-2 pt-1.5 text-[13.5px] ${r.ask ? "text-[#8a5200]" : "text-muted"}`}>
-                  {r.ask ? (r.tag.label ? "没认出给哪个考试用，选一下：" : "没认出是哪一类，起个名字：") : "猜的，不对就改："}
+                  自动归类结果，可修改：
                   <input
-                    aria-label={`${r.name}叫什么`}
+                    aria-label={`${r.name}的栏目名称`}
                     className="input !min-h-9 !w-28 !py-1 !text-sm"
                     list="up-labels"
                     maxLength={12}
-                    placeholder="比如 企业文化"
+                    placeholder="栏目，如 企业文化"
                     defaultValue={r.tag.label}
                     key={r.tag.label}
                     onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && e.currentTarget.blur()}
@@ -154,11 +158,11 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
                       else e.target.value = r.tag!.label;
                     }}
                   />
-                  <select aria-label={`${r.name}谁能用`} className="input !min-h-9 !w-auto !max-w-[220px] !py-1 !text-sm" value={r.tag.exam_id} onChange={(e) => put(i, { exam_id: e.target.value })}>
-                    <option value="">所有考试通用</option>
+                  <select aria-label={`${r.name}的适用范围`} className="input !min-h-9 !w-auto !max-w-[220px] !py-1 !text-sm" value={r.tag.exam_id} onChange={(e) => put(i, e.target.value ? { exam_id: e.target.value } : { exam_id: "", ...(cat && { cats: [cat.id] }) })}>
+                    <option value="">{cat ? `“${cat.name}”类目通用` : "类目通用"}</option>
                     {exams.map((x) => (
                       <option key={x.id} value={x.id}>
-                        只给 {x.name}
+                        仅限 {x.name}
                       </option>
                     ))}
                   </select>
@@ -168,7 +172,7 @@ export default function Upload({ exams, labels, onClose, onDone }: { exams: { id
           ))}
         </ul>
       )}
-      <p className="mt-3 text-[13px] text-muted">读文字、看图认字、分段都在你这台电脑上完成，不联网。扫描件也能传，一页要几秒到十几秒。{busy ? "读完之前别关这个页面。" : "同一份传两次只留一份，以前读得不好的会换成新读的。真题和押题卷会自动认出来，收到下面的卷子里。"}</p>
+      <p className="mt-3 text-[13px] text-muted">文字读取、图片识别和分段均在本机完成，不联网。扫描件也可上传，每页约需几秒到十几秒。{busy ? "读取完成前请勿关闭本页面。" : "同一文件重复上传只保留一份。上传后即可使用，无需逐份核对。"}</p>
     </dialog>
   );
 }

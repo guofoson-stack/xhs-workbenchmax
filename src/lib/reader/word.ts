@@ -289,7 +289,7 @@ async function quiz(lines: string[]): Promise<Quiz[] | null> {
 }
 
 /** 存进内容库 */
-export async function uploadWord(w: Word, name: string, more: Record<string, string> = {}) {
+export async function uploadWord(w: Word, name: string, more: Record<string, unknown> = {}) {
   const total = w.lines.join("").replaceAll(PIC, "").replace(/\s/g, "").length;
   const r = await api<{ id: string; name: string; existed: boolean }>("/api/sources", { json: { name, format: "Word", kind: w.kind, pages: 1, total, missing: "", blank: [], pieces: w.pieces, ...more } });
   if (r.existed) return r;

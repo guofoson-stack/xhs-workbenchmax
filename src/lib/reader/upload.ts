@@ -122,7 +122,7 @@ async function hashOf(file: File) {
 }
 
 /** 读一份 PDF 并存进内容库。读文字、认图、拆段都在这台电脑的浏览器里做，不联网 */
-export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean, more: Record<string, string> = {}): Promise<{ id: string; name: string; existed: boolean; again?: boolean; kept?: boolean }> {
+export async function uploadPdf(file: File, name: string, say: (s: string) => void, stopped: () => boolean, more: Record<string, unknown> = {}): Promise<{ id: string; name: string; existed: boolean; again?: boolean; kept?: boolean }> {
   const pdf = await loadPdf(file);
   const { doc, task } = pdf;
   const halt = () => {

@@ -95,8 +95,8 @@ function Set() {
         <div className="card st">
           <h2>审核</h2>
           <label className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-            <input type="checkbox" checked={s.needCheck} onChange={(e) => save({ needCheck: e.target.checked })} />
-            <span>新资料要有人核对过，才能拿来做图。</span>
+            <input type="checkbox" checked={s.mustCheck} onChange={(e) => save({ mustCheck: e.target.checked })} />
+            <span>新资料须经人工核对后才能用于出图。不勾选时，上传后即可使用，存疑内容在出图后提示。</span>
           </label>
           <p className="mut">每篇笔记发布前由管理员看一次整篇。</p>
           <div>

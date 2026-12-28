@@ -105,7 +105,7 @@ export function Ask({ title, text, yes, onYes, onClose }: { title: string; text:
             {yes}
           </button>
           <button className="gh" onClick={onClose}>
-            先不了
+            取消
           </button>
         </div>
       </div>

@@ -271,8 +271,16 @@ export const maybePaper = (s: { name: string; kind: string; label: string | null
   !s.paper && !/时政/.test(s.name + (s.label ?? "")) && (s.answers >= 15 || (/真题|押题|模拟卷|试卷/.test(s.name) && s.answers + s.qs >= 15));
 
 /** 能拿来做图的资料。extra 是这篇已经用到的，后来改回没核对也还能显示 */
+/** 每份通用资料给哪几个类目用 */
+export function catsBySource(): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const r of all<{ source_id: string; cat_id: string }>("select source_id, cat_id from source_cats where cat_id in (select id from cats)")) m.set(r.source_id, [...(m.get(r.source_id) ?? []), r.cat_id]);
+  return m;
+}
+export const catRows = () => all<{ id: string; name: string }>("select id, name from cats order by pos, name");
 export function rowsOf(extra: string[] = []): Row[] {
-  const check = readSettings().needCheck;
+  const check = readSettings().mustCheck;
+  const cats = catsBySource();
   const srcs = all<SrcDb & { status: string; past: number; ver: number; format: string; paper: string | null; answers: number; qs: number }>(
     `select s.id, s.name, s.kind, s.subject, s.area, s.label, s.exam_id, s.status, s.past, s.ver, s.format, s.paper, ${ANSWERS} as answers,
        (select count(*) from pieces p where p.source_id = s.id and p.off = 0 and p.type = 'q') as qs,
@@ -289,7 +297,7 @@ export function rowsOf(extra: string[] = []): Row[] {
       segCache.set(s.id, c);
     }
     const label = labelOf(s);
-    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", rev: s.rev, ...(s.past && { past: true }), ...(s.format !== "Word" && s.ver < READER && { stale: true }), ...(maybePaper(s) && { maybe: true }), ...(s.past && s.paper && { paper: s.paper }) };
+    const base = { src: s.id, from: s.name, label, exam_id: s.exam_id ?? "", cats: s.exam_id ? [] : (cats.get(s.id) ?? []), rev: s.rev, ...(s.past && { past: true }), ...(s.format !== "Word" && s.ver < READER && { stale: true }), ...(maybePaper(s) && { maybe: true }), ...(s.past && s.paper && { paper: s.paper }) };
     const mk = (mode: Mode, name: string, short: string, segs: Seg[]): Row[] => (segs.length ? [{ ...base, key: s.id + mode, mode, name, short, segs, ...(mode === "F" && c.chs.length > 1 && { chs: c.chs }), ...(mode === "F" && c.lay !== "B" && { lay: c.lay }), ...(mode === "F" && c.fit && { fit: c.fit }) }] : []);
     const isNews = label.includes("时政");
     const news = isNews ? label : s.name.slice(0, 10);
@@ -309,7 +317,7 @@ export function guessCity(name: string): string {
   return m && !/^(全国|国家|中国|军队|联考|统考|中央)/.test(m[1]) ? m[1] : "";
 }
 const NEXT = /笔试/;
-export function examRow(e: { id: string; name: string; short_name: string | null; city: string | null; info: string | null; exam_time: string | null; features: string | null; researched_at: string | null; created_by: string | null }, photos: Map<string, number>, me: User): ExamRow {
+export function examRow(e: { id: string; name: string; short_name: string | null; city: string | null; cat_id?: string | null; info: string | null; exam_time: string | null; features: string | null; researched_at: string | null; created_by: string | null }, photos: Map<string, number>, me: User): ExamRow {
   const info = parseInfo(e.info);
   const rows = info?.timeline.filter((r) => isCurrent(r.basis) && r.date && NEXT.test(r.event) && !/确认|成绩|准考证|大纲/.test(r.event)) ?? [];
   const m = /(20\d\d)[年.\-/](\d{1,2})[月.\-/](\d{1,2})/.exec(e.exam_time ?? "");
@@ -327,22 +335,30 @@ export function examRow(e: { id: string; name: string; short_name: string | null
     : e.features
       ? [e.features.slice(0, 120)]
       : [];
-  return { id: e.id, name: e.name, short: e.short_name || shortExam(e.name), city, date, photos: photos.get(city) ?? 0, facts, checked: !!e.researched_at, can_delete: me.role === "admin" || e.created_by === me.id };
+  return { id: e.id, name: e.name, short: e.short_name || shortExam(e.name), city, date, cat: e.cat_id ?? "", photos: photos.get(city) ?? 0, facts, checked: !!e.researched_at, can_delete: me.role === "admin" || e.created_by === me.id };
 }
 export function examRows(me: User): ExamRow[] {
   const photos = new Map(all<{ city: string; n: number }>("select city, count(*) as n from photos group by city").map((r) => [r.city, r.n]));
   const today = todayStr();
-  return all<Parameters<typeof examRow>[0]>("select id, name, short_name, city, info, exam_time, features, researched_at, created_by from exams")
+  return all<Parameters<typeof examRow>[0]>("select id, name, short_name, city, cat_id, info, exam_time, features, researched_at, created_by from exams")
     .map((e) => examRow(e, photos, me))
     .sort((a, b) => Number(!!a.date && a.date < today) - Number(!!b.date && b.date < today) || Number(!a.date) - Number(!b.date) || a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
 }
 /** 还不能直接用的资料：没核对过的 */
 function waitRows(): Kit["wait"] {
-  const check = readSettings().needCheck;
+  const check = readSettings().mustCheck;
+  const cats = catsBySource();
   return all<Omit<SrcDb, "rev"> & { status: string }>("select id, name, kind, subject, area, label, exam_id, status from sources where status <> 'loading' and past = 0 order by created_at desc")
-    .map((s) => ({ id: s.id, name: s.name, label: labelOf(s), exam_id: s.exam_id ?? "", ok: !check || s.status === "ok" }))
+    .map((s) => ({ id: s.id, name: s.name, label: labelOf(s), exam_id: s.exam_id ?? "", cats: s.exam_id ? [] : (cats.get(s.id) ?? []), ok: !check || s.status === "ok" }))
     .filter((s) => !s.ok);
 }
+/** 每个考试最近一次做笔记是哪天。没做过的按建考试那天算 */
+export const examUsedAt = () =>
+  new Map(
+    all<{ id: string; at: string }>(
+      "select e.id, coalesce((select max(date(t.created_at)) from tickets t where t.exam_id = e.id and t.status <> 'dropped'), date(e.updated_at)) as at from exams e",
+    ).map((r) => [r.id, r.at ?? ""]),
+  );
 /** 今天谁在做哪个考试，和考试是谁建的 */
 function examTeam() {
   const by = new Map<string, string[]>();
@@ -417,6 +433,7 @@ export const styleAvg = () => Object.fromEntries(all<{ sty: string; n: number }>
 export function kitOf(me: User, except = "", extra: string[] = []): Kit {
   const s = readSettings();
   const team = examTeam();
+  const usedAt = examUsedAt();
   return {
     rows: rowsOf(extra),
     uses: all<Use & { owner_id: string | null } & Record<string, unknown>>(
@@ -433,7 +450,8 @@ export function kitOf(me: User, except = "", extra: string[] = []): Kit {
     ).map(({ owner_id, who, ...t }) => ({ ...t, who: who ?? "同事", mine: owner_id === me.id })),
     papers: listPapers(me, except),
     photos: photoRows(),
-    exams: examRows(me).map(({ id, name, short, city }) => ({ id, name, short, city, who: team.who.get(id) ?? "", by: team.by.get(id) ?? [] })),
+    exams: examRows(me).map(({ id, name, short, city, cat }) => ({ id, name, short, city, cat, at: usedAt.get(id) ?? "", who: team.who.get(id) ?? "", by: team.by.get(id) ?? [] })),
+    cats: catRows(),
     wait: waitRows(),
     lends: all<{ exam_id: string; ref: string }>("select exam_id, ref from lends"),
     hits: hitRows(me).filter((h) => !h.wait),

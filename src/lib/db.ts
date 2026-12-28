@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { CATS, guessCat } from "@/lib/cats";
 import { WORKBENCH_HOME } from "@/lib/config";
 
 /**
@@ -323,6 +324,20 @@ create table if not exists lends (
   primary key (exam_id, ref)
 );
 
+-- 类目：教招、公务员、国企……考试归在一个类目下（exams.cat_id）
+create table if not exists cats (
+  id text primary key,
+  name text not null unique,
+  pos integer not null default 0
+);
+
+-- 通用资料给哪几个类目用。一行都没有的是所有类目通用
+create table if not exists source_cats (
+  source_id text not null references sources(id) on delete cascade,
+  cat_id text not null,
+  primary key (source_id, cat_id)
+);
+
 -- 回收站：删掉的东西原样抄一份，留 30 天。data 是它在各张表里的行（JSON），ref 是原来的编号
 create table if not exists trash (
   id text primary key,
@@ -432,6 +447,16 @@ function migrate(d: Database) {
   if (!colsOf("tickets").has("draft")) d.exec("alter table tickets add column draft text");
   // 考试在哪个城市，用来带出地标照片
   if (!colsOf("exams").has("city")) d.exec("alter table exams add column city text");
+  // 考试归哪个类目。类目表是空的就建好常用的，旧考试按名字认一遍，认不出的先空着
+  if (!colsOf("exams").has("cat_id")) d.exec("alter table exams add column cat_id text");
+  if (!d.prepare("select 1 from cats limit 1").get()) {
+    CATS.forEach(([id, name], i) => d.prepare("insert into cats (id, name, pos) values (?,?,?)").run(id, name, i));
+    const cats = CATS.map(([id, name]) => ({ id, name }));
+    for (const e of d.prepare("select id, name from exams where cat_id is null").all()) {
+      const c = guessCat(String(e.name), cats);
+      if (c) d.prepare("update exams set cat_id = ? where id = ?").run(c, String(e.id));
+    }
+  }
   // 视图每次启动重建，保证带上新字段
   d.exec("drop view if exists element_view;" + ELEMENT_VIEW);
   const cols = new Set(d.prepare("pragma table_info(exams)").all().map((r) => String(r.name)));

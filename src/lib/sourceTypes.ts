@@ -39,9 +39,11 @@ export interface Source {
   can_delete: boolean;
   /** 叫什么：公基、行测、企业文化…… */
   label: string;
-  /** 只给哪个考试用，空着是所有考试通用 */
+  /** 只给哪个考试用，空着是类目通用 */
   exam_id: string;
   exam: string;
+  /** 类目通用的资料给哪几个类目用。空的是所有类目通用 */
+  cats: string[];
   /** 旧读法读的，换成新读法会更准 */
   stale: boolean;
   /** 像一份真题或押题卷，但是按普通资料收的 */
