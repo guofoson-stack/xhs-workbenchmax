@@ -18,6 +18,7 @@ export const FAMS: Record<Sty, string[]> = {
   H4: HAND,
   H5: ["WB Wenkai", ...HAND],
   H6: ["WB Hand8", ...HAND],
+  H7: ["WB Wenkai", "WB Xiaolai", ...HAND],
   T1: ["WB Sans"],
   T2: ["WB Wenkai", ...HAND],
   T3: ["WB Serif", "WB Sans"],

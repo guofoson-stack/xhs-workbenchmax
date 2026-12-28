@@ -9,6 +9,8 @@ export interface Ctx {
   at: number;
   /** 12月23日周三 */
   day: string;
+  /** 平7 右边的标签：这份资料的几章（时政是几个月），和这张图在第几个。没有章节的不给，用上面那四个页签 */
+  chs?: { list: string[]; at: number };
   /** 顶上的图和它上下挪到哪里（0 到 1）。logo 是标志：完整放着，不裁 */
   photo?: { src: string; y: number; logo?: boolean };
 }
@@ -55,6 +57,33 @@ export const topOf = (sty: string, top: string, c: Ctx) => {
   if (top === "B") return lite.B(c, cs, 1);
   if (top === "F") return gn(c, cs, 1);
   return pens(cs, 1);
+};
+/* ---------- 平7 右边的彩色标签 ---------- */
+/** 一章一种颜色：深的写小标题，中的做标签和标题底色，浅的做提示和表头的底 */
+const TABC = [["#c9584a", "#f3b8ae", "#fdf0ed"], ["#b9791c", "#f4d196", "#fdf5e6"], ["#4f8a52", "#b5d6ae", "#eff7ed"], ["#2f7a9a", "#a5cfdf", "#ebf5f9"], ["#6f59a8", "#c4b7e2", "#f3f0fa"], ["#b04f7d", "#ecb9d0", "#fcf0f5"]];
+/** 标签最多 6 个，一个名字最多 8 个字（连着的数字算一个） */
+const [TAB_N, TAB_LEN] = [6, 8];
+const units = (s: string) => s.match(/\d+|./gu) ?? [];
+/** 章节名缩成标签上的几个字：去掉编号，太长的只留前半句 */
+export const tabName = (s: string) => {
+  let t = s.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim();
+  t = t.replace(/^(第[一二三四五六七八九十\d]+[部分章节篇编讲]+|[（(][一二三四五六七八九十\d]+[）)]|[一二三四五六七八九十]+、|\d+[.、．]|高频考点\d+[:：])\s*/, "").replace(/[（(][^（）()]*[）)]$|[:：]$/, "").trim() || t;
+  for (const cut of [/[、，,：:；;].*$/, /(概述|概况|常识)$/, /(?<=^.{2,})[与及].*$/]) if (units(t).length > TAB_LEN) t = t.replace(cut, "").trim();
+  const u = units(t);
+  return u.length > TAB_LEN ? u.slice(0, TAB_LEN - 1).join("") + "…" : t;
+};
+/** 纸的右边露出来的标签，现在这一章的压在纸上面，别的被纸盖住一截。inner 是纸里面的东西 */
+export const sidePage = (c: Ctx, inner: string) => {
+  const { list, at } = c.chs ?? { list: c.tabs, at: c.at };
+  const from = Math.max(0, Math.min(at - 2, list.length - TAB_N));
+  const l = list.slice(from, from + TAB_N).map((t) => units(tabName(t)));
+  const long = Math.max(...l.map((u) => u.length));
+  const [top, gap] = [96, 12];
+  const h = Math.floor(Math.min((1656 - top - 60 - gap * (l.length - 1)) / l.length, Math.max(236, long * 33 + 24)));
+  const fs = Math.min(27, Math.floor((h - 20) / long / 1.2));
+  const tab = l.map((u, i) => `<div class="tb${from + i === at ? " on" : ""}" style="top:${top + i * (h + gap)}px;height:${h}px;background:${TABC[(from + i) % 6][1]}"><span style="font-size:${fs}px">${u.map(esc).join("<br>")}</span></div>`);
+  const [d, m, ti] = TABC[at % 6];
+  return `${tab.filter((_, i) => from + i !== at).join("")}<div class="pg7" style="--h:${d};--m:${m};--ti:${ti};--ul:${m}">${pens([K, d, "#d8443a", B, m], 1)}${inner}</div>${tab[at - from] ?? ""}`;
 };
 /** 顶上的横幅：这个考试自己的图，或者它那个城市的地标照片。还没有照片就是一条纯色底，不印提示字（提示字会跟着下载下来，还会被标题压住）。照片多大都行，裁成一条，上下的位置在照片库里挪；标志不裁，完整放在浅底上 */
 const BAN: Record<string, number> = { T1: 182, T2: 236, T3: 210 };

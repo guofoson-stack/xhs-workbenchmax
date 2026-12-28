@@ -1,6 +1,6 @@
 "use client";
 import { bare, isShortFact, isShortQuiz, type Block, type Fact } from "./blocks";
-import { B, R, Y, banner, esc, memoFoot, memoHead, topOf, type Ctx } from "./chrome";
+import { B, R, Y, banner, esc, memoFoot, memoHead, sidePage, topOf, type Ctx } from "./chrome";
 import { FORM, margin, news, type News } from "./forms";
 import type { Lay, Mode, Sty, Top } from "./meta";
 import { FAMS, loadFonts, stage } from "./stage";
@@ -44,7 +44,7 @@ const INK: Partial<Record<Sty, Mark[]>> = {
   H5: [[".h1 span", "u", B], [".a", "h", "#ffe98f"], [".w", "h", "#ffe98f"]],
   H6: [[".h1 span", "h", "#bfe0ff"], [".a", "h", Y], [".w", "u", R]],
 };
-const inkNews = (s: Sty): Mark[] => (s.startsWith("M") ? [] : s === "H2" ? [[".op .ok i", "o", R]] : [[".op .ok", "o", s === "T3" ? "#b3382c" : R]]);
+const inkNews = (s: Sty): Mark[] => (s.startsWith("M") ? [] : s === "H2" || s === "H7" ? [[".op .ok i", "o", R]] : [[".op .ok", "o", s === "T3" ? "#b3382c" : R]]);
 
 const over = (b: HTMLElement) => b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 2;
 const free = (b: HTMLElement) => Math.max(0, b.getBoundingClientRect().bottom - Math.max(0, ...[...b.children].map((e) => e.getBoundingClientRect().bottom)));
@@ -98,10 +98,13 @@ function blank(a: Ask) {
   const { sty, ctx, title } = a;
   const e = document.createElement("div");
   const memo = sty.startsWith("M");
-  e.className = `p ${sty} ${memo ? "mm" : sty.startsWith("H") ? "hh" : "tt1"} v11 m${a.top || "C"} ${a.mode === "F" ? `F F${a.lay}` : "Z"}`;
+  e.className = `p ${sty} ${memo ? "mm" : sty === "H7" ? "hs" : sty.startsWith("H") ? "hh" : "tt1"} v11 m${a.top || "C"} ${a.mode === "F" ? `F F${a.lay}` : "Z"}`;
+  const sheet = `<div class="sheet"><div class="in"><div class="tt"><span><span data-k="X">${esc(ctx.ex)}</span><b data-k="T">${esc(title)}</b></span></div><div class="bd"></div></div></div>`;
   e.innerHTML = memo
     ? `<div class="in">${memoHead(sty, ctx, title, a.sub || "知识点整理")}<div class="bd"></div>${memoFoot(sty)}</div>`
-    : `${sty.startsWith("H") ? topOf(sty, a.top, ctx) : banner(sty, ctx, title)}<div class="sheet"><div class="in"><div class="tt"><span><span data-k="X">${esc(ctx.ex)}</span><b data-k="T">${esc(title)}</b></span></div><div class="bd"></div></div></div>`;
+    : sty === "H7"
+      ? sidePage(ctx, sheet)
+      : (sty.startsWith("H") ? topOf(sty, a.top, ctx) : banner(sty, ctx, title)) + sheet;
   if (a.tune?.k && /^#[0-9a-f]{6}$/i.test(a.tune.k)) e.style.setProperty("--k", a.tune.k);
   stage().replaceChildren(e);
   fitTitle(e, sty);
@@ -276,7 +279,12 @@ function layNews(a: Ask, bd: HTMLElement) {
   const t = a.mode === "S" ? "S" : "Q";
   const l = a.facts!.filter(t === "S" ? isShortFact : isShortQuiz).slice(0, 60);
   const list = (u: Fact[]) => u.flatMap<News>((x, i) => [...(t === "S" && x.ym && (!i || u[i - 1].ym !== x.ym) ? [{ t: "h1" as const, s: x.ym }] : []), { ...x, t }]);
-  const put = (u: Fact[]) => ((bd.innerHTML = news(list(u))), !over(bd));
+  const put = (u: Fact[]) => {
+    bd.innerHTML = news(list(u));
+    // 平7 圈的是选项的字母，圈比字母宽，后面留一点空，不压住选项的第一个字
+    if (a.sty === "H7") bd.querySelectorAll(".op i").forEach((i) => i.after(" "));
+    return !over(bd);
+  };
   let [lo, hi] = [0, l.length];
   while (lo < hi) {
     const m = (lo + hi + 1) >> 1;
@@ -361,7 +369,7 @@ function ink(pg: HTMLElement, marks: Mark[]) {
 const textOf = (a: Ask) => {
   const b = (a.blocks ?? []).slice(0, 110).map((x) => x.s + (x.lab ?? "") + (x.g?.flat().join("") ?? "") + (x.o?.map((o) => o.s).join("") ?? ""));
   const f = (a.facts ?? []).slice(0, 60).map((x) => x.ym + x.d + x.f + x.s + x.o.join("") + x.x);
-  return a.title + a.ctx.ex + a.ctx.city + a.ctx.day + a.ctx.tabs.join("") + bare([...b, ...f].join(""));
+  return a.title + a.ctx.ex + a.ctx.city + a.ctx.day + a.ctx.tabs.join("") + (a.ctx.chs?.list.join("") ?? "") + bare([...b, ...f].join(""));
 };
 /** 排一张。字体没到先等字体，量出来才准 */
 export async function draw(a: Ask): Promise<Drawn> {

@@ -18,7 +18,7 @@ const Img = ({ k, name }: { k: string; name: string }) => (
   </span>
 );
 
-/** 样式和版式：知识点 14 种样式，卷子 16 种版式。样图里的字是举例，不是真资料 */
+/** 样式和版式：知识点 15 种样式，卷子 16 种版式。样图里的字是举例，不是真资料 */
 export default function StylesPage() {
   const { d, err, load, put } = useLoad<{ kit: Kit }>("/api/wb/kit");
   const [see, setSee] = useState<[string, string] | null>(null);

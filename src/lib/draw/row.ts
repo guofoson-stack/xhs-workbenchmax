@@ -78,14 +78,33 @@ const queue = <T,>(f: () => Promise<T>) => {
   line = p.catch(() => {});
   return p;
 };
+/** 平7 右边的标签：一级标题两个以上就用一级，不然用二级，和选章节时分的一样（factory.ts 的 chapters） */
+const chsOf = (L: PieceRow[], a: number): Ctx["chs"] => {
+  const heads = ["h1", "h2"].map((t) => L.filter((r) => r.t === t)).find((l) => l.length > 1);
+  return heads && { list: heads.map((r) => r.body.s), at: Math.max(0, heads.findLastIndex((r) => r.n <= a)) };
+};
+/** 时政的标签写月份：资料里“2026年10月时政”这样的标题两个以上就照标题，没有就照每条自己的日期 */
+const monthsOf = (all: PieceRow[], a: number): Ctx["chs"] => {
+  const of = (ym: (r: PieceRow) => string | undefined) => {
+    const l = all.flatMap((r) => {
+      const m = !r.off && ym(r);
+      return m ? [{ n: r.n, m }] : [];
+    });
+    return l.filter((x, i) => x.m !== l[i - 1]?.m);
+  };
+  const byHead = of((r) => (/^h[12]$/.test(r.t) ? r.body.s.match(/(?:\d{4}年)?(\d{1,2}月)(?!\d)/)?.[1] : undefined));
+  const l = byHead.length > 1 ? byHead : of((r) => toFact(r)?.ym.replace(/^\d{4}年/, ""));
+  return l.length > 1 ? { list: l.map((x) => x.m), at: Math.max(0, l.findLastIndex((x) => x.n <= a)) } : undefined;
+};
 export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise<DrawnRow> {
   const all = await piecesOf(row);
-  const { sty, mode, title, ctx } = o;
+  const { sty, mode, title } = o;
   const top = canTop(sty) ? (o.top ?? "") : "";
   if (mode !== "F") {
     // 时政的速记和题目：一条一条排，放满为止。没放上的第一条就是下一张的起点
     const [stop, not] = [o.stop ?? Infinity, new Set(o.not ?? [])];
     const F = all.map((r) => toFact(r)).filter((x) => x !== null).filter((x) => (mode === "S" ? isShortFact(x) : isShortQuiz(x)) && x.n >= o.a && !not.has(x.n));
+    const ctx: Ctx = { ...o.ctx, chs: monthsOf(all, F[0]?.n ?? o.a) };
     const d = await queue(() => draw({ sty, lay: "B", top, mode, title, ctx, tune: o.tune, facts: F.filter((x) => x.n < stop) }));
     const on = new Set(d.used);
     const first = F.find((x) => !on.has(x.n));
@@ -116,6 +135,7 @@ export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise
   const up = rows[0] && !/^h[12]$/.test(rows[0].t) ? L.slice(0, i0).findLast((r) => /^h[12]$/.test(r.t)) : undefined;
   if (up) blocks.unshift({ n: up.n, t: up.t as "h1" | "h2", s: up.body.s + "（续）", cr: true });
   // 标题底下那行小字写这张图在哪一章。太长的放不下，就还写“知识点整理”
+  const ctx: Ctx = { ...o.ctx, chs: chsOf(L, rows[0]?.n ?? o.a) };
   const chap = L.slice(0, i0 + 1).findLast((r) => r.t === "h1")?.body.s.replace(/\[[^\]]*\]/g, "").trim() ?? "";
   const d = await queue(() => draw({ sty, lay: o.lay ?? "B", top, mode, title, ...(chap && chap.length <= 20 && chap !== title && { sub: chap }), ctx, tune: o.tune, blocks }));
   const { n, part } = d.laid!;

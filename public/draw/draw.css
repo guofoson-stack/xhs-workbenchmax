@@ -726,3 +726,35 @@ td:first-child{font-weight:700;text-align:left}
 .ban .lgb img{display:block;height:72%;width:56%;object-fit:contain}
 .T1 .ban.lgo .lgb{justify-content:flex-start;padding-left:60px}.T1 .ban.lgo .lgb img{width:22%}.T1 .ban.lgo .bt{left:26%}
 .T2 .ban.lgo{-webkit-mask-image:none}.T2 .ban.lgo .lgb{align-items:flex-start;padding-top:14px;background:none}.T2 .ban.lgo .lgb img{height:56%}
+/* 平7 彩色侧边标签：灰底上一张右边圆角的白纸，标签从纸后面伸出来。--h --m --ti 是这一章的深、中、浅三种颜色，写在 .pg7 上（chrome.ts 的 sidePage） */
+.p.H7{--sans:'WB Sans';--k:#d0392f;--g2:#2b67a8;--ln:#dfe2e6;--mu:#6b6c72;--hl:#fff0a8;--hw:#dfeaf6;--b:#2b67a8;--fs:25px;--u:35.5px;--top:64px;--px:46px;background:#e4e7eb;font-family:'WB Wenkai';font-weight:500}
+.H7 .pg7{position:absolute;left:0;top:0;bottom:0;right:62px;background:#fff;border-radius:0 26px 26px 0;box-shadow:3px 0 14px #0000002e;display:flex;flex-direction:column}
+.H7 .tb{position:absolute;right:6px;width:80px;padding-left:24px;display:flex;align-items:center;justify-content:center;border-radius:0 18px 18px 0;box-shadow:0 2px 6px #00000022;font-family:var(--sans);font-weight:500;line-height:1.2;text-align:center;color:#5b5b60}
+.H7 .tb.on{right:0;width:86px;font-weight:800;color:#2b2b2e}
+.H7 .sheet{background:none}
+.p.H7 .in{z-index:auto}
+.H7.v11 .in{padding-bottom:22px}
+.H7.v11 .tt{height:88px;line-height:80px;font-size:54px;font-family:'WB Xiaolai';color:#26262a}
+.H7 .tt b{color:var(--h)}
+.p.H7.v11 .h1{font-size:calc(var(--fs) + 4px)}
+.p.H7.F.v11 .bd .h1{background:none;padding:0;border:0;margin-bottom:3px}
+.p.H7.F.v11.FC .bd .h1{color:inherit}
+.p.H7.F.v11 .bd .h1 span,.p.H7.Z.v11 .h1 span{display:inline-block;background:var(--m)!important;color:#26262a!important;border:0!important;border-radius:8px!important;padding:0 18px!important;font-family:'WB Xiaolai'}
+.p.H7.F.v11 .bd :is(.h2,.h3){font-weight:500;-webkit-text-stroke:.5px;color:var(--h)}
+.p.H7.F.v11.FD .bd>.h2{background:var(--ti);border-radius:8px}
+.p.H7.F.v11 .bd :is(th,td.f,.ex2,.rh,.lh,.tp>i){font-weight:500}
+.p.H7.F.v11 .bd :is(.rh,.lh,.ex2){color:var(--h)}
+.p.H7.F.v11 .bd .lh{border-right-color:var(--m)}
+.p.H7.F.v11 .bd .a{background:var(--ti);border-bottom:3px solid var(--m)}
+.p.H7.F.v11 .bd .w{background:none;text-decoration:underline;text-decoration-color:#7db0de;text-decoration-thickness:3px;text-underline-offset:6px}
+.p.H7.F.v11 .bd .tp{background:var(--ti);border:0;border-radius:12px;padding:3px 16px;margin:calc(var(--g) + 4px) 0 4px}
+.p.H7.F.v11 .bd .tp>i{color:var(--h);margin-right:12px}
+.p.H7.v11 .bd .tp>span{color:inherit}
+.p.H7.F.v11 .bd :is(td,th){border:1.5px solid var(--m)!important;padding:2px 8px}
+.p.H7.F.v11 .bd th{background:var(--ti);color:var(--h)}
+.p.H7.Z .q:not(.sn){border-bottom:1.5px dashed var(--m)!important}
+.p.H7.Z .st .an,.p.H7.Z .op .ok{color:var(--k)}
+.p.H7.Z .st>i,.p.H7.Z .e>i{color:var(--h)}
+.p.H7.v11 .op i{margin-right:0}
+/* 一行一个选项的，右边留一个字：拆成元素时字母后面的点是补上去的，会宽一点，刚好占满一行的会多折一行 */
+.p.H7.v11 .op.one>span{padding-right:1em}
