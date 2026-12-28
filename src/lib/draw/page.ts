@@ -31,6 +31,8 @@ export interface Ask {
   tune?: { k?: string };
   blocks?: Block[];
   facts?: Fact[];
+  /** 一组（一道题、一条时政）绝不拆到两张图上。时政排成宽松时用：下一张是从下一条整条开始的，拆开了后半条就丢了 */
+  whole?: boolean;
 }
 
 /** 横线纸和方格纸：每一行都要落在线上 */
@@ -190,7 +192,8 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
       put(l.slice(0, n));
       if (free(bd) > bd.clientHeight * BLANK)
         for (let m = lo; m > g0; m--)
-          if (l[m].grp! % 1 && !l[m].cap && !head(l[m - 1])) {
+          // 宽松一页放得少，一道长题整道挪走会空一大片：放得下几块放几块，题干和选项之间也可以断开
+          if (((a.lay === "E" && !a.whole) || l[m].grp! % 1) && !l[m].cap && !head(l[m - 1])) {
             n = m;
             break;
           }

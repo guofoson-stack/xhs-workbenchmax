@@ -34,7 +34,7 @@ const sceneOf = (k, l, n, x) => new Promise((ok, no) => {
   look();
 });
 /* 元素的编号每次排都不一样，比对前换成第几个 */
-const same = (s) => { const seen = new Map(); return JSON.stringify(s).replace(/"e[0-9a-z]{3,14}"/g, (m) => { if (!seen.has(m)) seen.set(m, seen.size); return `"#${seen.get(m)}"`; }); };
+/* kind、has 是后来加的说明，不算画面，不然和以前的成绩对不上 */ const same = (s) => { const seen = new Map(); return JSON.stringify({ ...s, kind: undefined, has: undefined }).replace(/"e[0-9a-z]{3,14}"/g, (m) => { if (!seen.has(m)) seen.set(m, seen.size); return `"#${seen.get(m)}"`; }); };
 
 /** 要排哪些。知识点每种样式排两遍：整份资料从头连着排到完（看要几张、丢不丢字、拆不拆题），再把每一段单独排一张（平常抽到的就是这样的）。
     每份卷子挑头、中、尾三处 × 每种版式 */
@@ -62,7 +62,7 @@ const runFlow = async (j, upto = 99) => {
   let pos = { a: 0 }, s = null;
   for (let i = 1; pos && i <= upto; i++) {
     try {
-      s = await Dt.flow(j.row, i > 1 ? { ...pos, cont: true } : pos, j.sty, x, "", LAY || undefined);
+      s = await Dt.flow(j.row, i > 1 ? { ...pos, cont: true } : pos, j.sty, x, "", LAY || undefined, OLD.fm);
       out.push({ ...base, at: flowAt(i), ...(await Ck.scene(s, true)), ...s.chk, hash: Ck.hash(same(s)) });
       if (s.next && s.next.a === s.from.a && (s.next.ch || 0) === (s.from.ch || 0)) throw Error("排到这里接不下去了");
       pos = s.next;

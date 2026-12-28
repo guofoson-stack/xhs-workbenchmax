@@ -42,7 +42,7 @@ export interface RowAsk extends Pos {
   lay?: Lay;
   /** 题目的序号：不给是每张图从 1 重新编号，keep 是沿用资料里原来的序号 */
   num?: "keep";
-  /** 这份资料用哪一种内容：q 只要选择题（正确选项标红，不带解析），k 只要考点（不要题），a 原文照排。不给就自己看：题占一半以上的算题库，只出选择题 */
+  /** 这份资料用哪一种内容：q 只要选择题（正确选项标红，不带解析），k 只要考点（不要题），a 原文照排。不给就自己看：题占八成以上的算题库，只出选择题 */
   kind?: Kind;
   /** 整篇一起改的：重点字的颜色 */
   tune?: { k?: string };
@@ -106,12 +106,12 @@ const monthsOf = (all: PieceRow[], a: number): Ctx["chs"] => {
 };
 /* ---------- 内容类型和序号 ---------- */
 const isHead = (r: PieceRow) => /^h[123]$/.test(r.t);
-/** 这份资料里有没有题、有没有考点；不指定时用哪一种：十道题以上、题占一半以上的是题库，只出选择题 */
+/** 这份资料里有没有题、有没有考点；不指定时用哪一种：十道题以上、题占八成以上的是题库，只出选择题。带例题的笔记不算题库，原文照排 */
 function kindsOf(L: PieceRow[], grp: Map<number, number>) {
   const [inQ, out] = [L.filter((r) => grp.has(r.n)), L.filter((r) => !grp.has(r.n) && !isHead(r))];
   const size = (l: PieceRow[]) => l.reduce((s, r) => s + sizeFrom(r), 0);
   const many = new Set(inQ.map((r) => Math.floor(grp.get(r.n)!))).size >= 10;
-  return { q: inQ.length > 0, k: out.length > 0, auto: (many && size(inQ) >= size(out) ? "q" : "a") as Kind };
+  return { q: inQ.length > 0, k: out.length > 0, auto: (many && size(inQ) >= size(out) * 4 ? "q" : "a") as Kind };
 }
 /** 选项那一段里，正确的那一项标红。一段里排了几个选项的，只标那一项 */
 const markRight = (s: string, ans: string) =>
@@ -182,18 +182,26 @@ export async function drawRow(row: Pick<Row, "src" | "rev">, o: RowAsk): Promise
     const ctx: Ctx = { ...o.ctx, chs: monthsOf(all, F[0]?.n ?? o.a) };
     if (o.lay === "E") {
       const use = F.filter((x) => x.n < stop).slice(0, 50);
-      const lay1 = (l: Fact[]) => queue(() => draw({ sty, lay: "E", top, mode: "F", title, ctx, tune: o.tune, blocks: factBlocks(l, mode) }));
+      const lay1 = (l: Fact[]) => queue(() => draw({ sty, lay: "E", top, mode: "F", title, ctx, tune: o.tune, blocks: factBlocks(l, mode), whole: true }));
+      // 一条时政是几块（题干、选项），整条都放上了才算在这张图上。一条也放不下的（比一整张图还长）硬算第一条，不然后面接不下去
+      const onPage = (l: Fact[], r: Drawn) => {
+        const B = factBlocks(l, mode);
+        const got = l.filter((_, i) => B.every((b, k) => b.grp !== i || k < r.laid!.n));
+        return got.length ? got : l.slice(0, 1);
+      };
       let d = await lay1(use);
-      let page = use.filter((x) => d.used.includes(x.n));
+      let page = onPage(use, d);
       // 下一条放不下、底下还空两行以上：往后找一条短的放进来（和原来的排法一样），先放上的记在 not 里，下一张跳过
       if (page.length < use.length && d.left > 130)
         for (const x of use.filter((q) => !page.includes(q)).slice(1, 7)) {
           if (mode === "S" && x.ym !== page[page.length - 1]?.ym) continue;
           const d2 = await lay1([...page, x]);
-          if (new Set(d2.used).size <= page.length) continue;
+          if (onPage([...page, x], d2).length <= page.length) continue;
           [d, page] = [d2, [...page, x]];
           if (d.left <= 130) break;
         }
+      // 画出来的就是这几条：最后再照这几条排一遍，不带放不下的那半条
+      if (page.length < use.length) d = await lay1(page);
       const on = new Set(page.map((x) => x.n));
       const first = F.find((x) => !on.has(x.n));
       const size = page.reduce((n, x) => n + (x.f || x.s).length + x.o.join("").length, 0);
