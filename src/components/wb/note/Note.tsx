@@ -8,6 +8,7 @@ import { Del } from "@/components/wb/del";
 import { Edit, type EditKind } from "@/components/wb/edit";
 import { Dlg, Err, More, Tag, Wait, toast, useAct, useChanged } from "@/components/wb/ui";
 import { api } from "@/lib/api";
+import { guessCat } from "@/lib/cats";
 import { drawRow } from "@/lib/draw/row";
 import { LANES, type NoteFull } from "@/lib/factoryTypes";
 import { fileUrl } from "@/lib/ticketTypes";
@@ -53,7 +54,7 @@ export default function Note({ id }: { id: string | null }) {
   const can = !!note?.can_edit;
   const at = Number(q.get("s") ?? NaN);
   const [first, setFirst] = useState(0);
-  if (note && !first) setFirst(Math.min(9, Math.max(2, note.spec?.far ?? 2))); // 没写第几步，就从上次做到的地方接着
+  if (note && !first) setFirst(note.spec?.vers ? Math.min(9, Math.max(7, note.spec.far ?? 7)) : 1); // 没写第几步：出过图的接着改图或往后，没出过的回到资料配置
   // 交上去的只看第 9 步；别人在做的只看图
   const step = !note ? 1 : note.st > 1 ? 9 : !can ? 7 : at >= 1 && at <= 9 ? at : first;
 
@@ -87,6 +88,7 @@ export default function Note({ id }: { id: string | null }) {
       note: () => cur.current?.note ?? null,
       kit: () => cur.current!.kit,
       lane: () => LANES[cur.current?.note?.st ?? 0],
+      cat: (name) => guessCat(name, cur.current?.kit.cats ?? []),
       api,
       url: fileUrl,
       draw: drawRow,
@@ -101,7 +103,7 @@ export default function Note({ id }: { id: string | null }) {
       size,
       create: async (exam) => {
         const j = await api<{ id: string }>("/api/wb/notes", { json: { exam_id: exam, ...(from ? { again: from } : {}), ...(hit ? { note_id: hit } : {}) } });
-        router.replace(`/note/${j.id}?s=2`);
+        router.replace(`/note/${j.id}?s=1`);
       },
       exam: async (exam) => {
         await flush();
@@ -333,7 +335,7 @@ function Again({ note, n, flow, onClose }: { note: NoteFull; n: NoteApi; flow: F
       await n.flush().catch(() => {});
       if (!same) return router.push(`/note/new?again=${note.id}`);
       const { id } = await api<{ id: string }>("/api/wb/notes", { json: { again: note.id } });
-      router.push(`/note/${id}?s=2`);
+      router.push(`/note/${id}?s=1`);
     });
   return (
     <Dlg title="再来一篇" onClose={onClose}>

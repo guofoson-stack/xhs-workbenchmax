@@ -23,7 +23,7 @@ const isY = Dt.isY, nm = Dt.name, MAX = 17, cleanLb = (v) => v.replace(/[\s~:：
 
 /* ---------- 状态 ---------- */
 const fresh = () => ({ f: 3, ex: "", far: 1, pick: {}, offs: {}, chs: {}, sty: "", pap: "", vers: null, v: 0, at: 0, cov: null, sc: {}, ed: {}, seen: {}, tset: 0 });
-let S = { step: 1, q: "", area: null, cat: "", up: [], load: 0 }, n0 = fresh(), past = [], fut = [], PICS = {};
+let S = { step: 1, q: "", area: null, kc: null, cat: "", up: [], load: 0 }, n0 = fresh(), past = [], fut = [], PICS = {};
 const N = () => n0, note = () => B.note(), kit = () => B.kit(), can = () => !note() || note().can_edit;
 const exams = () => kit().exams.map((e) => ({ id: e.id, n: e.name, ex: e.short || e.name, a: e.city || "全国", cat: e.cat || "", at: e.at || "", who: e.who, by: e.by }));
 let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.k === kit() && xc.id === o.exam_id && xc.nm === o.exam) return xc.x; const x = exams().find((e) => e.id === o.exam_id) || { id: o.exam_id, n: o.exam, ex: o.ex, a: o.city || "全国", cat: "", at: "", who: "", by: [] }; xc = { k: kit(), id: o.exam_id, nm: o.exam, x }; return x; };
@@ -59,7 +59,9 @@ const RENEW = new Map();
 const waits = (t, x = X()) => kit().wait.filter((w) => Dt.srcType(w, x) === t);
 let mc = null; const max = (t) => { const x = X(), o = JSON.stringify([N().offs || {}, N().chs || {}]); if (mc?.k !== kit() || mc.x !== x || mc.o !== o) mc = { k: kit(), x, o, m: {} }; return (mc.m[t] ??= Dt.room(t, x, N().offs, N().chs)); };
 /** 想放几张。没定过的：公基行测各 2 张、时政 1 张、押题卷 2 张，考试自己的资料 1 张，别的 0 张 */
-const wish = (t, n = N()) => n.pick[t] ?? DEF[t] ?? (t[0] === "o" ? 1 : 0);
+/* 专门给这个类目的通用资料（勾了类目的）默认 2 张；所有类目都能用的，除了公基、行测、时政，默认不放 */
+const ofCat = (t) => t[0] === "c" && Dt.rows(t, X()).some((r) => r.cats?.length);
+const wish = (t, n = N()) => n.pick[t] ?? DEF[t] ?? (t[0] === "o" ? 1 : ofCat(t) ? 2 : 0);
 const cnt = (t, n = N()) => (typesOf().includes(t) ? Math.min(wish(t, n), max(t)) : 0), total = () => typesOf().reduce((s, t) => s + cnt(t), 0);
 const today = () => kit().today.filter((u) => u.exam_id === X().id), whoD = (u) => (u ? (u.mine ? "你" : u.who) : ""), useSty = (s) => whoD(today().find((u) => u.sty === s || u.lay === s)), useCov = (v) => whoD(today().find((u) => u.cov === v));
 const hasK = () => typesOf().some((t) => !isP(t) && cnt(t)), hasP = () => cnt("yt") + cnt("zt") > 0, isC = (n = N()) => n.pap[0] === "c", styList = () => STY;
@@ -192,18 +194,26 @@ const btn = (t, a, v = "", c = "gh", x = "") => `<button class="${c}" data-a="${
 const usedTag = (w) => (w ? `<span class="tag t2">${w === "你" ? "你今天用过" : esc(w) + "今天用过"}</span>` : ""), offTag = (c) => (kit().off.includes(c + "B") ? '<span class="tag t2">管理员标了不建议</span>' : c[0] === "T" && noPhoto() ? `<span class="tag t2">还没传图片</span>` : "");
 let tt; const toast = (t) => { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => (e.hidden = true), 4500); };
 const upb = (k, t, c) => `<label class="${c} up">${t}<input type="file" multiple accept=".pdf,.docx" data-up="${k}" aria-label="${esc(t.replace(/<[^>]+>/g, " "))}"></label>`;
-const NAMES = ["选考试", "写文案，挑一版", "图上修改", "选内容", "选版式", "出图", "修改定稿", "标题正文", "审核发布"], GROUP = [["先定", 0, 1], ["首图", 1, 3], ["次图", 3, 7], ["发出去", 7, 9]];
+/* 主线只有四步：新建笔记、图片编辑、标题与正文、审核发布。首图文案、首图修改、版式样式、方案对比是随时能去调的，不去也行。第 4 步并进了第 1 步 */
+const NAMES = ["新建笔记", "首图文案", "首图修改", "资料配置", "版式样式", "方案对比", "图片编辑", "标题与正文", "审核发布"], GROUP = [["准备", [1]], ["出图", [7]], ["可选调整", [2, 3, 5, 6]], ["发布", [8, 9]]];
 
-/* ---------- 1 选考试 ---------- */
-const exCard = (e) => {
-  const have = typesOf(e).filter((t) => t[0] !== "c" && docs(t, e).length).slice(0, 5);
-  return `<div class="exw"><button class="ex" data-a="exam" data-v="${esc(e.id)}"><b>${esc(e.n)}</b><span class="go">${e.id === X()?.id ? "正在做这个" : "选这个"}</span><span class="mut">${e.who ? `${esc(e.who)}建的，` : ""}${e.a === "全国" ? "全国性考试" : "地区" + esc(e.a)}${e.by.length ? `。${e.by.map(esc).join("、")}今天在做` : ""}</span><span class="row">${have.map((t) => `<span class="tag t4">已有${esc(tn(t))}</span>`).join("")}<span class="tag">通用资料都能用</span></span></button><span class="ops">${btn("修改", "xedit", e.id, "lk", `aria-label="修改${esc(e.n)}"`)}${btn("删除", "xdel", e.id, "lk", `aria-label="删除${esc(e.n)}"`)}</span></div>`;
+/* ---------- 1 新建笔记：选择类目、考试名称、资料配置，然后一键出图 ---------- */
+const cats = () => kit().cats || [], catNm = (id) => cats().find((c) => c.id === id)?.name || "";
+/** 开始页现在是哪个类目：有笔记看考试的，没有就看选的，没选过照考试名认 */
+const catNow = () => (X() ? X().cat : (S.kc ?? B.cat(S.q.trim()))) || "";
+const sameEx = (q) => exams().find((e) => e.n === q || e.ex === q);
+const sec = (n, t, hint, body) => `<section class="step"><div class="sh"><span class="no">${n}</span><h2>${t}</h2><span class="mut">${hint}</span></div>${body}</section>`;
+const catChips = () => { const c = catNow(), x = X(); return `<div class="cats" role="group" aria-label="类目">${cats().map((k) => { const m = exams().filter((e) => e.cat === k.id).length; return btn(esc(k.name) + (m ? `<small>${m} 个考试</small>` : ""), "kcat", k.id, "chip", `aria-pressed="${k.id === c}"`); }).join("")}${btn("＋ 新增类目", "kadd", "", "chip add")}</div>${x && !c ? '<p class="mut" style="margin-top:8px">该考试尚未归类，请选择类目，以便自动载入类目通用资料。</p>' : ""}`; };
+const exPick = () => {
+  const x = X(), c = catNow(), q = S.q.trim(), all = exams().filter((e) => (c ? e.cat === c : true) && e.id !== x?.id).sort((a, b) => b.at.localeCompare(a.at) || a.n.localeCompare(b.n, "zh")), hit = q && !(x && q === x.n) ? all.filter((e) => e.n.includes(q) || e.ex.includes(q)) : all, old = hit.slice(0, 5), isNew = q && !sameEx(q) && !(x && q === x.n), a = S.area ?? areaOf(q);
+  return `${isNew ? `<div class="new"><div><b>新考试“${esc(q)}”</b>${c ? `<span class="tag" style="margin-left:8px">${esc(catNm(c))}</span>` : ""}<br><label>所在地区<input id="area" value="${esc(a)}" placeholder="如：揭阳、广东、全国"></label></div>${btn(x ? "新建并切换到该考试" : "确认新建", "newexam", "", "gh")}</div>` : ""}${old.length ? `<div class="row exl"><span class="mut">${x ? "切换到其他考试" : "已有考试"}</span>${old.map((e) => btn(esc(e.n), "exam", e.id, "gh sm")).join("")}${hit.length > old.length ? `<span class="mut">共 ${hit.length} 个，输入名称可筛选</span>` : ""}</div>` : !x && !q ? `<p class="mut">${c ? "该类目下暂无考试，输入考试名称即可新建。" : "请输入考试名称。"}</p>` : ""}`;
 };
-const list1 = () => {
-  const q = S.q.trim(), L = exams(), hit = L.filter((e) => !q || e.n.includes(q) || e.ex.includes(q) || q.includes(e.n) || q.includes(e.ex) || (e.a !== "全国" && q.includes(e.a))), same = L.some((e) => e.n === q || e.ex === q), a = S.area ?? areaOf(q);
-  return `${q && !same ? `<div class="new"><div><b>新建“${esc(q)}”</b><br><label>地区<input id="area" value="${esc(a)}" placeholder="如：揭阳、广东、全国"></label></div>${btn("新建这个考试", "newexam", "", "btn")}</div>` : ""}${hit.length ? `<p class="mut" style="margin-bottom:8px">${q ? "已经有人建过，选中就能用传好的资料" : "最近要考的"}</p>${hit.slice(0, 40).map(exCard).join("")}` : q ? "" : '<p class="mut">还没有考试，输入考试名就能新建。</p>'}`;
+/** 还没定考试时，先看看这个类目有哪些通用资料 */
+const preList = () => { const c = catNow(), fake = { id: "", cat: c }, L = [...new Map(kit().rows.filter((r) => !r.past && !r.exam_id && Dt.srcType(r, fake)).map((r) => [r.src, r])).values()]; return `<div class="two"><div><div class="bh"><h3>类目通用资料</h3><span class="mut">${L.length} 份，确认考试后自动载入</span></div>${L.length ? `<ul>${L.map((r) => `<li class="li pre"><b>${esc(r.label)}</b><div class="src">${esc(r.from)}${r.cats?.length ? "" : ' <span class="tag">全部类目通用</span>'}</div></li>`).join("")}</ul>` : '<p class="mut">该类目暂无通用资料，可在确认考试后上传。</p>'}</div><div><div class="bh"><h3>考试专属资料</h3></div><p class="mut">真题、地方性内容等仅用于单个考试的资料。请先在上方确认考试，再上传。</p></div></div>`; };
+const v1 = () => {
+  const x = X();
+  return `<div class="start"><h1>${x ? "资料配置" : "新建笔记"}</h1>${sec(1, "选择类目", "选定后自动载入该类目的通用资料", `<div id="catbox">${catChips()}</div>`)}${sec(2, "考试名称", x ? "可直接切换到其他考试" : "", `<input id="q" value="${esc(x && !S.qOn ? x.n : S.q)}" placeholder="请输入考试名称，例如 27惠东教师招聘" autocomplete="off" maxlength="40" aria-label="考试名称"><div id="hits">${exPick()}</div>`)}${sec(3, "资料配置", x ? "已自动配置，可直接出图" : "", x ? mats() : preList())}</div>`;
 };
-const v1 = () => `<div class="find"><h2>这篇做哪个考试？</h2><input id="q" value="${esc(S.q)}" placeholder="输入考试名，例如 26揭阳事业单位" autocomplete="off" maxlength="40" aria-label="考试名"><div id="hits">${list1()}</div></div>`;
 
 /* ---------- 2、3 首图 ---------- */
 const covOk = () => { const n = N(), x = X(); if (!n.cov) { n.cov = Cover.make(x.ex, x.a); n.cov.fh = ""; } Cover.reInfo(n.cov); const c = n.cov, l = Cover.vers(c); if (!c.vid || c.vid.slice(0, 2) !== c.type) c.vid = l.find((v) => !useCov(v)) || l[0]; return c; };
@@ -239,7 +249,7 @@ const vc1 = () => {
 };
 const vc2 = () => { covOk(); return '<div id="bd"></div>'; };
 
-/* ---------- 4 选内容 ---------- */
+/* ---------- 资料配置（原来的第 4 步，现在在第 1 步里） ---------- */
 /** 一份资料只要其中几章。勾了的章从开头按原文顺序一张张往下排，不随机抽 */
 const chRow = (id) => kit().rows.find((r) => r.src === id && r.mode === "F" && r.chs);
 const chPick = (id) => {
@@ -248,18 +258,19 @@ const chPick = (id) => {
   if (r.chs.filter((_, i) => n(i)).length < 2) return "";
   return `<details class="chp" data-chp="${esc(id)}" ${S.chOpen === id ? "open" : ""}><summary>${on ? `只要 ${on.length} 章，约 ${sum} 张，接着排` : "只要其中几章"}</summary><div class="chl">${r.chs.map((c, i) => (n(i) ? `<label class="ck"><input type="checkbox" data-ch="${esc(id)},${i}" ${on?.includes(i) ? "checked" : ""}><span>${esc(c)}</span><small class="mut">约 ${n(i)} 张</small></label>` : "")).join("")}<p class="mut">不勾就是整份随机抽。勾了的章会从开头按原文顺序往下排，想讲完就把张数加到上面写的那个数。</p></div></details>`;
 };
-const v2 = () => {
+const mats = () => {
   const n = N(), x = X(), ts = typesOf(x);
   const li = (t) => {
     const d = docs(t), w = waits(t), m = max(t), c = d.length ? cnt(t) : 0, name = esc(tn(t)), many = d.length > 1, us = d.length ? [...new Set(isP(t) ? Dt.papers(t, x, n.offs).flatMap((p) => p.order.map((q) => q.who)) : Dt.rows(t, x, n.offs).flatMap((r) => r.segs.map((s) => Dt.usedBy(`${r.mode}~${r.src}~${s.a}`))))].filter(Boolean) : [];
     const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.stale || y.maybe ? (RENEW.has(y.id) ? ` <span class="tag t2" data-renew-id="${esc(y.id)}">${esc(RENEW.get(y.id))}</span>` : ` <span class="tag t2">${y.maybe ? "像一份卷子，题目和答案分开了" : "以前读的，可以更新"}</span> ${btn(y.maybe ? "收成卷子" : "点一下更新", "renew", y.id, "lk", `aria-label="${y.maybe ? "收成卷子：" : "更新"}${esc(y.n)}"`)}`) : ""}${y.lent ? ` <span class="tag">从${esc(y.lent)}拿来的</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${on && !isP(t) ? chPick(y.id) : ""}${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("还回去", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
     return `<li class="li ${c ? "on" : ""}"><b>${name}</b><div class="src">${d.length ? `${d.map(file).join("")}<span class="mut">${many ? "打勾的才会抽，" : ""}最多 ${m} 张</span> ${us.length ? `<span class="tag t2">${us.map(esc).join("、")}用过一部分，先抽没用过的</span>` : ""}` : `<span class="mut">${wish(t) ? `想放 ${wish(t)} 张，还没有资料` : "还没有资料"}</span>`}${w.map((q) => `<br><span class="tag t2">还没核对</span> ${esc(q.name)} <a class="lk" href="/content/${esc(q.id)}" target="_blank">打开看看</a> ${btn("没问题，能用了", "okdoc", q.id, "lk")}${ops("src", q.id, q.name)}`).join("")}</div>${d.length ? `<div class="num">${btn("−", "num", t + ",-1", "", `aria-label="${name}少一张" ${c ? "" : "disabled"}`)}<output>${c}</output>${btn("+", "num", t + ",1", "", `aria-label="${name}多一张" ${c >= m || total() >= MAX ? "disabled" : ""}`)}</div>` : upb(t, "传" + name, "gh")}</li>`;
   };
-  return `<div class="hd"><h2>要放哪些内容，各几张？</h2><p>资料只分两种：所有考试通用的，和这个考试自己的。不想放的调成 0 张。同一个考试的下一篇会照这次的来。</p></div><div class="two"><div>
-  <div class="bh"><h3>通用资料</h3><span class="mut">所有考试都能用</span>${upb("c:", "传通用资料", "lk")}</div><ul>${ts.filter((t) => t[0] === "c").map(li).join("")}</ul>
-  <div class="bh"><h3>${esc(x.n)} 自己的资料</h3><span class="mut">只给这个考试</span>${upb("o:", "传这个考试自己的", "lk")}${btn("从别的考试拿资料", "lend", "", "lk")}</div><ul>${ts.filter((t) => t[0] !== "c").map(li).join("")}</ul></div>
-  <div>${upb("", "<b>资料拖到这里，或点一下选文件</b><span class='mut'>PDF、Word 都行，一次可以传几份。是知识点还是卷子会自动认，题目和答案分开的一起传</span>", "drop")}
-  <p class="mut" style="margin-top:8px">读文字都在你这台电脑上做，不用 AI。读完存到工作台主机，全组都能用。</p>${S.load ? `<p class="fl">正在读 ${S.load} 份文件，读完之前别关这个页面</p>` : ""}
+  const cn = catNm(x.cat);
+  return `<div class="two"><div>
+  <div class="bh"><h3>类目通用资料</h3><span class="mut">${cn ? `“${esc(cn)}”类目下的考试自动载入` : "所有考试自动载入"}</span>${upb("c:", "上传类目通用资料", "lk")}</div><ul>${ts.filter((t) => t[0] === "c").map(li).join("")}</ul>
+  <div class="bh"><h3>考试专属资料</h3><span class="mut">仅用于 ${esc(x.n)}</span>${upb("o:", "上传专属资料", "lk")}${btn("借用其他考试的资料", "lend", "", "lk")}</div><ul>${ts.filter((t) => t[0] !== "c").map(li).join("")}</ul></div>
+  <div>${upb("", "<b>拖拽文件到此处，或点击上传</b><span class='mut'>支持 PDF、Word，可一次选择多份。自动识别并归类，试卷的题目与答案分开时请一并上传</span>", "drop")}
+  <p class="mut" style="margin-top:8px">每类资料右侧的数字是出图张数，设为 0 即不使用。文字读取在本机完成，不使用 AI；读取后保存到工作台主机，全组共用。</p>${S.load ? `<p class="fl">正在读取 ${S.load} 份文件，完成前请勿关闭本页面</p>` : ""}
   ${S.up.map(upCard).join("")}</div></div>`;
 };
 /** 别的考试的资料和卷子：同一个城市的排前面 */
@@ -380,25 +391,28 @@ const wnLater = () => { clearTimeout(wnT); wnT = setTimeout(() => (window.reques
 const vro = () => { const n = N(), l = lst(); return `<div class="hd"><h2>现在做到这里</h2><p>点图可以放大。</p></div>${n.cov || l.length ? `<div class="whole">${n.cov ? `<button data-a="zoom" data-v="c">${covPic(n.cov)}</button>` : ""}${l.map((k, i) => `<button data-a="zoom" data-v="${n.v},${i}">${page(k)}</button>`).join("")}</div>` : '<p class="mut">还没开始做图。</p>'}`; };
 
 /* ---------- 画 ---------- */
-const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "输入考试名", v ? (v.own ? "用自己的图" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && n.far > 2 && v.vid ? Cover.name(v.vid) : "字号颜色都能调", c && n.far > 3 ? `次图 ${c} 张` : "勾内容，定张数", n.far > 4 && c && n.vers ? [hasK() && SN[n.sty], hasK() && topName(n), hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点一种，卷子一种", n.far > 5 && n.vers ? `选了第 ${n.v + 1} 版` : "3 版挑 1 版", n.far > 7 ? `一共 ${lst().length + 1} 张` : "图上直接改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 个字` : "初稿自动写好", o ? B.lane() : "提交后等审核"]; };
+const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "类目、考试、资料", v ? (v.own ? "自有图片" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && v.vid ? Cover.name(v.vid) : "字号、颜色可调", c ? `次图 ${c} 张` : "", c && n.vers ? [hasK() && SN[n.sty], hasK() && topName(n), hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点、试卷各一种", n.vers ? `方案 ${n.v + 1}` : "三套方案", n.vers ? `共 ${lst().length + 1} 张` : "在图片上直接修改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 字` : "自动生成初稿", o ? B.lane() : "提交后等待审核"]; };
 const foot = () => {
-  const n = N(), s = S.step; if (s === 1 || !can()) return "";
-  const c = total(), miss = typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))), one = isC() && ["yt", "zt"].some((t) => cnt(t) === 1), pr = s === 7 ? problems().filter((p) => p[1] === 7) : [], wn = s === 7 ? wnList() : [];
-  const tip = { 2: n.cov.own ? "用你传的图当首图。" : `选中的是“${Cover.name(n.cov.vid)}”。`, 3: "首图改好了就接着做次图，随时能回来改。", 4: `<b>次图 ${c} 张</b>，加首图一共 ${c + 1} 张。${miss.length ? `${miss.join("、")}还没资料，先不算。` : ""}`, 5: one ? "卷子只有 1 张，放不下答案。想带答案就加到 2 张。" : "知识点和卷子各选一种，出图后还能换。", 6: `现在选的是第 ${n.v + 1} 版。`, 7: pr.length ? `${pr[0][0]}${pr.length > 1 ? `，一共 ${pr.length} 处` : ""}。` : wn.length ? `${esc(wn[0][0])}${wn.length > 1 ? `，一共 ${wn.length} 处要看一眼` : "，看一眼"}。不改也能下载。` : `首图 1 张，次图 ${lst().length} 张，尺寸都是 1242 × 1656。` }[s];
-  return `${btn("上一步", "step", s - 1)}<p>${tip}</p>${s < 4 && n.far < 4 ? btn("先做次图，首图回头改", "skip", "", "gh") : ""}${btn(["", "", "用这版，去修改", "首图好了，做次图", "下一步，选版式", "出图", "用这版，去修改", "图好了，写标题正文"][s], "step", s + 1, "btn", s < 4 || c ? "" : "disabled")}`;
+  const n = N(), s = S.step; if (!can()) return "";
+  if (s === 1) { const x = X(), c = x ? total() : 0, miss = x ? typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))) : []; return `${btn(x && n.vers ? "进入图片编辑" : "一键出图", "one", "", "btn big")}<p>${x ? `<b>${esc(x.n)}</b>：将生成首图 1 张、次图 ${c} 张。${miss.length ? `${miss.join("、")}暂无资料，未计入。` : ""}${c ? "" : "请至少配置一份资料。"}` : S.q.trim() ? "将按所选类目的通用资料生成首图和次图，出图后可继续调整。" : "请选择类目并填写考试名称。"}</p>`; }
+  const pr = s === 7 ? problems().filter((p) => p[1] === 7) : [], wn = s === 7 ? wnList() : [], one = isC() && ["yt", "zt"].some((t) => cnt(t) === 1), done = n.far >= 7 && total();
+  const tip = { 2: n.cov.own ? "使用上传的图片作为首图。" : `当前选择：“${Cover.name(n.cov.vid)}”。`, 3: "首图可随时返回修改。", 5: one ? "试卷仅 1 张时无法附带答案，如需答案请增加到 2 张。" : "知识点和试卷各选一种样式，之后仍可更换。", 6: `当前选择：方案 ${n.v + 1}。`, 7: pr.length ? `${pr[0][0]}${pr.length > 1 ? `，共 ${pr.length} 处` : ""}。` : wn.length ? `${esc(wn[0][0])}${wn.length > 1 ? `，共 ${wn.length} 处需确认` : "，请确认"}。不处理也可下载。` : `首图 1 张，次图 ${lst().length} 张，尺寸均为 1242 × 1656。` }[s];
+  const back = done ? btn("返回图片编辑", "step", 7, s === 2 ? "gh" : "btn") : btn("一键出图", "one", "", s === 2 ? "gh" : "btn");
+  return s === 7 ? `${btn("资料配置", "step", 1)}<p>${tip}</p>${btn("完成，进入标题与正文", "step", 8, "btn")}` : `${btn("资料配置", "step", 1)}<p>${tip}</p>${s === 2 ? btn("使用此版本，进入修改", "step", 3, "btn") : ""}${back}`;
 };
 const nav = () => {
-  const su = sums(), n = N(), one = (t, i) => `<button data-a="step" data-v="${i + 1}" ${S.step === i + 1 ? 'aria-current="step"' : ""} ${i + 1 > n.far || (i > 3 && !total()) || (!can() && i < 8) ? "disabled" : ""}><b>${t}</b><small>${esc(su[i])}</small></button>`;
-  $("#steps").innerHTML = GROUP.map(([g, a, b]) => `<div><h2>${g}</h2><div class="g">${NAMES.slice(a, b).map((t, i) => one(t, a + i)).join("")}</div></div>`).join("");
+  const su = sums(), n = N(), ok = (i) => (i === 1 ? true : !note() ? false : !can() ? i > 8 : i > 7 ? i <= n.far + 1 && n.far >= 7 : !!total()), one = (i) => `<button data-a="step" data-v="${i}" ${S.step === i ? 'aria-current="step"' : ""} ${ok(i) ? "" : "disabled"}><b>${NAMES[i - 1]}</b><small>${esc(su[i - 1])}</small></button>`;
+  $("#steps").innerHTML = GROUP.map(([g, l]) => `<div class="${g === "可选调整" ? "opt" : ""}"><h2>${g}</h2><div class="g">${l.map(one).join("")}</div></div>`).join("");
   const c = $("#steps [aria-current]"), h = $("#steps"); if (c && h.scrollWidth > h.clientWidth) h.scrollLeft = c.offsetLeft - 40;
 };
 const draw = () => {
   PEND.clear(); if (!note()) S.step = 1;
   if (can() && note()) { if (S.step > 1) covOk(); if (S.step > 4) fit(); }
+  /* 在开始页点了“一键出图”才建的笔记：打开以后接着出图 */ if (note() && can() && S.step === 1 && oneWait()) return void oneClick();
   nav(); document.body.classList.toggle("mini", S.step > 7); B.size?.();
   if (S.step > 7) { document.body.classList.remove("bdon"); $("#main").innerHTML = ""; $("#foot").innerHTML = ""; save(); return; }
   const sc = $(".strip"), sl = sc && [sc.scrollLeft, sc.scrollTop], on = can() ? edOn() : false;
-  $("#main").innerHTML = can() ? [v1, vc1, vc2, v2, v3, v4, v5][S.step - 1]() : vro(); $("#foot").innerHTML = foot();
+  $("#main").innerHTML = can() ? [v1, vc1, vc2, v1, v3, v4, v5][S.step - 1]() : vro(); $("#foot").innerHTML = foot();
   if (sl && $(".strip")) [$(".strip").scrollLeft, $(".strip").scrollTop] = sl;
   Cover.fit(); document.body.classList.toggle("bdon", on); if (on) board(); if (S.step === 7) notes();
   if (S.step === 7 && can()) { wnShow(); wnLater(); }
@@ -406,7 +420,7 @@ const draw = () => {
 };
 /** 换步骤：地址栏由外面管，外面换好了会叫 Flow.show */
 const go = (s) => { const n = N(); n.far = Math.max(n.far, s); saveNow(); B.go(s); };
-const show = (s) => { s = Math.max(1, Math.min(9, s)); const n = N(); if (!note()) s = 1; else if (can()) { if (s > n.far && !(s === 9 && n.far === 8)) s = n.far; if (s > 4 && !total()) s = 4; } if (S.step !== s) { S.step = s; if (note() && can()) n.far = Math.max(n.far, s); Bd.clear(); past = []; fut = []; Sp.step(s, () => !Dt.busy() && !$(".pg.ld"), () => lst().length); } draw(); scrollTo(0, 0); return s; };
+const show = (s) => { s = Math.max(1, Math.min(9, s)); const n = N(); if (!note()) s = 1; else if (can()) { /* 第 4 步并进了第 1 步；有资料就能去出图和各项调整，标题正文要先出过图 */ if (s === 4) s = 1; if (s > 7 && n.far < 7) s = 7; else if (s === 9 && n.far < 8) s = 8; if (s > 1 && !total()) s = 1; } if (S.step !== s) { S.step = s; if (note() && can()) n.far = Math.max(n.far, s); Bd.clear(); past = []; fut = []; Sp.step(s, () => !Dt.busy() && !$(".pg.ld"), () => lst().length); } draw(); scrollTo(0, 0); return s; };
 
 /* ---------- 改图：首图、次图共用一块画布，画布本身在 board.js ---------- */
 const edOn = () => S.step === 3 || (S.step === 7 && lst().length > 0), onCov = () => S.step === 3, imgK = () => lst()[N().at];
@@ -465,18 +479,28 @@ const reEx = (was, x, other) => {
 };
 let picking = 0;
 const chooseExam = async (id) => {
-  if (picking) return; const o = note(); if (o && o.exam_id === id) return go(2); picking = 1; toast(o ? "正在换考试" : "正在新建");
-  try { if (!o) return await B.create(id); const was = N().ex; saveNow(); await B.exam(id); Cover.setInfo(note().facts); reEx(was, X(), true); { const n = N(), la = note().last; n.pick = la ? { ...la.pick } : Object.fromEntries(Object.entries(n.pick).filter(([t]) => t[0] === "c")); n.offs = la ? { ...la.offs } : {}; } S.q = ""; S.area = null; $("#toast").hidden = true; go(2); } catch (e) { toast(e.message); } finally { picking = 0; }
+  if (picking) return; const o = note(); S.qOn = 0; if (o && o.exam_id === id) return draw(); picking = 1; toast(o ? "正在切换考试" : "正在新建笔记");
+  try { if (!o) return await B.create(id); const was = N().ex; saveNow(); await B.exam(id); Cover.setInfo(note().facts); reEx(was, X(), true); { const n = N(), la = note().last; n.pick = la ? { ...la.pick } : Object.fromEntries(Object.entries(n.pick).filter(([t]) => t[0] === "c")); n.offs = la ? { ...la.offs } : {}; } S.q = ""; S.area = null; $("#toast").hidden = true; draw(); } catch (e) { toast(e.message); } finally { picking = 0; }
+};
+/** 没有这个考试就先建。类目用开始页上选的，没选照考试名认 */
+const makeExam = async (name) => { const had = sameEx(name); if (had) return had.id; const a = ($("#area")?.value ?? S.area ?? areaOf(name)).trim().replace(/^全国$/, ""), c = catNow(); const { id } = await B.api("/api/wb/exams", { json: { name, city: a, ...(c && { cat_id: c }) } }); await B.reload(); return id; };
+/* 一键出图：首图用默认的一版，样式自动挑，内容照默认张数排三套，直接到图片编辑。还没建笔记的先建，建好打开时接着做 */
+const ONE = "wb-one", oneWait = () => { try { const v = sessionStorage.getItem(ONE); if (v && v === note()?.exam_id && !note().spec?.vers) { sessionStorage.removeItem(ONE); return true; } if (v && note()) sessionStorage.removeItem(ONE); } catch {} return false; };
+const oneClick = () => {
+  const n = N(); if (!X()) return; if (S.load) return toast("文件读取中，请稍候再出图");
+  if (!total()) { toast(typesOf().some((t) => docs(t).length) ? "请至少为一类资料设置出图张数" : "暂无可用资料，请先上传资料"); return draw(); }
+  /* 默认张数加起来超过小红书的上限，从多的那一类往下减 */ for (let i = 0; total() > MAX && i < 60; i++) { const t = typesOf().filter((q) => cnt(q) > 1).sort((a, b) => cnt(b) - cnt(a))[0]; if (!t) break; n.pick[t] = cnt(t) - 1; }
+  covOk(); n.far = Math.max(n.far, 7); go(7);
 };
 /* ---------- 传资料 ---------- */
 let LEFT = []; // 只有题目、或者只有答案的卷子，等另一半
-const upSet = (u, o) => { Object.assign(u, o); if (S.step === 4) draw(); };
+const upSet = (u, o) => { Object.assign(u, o); if (S.step === 1) draw(); };
 const uType = (u) => (u.k === "k" ? u.sc + ":" + u.lb : u.k), took = (t) => { const n = N(); if (!wish(t)) n.pick[t] = 1; };
 /* PDF 只有一套读法（和素材库、收进内容库是同一套）：贴成图的字、扫描件、两栏都在里面认，读一次后面接着用 */
 const linesOf = async (u, say) => { if (u.lines) return u.lines; if (/\.docx$/i.test(u.f.name)) { u.word = await B.readWord(u.f); return (u.lines = u.word.lines); } if (/\.doc$/i.test(u.f.name)) throw Error("这是老格式的 .doc，在 Word 里另存为 .docx 再传"); if (!/\.pdf$/i.test(u.f.name) && u.f.type !== "application/pdf") throw Error("只认 PDF 和 Word（.docx）"); return (u.lines = await B.pdfLines(u.f, say)); };
 /** 知识点：读字、分段，存进内容库 */
 const saveSrc = async (u) => {
-  const x = X(), name = u.n.replace(/\.(pdf|docx)$/i, "").slice(0, 60), more = { label: u.lb, exam_id: u.sc === "o" ? x.id : "", ...(u.sc !== "o" && x.cat && { cats: [x.cat] }) }, say = (t) => { if (u.why !== t) { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; else if (S.step === 4) draw(); } };
+  const x = X(), name = u.n.replace(/\.(pdf|docx)$/i, "").slice(0, 60), more = { label: u.lb, exam_id: u.sc === "o" ? x.id : "", ...(u.sc !== "o" && x.cat && { cats: [x.cat] }) }, say = (t) => { if (u.why !== t) { u.why = t; const e = $(`[data-up-id="${u.id}"]`); if (e) e.textContent = t; else if (S.step === 1) draw(); } };
   const r = u.word || /\.docx$/i.test(u.n) ? await B.saveWord(u.word || (u.word = await B.readWord(u.f)), name, more) : await B.savePdf(u.f, name, say, more); u.src = r.id; u.old = 0; u.fix = 0; let pre = r.again ? "用新的读法重新读了，旧的那份已经换掉。" : r.kept ? "用新的读法重新读了。旧的那份你们改过字，先留着，不要了就删掉。" : "";
   /* 以前传过的不动它原来的名字和归属。是别的考试的，就拿过来用 */
   if (r.existed) { u.fix = 1; pre = "以前传过，直接用那份。"; if (r.exam_id && r.exam_id !== x.id) { await B.api("/api/wb/lends", { json: { exam_id: x.id, ref: r.id, on: true } }); pre = `${exName(r.exam_id)}传过这份，直接拿过来用了。`; } }
@@ -530,7 +554,7 @@ const readAll = (fs, hint) => {
       } catch (e) { upSet(u, { st: "bad", why: e.message || "这份打不开" }); }
     }
     if (P.length) await savePapers(P).catch((e) => P.forEach((u) => u.st === "run" && Object.assign(u, { st: "bad", why: e.message })));
-  }).finally(() => { S.load -= fs.length; if (!S.load) B.busy(false); if (S.step === 4) draw(); }));
+  }).finally(() => { S.load -= fs.length; if (!S.load) B.busy(false); if (S.step === 1) draw(); }));
 };
 /** 卷子认错了，人来改 */
 const reType = (u, t) => {
@@ -544,16 +568,24 @@ const patchU = async (u, json) => { try { await B.api("/api/sources/" + u.src, {
 const later = (u, f) => { S.load++; Object.assign(u, { st: "run", ask: 0, why: "正在收" }); draw(); upLine = upLine.then(f).catch((e) => Object.assign(u, { st: "bad", why: e.message || "没有收进来" })).finally(() => { S.load--; draw(); }); };
 
 const A = {
-  step: (v) => { v = +v; const n = N(); if (v > 7 && S.step < 8) { const l = problems(); if (l.length && !S.pass) return dlg(`<h2>还有几处没弄好</h2><ul>${l.map((p) => `<li>${esc(p[0])}</li>`).join("")}</ul><p class="mut">可以先写标题正文，提交之前改好就行。</p><p class="row" style="margin-top:14px">${btn("现在去改", "fixp", "", "btn")}${btn("先写标题正文", "passp", v)}</p>`); } if (v <= n.far + 1) go(v); },
+  step: (v) => { v = +v; const n = N(); if (v > 7 && S.step < 8) { const l = problems(); if (l.length && !S.pass) return dlg(`<h2>以下内容尚未完成</h2><ul>${l.map((p) => `<li>${esc(p[0])}</li>`).join("")}</ul><p class="mut">可先填写标题与正文，提交前处理即可。</p><p class="row" style="margin-top:14px">${btn("立即处理", "fixp", "", "btn")}${btn("先填写标题与正文", "passp", v)}</p>`); } if (v <= 7 ? v === 1 || total() : n.far >= 7 && v <= n.far + 1) go(v); },
   fixp: () => { const p = problems()[0]; $("#dlg").close(); if (!p) return; N().at = p[2]; if (p[1] === S.step) draw(); else go(p[1]); }, passp: (v) => { $("#dlg").close(); go(+v); },
   exam: chooseExam,
-  newexam: async () => { const name = S.q.trim(), a = ($("#area")?.value ?? S.area ?? areaOf(name)).trim().replace(/^全国$/, ""); if (picking || !name) return; picking = 1; try { const { id } = await B.api("/api/wb/exams", { json: { name, city: a } }); await B.reload(); picking = 0; await chooseExam(id); } catch (e) { toast(e.message); } finally { picking = 0; } },
+  newexam: async () => { const name = S.q.trim(); if (picking || !name) return; picking = 1; try { const id = await makeExam(name); picking = 0; await chooseExam(id); } catch (e) { toast(e.message); } finally { picking = 0; } },
+  one: async () => {
+    if (note()) { if (S.step === 1 && S.qOn && S.q.trim() && S.q.trim() !== X()?.n) return toast("考试名称已修改，请先确认切换或新建考试"); return N().vers && N().far >= 7 ? go(7) : oneClick(); }
+    const name = S.q.trim(); if (!name) { toast("请先填写考试名称"); return $("#q")?.focus(); } if (picking) return; picking = 1;
+    try { const id = await makeExam(name); try { sessionStorage.setItem(ONE, id); } catch {} picking = 0; await chooseExam(id); } catch (e) { toast(e.message); } finally { picking = 0; }
+  },
+  kcat: async (v) => { const x = X(); if (!x) { S.kc = v; return draw(); } if (x.cat === v) return; try { await B.api("/api/wb/exams/" + x.id, { method: "PATCH", json: { cat_id: v } }); await B.reload(); if (N().vers) fit(); draw(); toast(`已将“${x.n}”调整到“${catNm(v)}”类目`); } catch (e) { toast(e.message); } },
+  kadd: () => dlg(`<h2>新增类目</h2><form method="dialog" data-kform><input id="kname" maxlength="12" placeholder="类目名称，例如 军队文职" aria-label="类目名称" style="margin-top:12px"><p class="row" style="margin-top:16px">${btn("保存", "ksave", "", "btn")}${btn("取消", "close")}</p></form>`),
+  ksave: async () => { const name = ($("#kname")?.value || "").trim(); if (!name) return toast("请填写类目名称"); try { const { id } = await B.api("/api/wb/cats", { json: { name } }); await B.reload(); $("#dlg").close(); await A.kcat(id); if (!X()) draw(); } catch (e) { toast(e.message); } },
   num: (v) => { const [t, d] = v.split(","); N().pick[t] = Math.min(max(t), Math.max(0, cnt(t) + +d)); draw(); $(`[data-a=num][data-v="${v}"]`)?.focus(); },
   /** 以前传的资料换成新读法：用存着的内容重读，不用再找文件。一份一份来 */
   renew: (id) => {
     if (RENEW.has(id)) return; const say = (t) => { RENEW.set(id, t); const e = $(`[data-renew-id="${id}"]`); if (e) e.textContent = t; };
     say("等着更新"); S.load++; B.busy(true); draw();
-    upLine = upLine.then(async () => { const maybe = kit().rows.find((q) => q.src === id)?.maybe, r = await B.renew(id, say); await B.reload(); const p = r.paper, t = kit().rows.find((q) => q.src === r.id); if (p.kind) { if (can() && N().vers) fit(); took(p.kind); return toast(`收成${tn(p.kind)}了，认出 ${p.all} 道题，能用 ${p.good} 道。题目和答案配在一起，图会跟着换`); } if (t) took(Dt.srcType(t, X())); toast(maybe && p === "no" ? "细看不是一份带答案的卷子，照旧按资料用" : "更新好了，图会跟着换"); }).catch((e) => toast(e.message || "没有更新成，再点一次")).finally(() => { RENEW.delete(id); S.load--; if (!S.load) B.busy(false); if (S.step === 4) draw(); });
+    upLine = upLine.then(async () => { const maybe = kit().rows.find((q) => q.src === id)?.maybe, r = await B.renew(id, say); await B.reload(); const p = r.paper, t = kit().rows.find((q) => q.src === r.id); if (p.kind) { if (can() && N().vers) fit(); took(p.kind); return toast(`收成${tn(p.kind)}了，认出 ${p.all} 道题，能用 ${p.good} 道。题目和答案配在一起，图会跟着换`); } if (t) took(Dt.srcType(t, X())); toast(maybe && p === "no" ? "细看不是一份带答案的卷子，照旧按资料用" : "更新好了，图会跟着换"); }).catch((e) => toast(e.message || "没有更新成，再点一次")).finally(() => { RENEW.delete(id); S.load--; if (!S.load) B.busy(false); if (S.step === 1) draw(); });
   },
   okdoc: async (id) => { try { await B.api("/api/sources/" + id, { method: "PATCH", json: { status: "ok" } }); const w = kit().wait.find((q) => q.id === id), t = w && Dt.srcType(w, X()); await B.reload(); if (t) took(t); draw(); toast("能用了"); } catch (e) { toast(e.message); } },
   lend: () => { S.lq = ""; dlg(`<h2>从别的考试拿资料</h2><p class="mut">别的考试传过的资料和卷子，点一下就能在这个考试里用，不用重新传。原来的考试照常用。</p><input id="lq" type="search" placeholder="搜考试名、资料名" aria-label="搜考试名、资料名" style="margin-top:12px"><div id="lendl">${lendList()}</div><p class="row" style="margin-top:16px">${btn("好了", "close", "", "btn")}</p>`); },
@@ -575,7 +607,6 @@ const A = {
   sty: (v) => { N().sty = v; draw(); }, pap: (v) => { N().pap = v; draw(); }, top: (v) => { const n = N(); n.top = v; if (!/^H[1256]$/.test(n.sty)) n.sty = "H1"; draw(); },
   ver: (v) => { N().v = +v; N().at = 0; past = []; draw(); },
   zoom: (v) => { const n = N(), h = (t, p) => dlg(`<div class="row sp" style="margin-bottom:12px"><h3>${t}</h3>${btn("关闭", "close", "", "gh sm")}</div>${p}`); if (v === "c") { h("首图", covPic(n.cov)); return Cover.fit($("#dlg")); } const [a, i] = v.split(",").map(Number); h(`第 ${a + 1} 版，第 ${i + 1} 张`, page(n.vers[a][i], n, n.vers[a], 1)); },
-  skip: () => { N().far = 4; go(4); },
   ctype: (v) => { const c = N().cov; c.type = v; c.vid = ""; c.own = ""; draw(); $(`[data-a=ctype][data-v=${v}]`)?.focus({ preventScroll: true }); },
   cver: (v) => { N().cov.vid = v; draw(); }, shift: () => { const c = N().cov; c.shift++; c.vid = Cover.vers(c)[0]; draw(); },
   em: (v) => { const c = N().cov, d = c.d[c.type]; d.em = v; if (c.type === "dz") d.pic = ""; draw(); }, gph: () => { N().cov.d.gg.ph++; draw(); }, nophoto: () => { N().cov.d.gg.photo = ""; draw(); }, lt: (v) => { keep(); N().cov.d.qa.lt = v; draw(); }, nologo: (v) => { N().cov.d.qa.nologo = v ? 1 : 0; if (v) N().cov.d.qa.pic = ""; draw(); }, nopic: () => { N().cov.d.sp.pic = ""; draw(); }, say: (v) => { const n = N(); n.cov.d.dz.lines = SAY[v](X().ex); n.cov.touched.dz = 1; draw(); },
@@ -597,7 +628,7 @@ const move = (a, b) => { const n = N(), l = lst(); if (b < 0 || b >= l.length ||
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b && !b.disabled) A[b.dataset.a]?.(b.dataset.v); else if (e.target === $("#dlg")) $("#dlg").close(); });
 document.addEventListener("input", (e) => {
   const t = e.target;
-  if (t.id === "q") { S.q = t.value; S.area = null; $("#hits").innerHTML = list1(); }
+  if (t.id === "q") { S.q = t.value; S.qOn = 1; S.area = null; $("#hits").innerHTML = exPick(); if (!X()) { const c = $("#catbox"); if (c) c.innerHTML = catChips(); } $("#foot").innerHTML = foot(); }
   if (t.id === "area") S.area = t.value;
   if (t.id === "lq") { S.lq = t.value; $("#lendl").innerHTML = lendList(); }
   if (t.dataset.ul) { const u = S.up.find((q) => q.id === t.dataset.ul); if (u?.st === "ask") { u.lb = cleanLb(t.value); const b = $(`[data-a=usave][data-v="${u.id}"]`); if (b) b.disabled = !u.lb; } }
@@ -616,7 +647,7 @@ document.addEventListener("change", (e) => {
   if (t.dataset.ul) { const u = S.up.find((q) => q.id === t.dataset.ul), lb = cleanLb(t.value); if (u && u.st === "ok" && lb && lb !== u.lb) { u.lb = lb; patchU(u, { label: lb }); } else if (u && u.st === "ok") t.value = u.lb; }
   if (t.dataset.seen) { if (t.checked) N().seen[t.dataset.seen] = 1; else delete N().seen[t.dataset.seen]; $("#foot").innerHTML = foot(); save(); }
 });
-document.addEventListener("keydown", (e) => { if (e.target.id === "q" && e.key === "Enter" && !e.isComposing) { const q = S.q.trim(), x = exams().find((o) => o.n === q || o.ex === q); if (q) x ? chooseExam(x.id) : A.newexam(); } });
+document.addEventListener("keydown", (e) => { if (e.target.id === "q" && e.key === "Enter" && !e.isComposing) { const q = S.q.trim(), x = sameEx(q); if (q && S.qOn) x ? chooseExam(x.id) : A.newexam(); } });
 let dg = -1;
 document.addEventListener("dragstart", (e) => { const b = e.target.closest?.("[data-i]"); if (b) { dg = +b.dataset.i; b.classList.add("drag"); e.dataTransfer.effectAllowed = "move"; } });
 document.addEventListener("dragover", (e) => { if (dg >= 0 ? e.target.closest?.("[data-i]") : e.target.closest?.(".up")) e.preventDefault(); $(".drop")?.classList.toggle("ov", dg < 0 && !!e.target.closest?.(".drop")); });

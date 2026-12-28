@@ -14,7 +14,7 @@ export function NoteMore({ id, exam, title, making, can }: { id: string; exam: s
       <More
         label={`${exam}的更多操作`}
         items={[
-          ["再来一篇", () => void api<{ id: string }>("/api/wb/notes", { json: { again: id } }).then((j) => router.push(`/note/${j.id}?s=2`), (e: Error) => toast(e.message))],
+          ["再来一篇", () => void api<{ id: string }>("/api/wb/notes", { json: { again: id } }).then((j) => router.push(`/note/${j.id}?s=1`), (e: Error) => toast(e.message))],
           can && making && ["换一个考试", () => router.push(`/note/${id}?s=1`)],
           can && ["删除这篇", () => setDel(true)],
         ]}

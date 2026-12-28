@@ -13,6 +13,8 @@ export interface Bridge {
   note(): NoteFull | null;
   kit(): Kit;
   lane(): string;
+  /** 照考试名认类目，认不出是空 */
+  cat(name: string): string;
   api(url: string, opts?: { method?: string; json?: unknown; form?: FormData }): Promise<unknown>;
   url(path: string): string;
   /** 排一张知识点 */

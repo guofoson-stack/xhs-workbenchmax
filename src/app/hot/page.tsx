@@ -15,7 +15,7 @@ export default function HotPage() {
   const [dlg, setDlg] = useState<{ t: "add" } | { t: "edit" } | { t: "del" } | null>(null);
   const [act, busy, bad] = useAct();
   const router = useRouter();
-  const start = (exam_id: string) => act(async () => router.push(`/note/${(await api<{ id: string }>("/api/wb/notes", { json: { exam_id } })).id}?s=2`));
+  const start = (exam_id: string) => act(async () => router.push(`/note/${(await api<{ id: string }>("/api/wb/notes", { json: { exam_id } })).id}?s=1`));
   const [past, setPast] = useState(false);
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
   const left = (e: ExamRow) => Math.round((Date.parse(e.date) - Date.parse(d.today)) / 86400000);
