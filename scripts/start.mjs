@@ -196,10 +196,13 @@ const server = spawn(process.execPath, [NEXT, "start", "-H", "0.0.0.0", "-p", St
 server.on("exit", (code) => fail(`工作台停了（代码 ${code}）。如果你又开了一个新窗口，用新窗口就行，这个可以关掉；不是的话重新双击启动。`));
 server.stdout.on("data", () => {}); // Next 自己的启动信息不显示，免得看花眼
 
-const lanIps = Object.values(os.networkInterfaces())
-  .flat()
-  .filter((n) => n && n.family === "IPv4" && !n.internal && !n.address.startsWith("169.254."))
-  .map((n) => n.address);
+// 虚拟机、WSL、代理软件的虚拟网卡也有地址，但同事连不上，不能当成「同事打开」的地址给出去
+const VIRTUAL = /vethernet|virtualbox|vmware|vmnet|hyper-v|wsl|docker|clash|mihomo|wintun|meta|utun|^br-|^veth/i;
+const nics = Object.entries(os.networkInterfaces()).flatMap(([name, list]) =>
+  (list ?? []).filter((n) => n.family === "IPv4" && !n.internal && !n.address.startsWith("169.254.")).map((n) => ({ name, ip: n.address }))
+);
+const real = nics.filter((n) => !VIRTUAL.test(n.name) && !/^198\.1[89]\./.test(n.ip));
+const lan = real.length ? real : nics;
 
 async function waitReady() {
   for (let i = 0; i < 60; i++) {
@@ -228,10 +231,11 @@ if (!files.length || got.includes(false)) {
 
 say("\n✅ 工作台已启动！\n");
 say(`   本机打开：  http://localhost:${PORT}`);
-for (const ip of lanIps) say(`   同事打开：  http://${ip}:${PORT}`);
-say("\n   · 同事要和这台电脑连同一个 Wi-Fi / 网络");
-say("   · 同事打不开？Windows 第一次启动会弹「防火墙」提示，要勾选「专用网络」并点允许；");
-say("     错过了的话，右键「允许局域网访问.bat」→ 以管理员身份运行");
+for (const n of lan) say(`   同事打开：  http://${n.ip}:${PORT}${lan.length > 1 ? `   （${n.name}）` : ""}`);
+if (!lan.length) say("   同事打开：  这台电脑现在没连上网络，连上以后重新启动");
+if (lan.length > 1) say("               有几个地址时，用同事也连着的那个网络的");
+say("\n   · 同事要和这台电脑连同一个 Wi-Fi / 网络，不在一个地方的打不开");
+say("   · 同事打开一直转圈？多半是被防火墙拦住了：双击「允许局域网访问.bat」，弹窗点「是」");
 say(`   · 配置和数据在：${HOME}（每天自动备份）`);
 if (!settings.aiApiKey) say("   · 第一次使用：先在网页上创建管理员账号，再到「⚙️ 设置」里填大模型 API Key");
 say("\n   ⚠️  这个窗口不要关，关掉工作台就停了。\n");
