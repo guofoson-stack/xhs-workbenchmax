@@ -2,7 +2,7 @@ import { NextResponse, connection } from "next/server";
 import { errorResponse, requireAdmin } from "@/lib/session";
 import { WORKBENCH_HOME, isPlaceholderKey, readSettings, searchKey, writeSettings, type Settings } from "@/lib/config";
 
-const SECRET_KEYS = ["aiApiKey", "aiTextApiKey", "xhsCookie", "searchApiKey", "updateToken", "appPassword", "radarToken"] as const;
+const SECRET_KEYS = ["aiApiKey", "aiTextApiKey", "xhsCookie", "searchApiKey", "updateToken", "appPassword", "radarToken", "kqToken"] as const;
 
 function mask(v: string) {
   if (!v) return "";
@@ -35,7 +35,7 @@ export async function POST(req: Request) {
   }
   const b = (await req.json()) as Partial<Settings> & { clear?: string[] };
   const patch: Partial<Settings> = {};
-  for (const k of ["aiBaseUrl", "aiModel", "aiTextModel", "aiTextBaseUrl", "designUrl", "updateRepo", "radarRepo", "opencliProfile", "opencliPath"] as const) {
+  for (const k of ["aiBaseUrl", "aiModel", "aiTextModel", "aiTextBaseUrl", "designUrl", "updateRepo", "radarRepo", "kqRepo", "opencliProfile", "opencliPath"] as const) {
     if (typeof b[k] === "string") patch[k] = b[k]!.trim();
   }
   for (const k of ["benchDays", "benchHeat", "recapDays"] as const) {
@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     if (typeof b[k] === "string" && b[k]!.trim()) patch[k] = b[k]!.trim();
     if (b.clear?.includes(k)) patch[k] = "";
   }
-  for (const k of ["updateRepo", "radarRepo"] as const) {
+  for (const k of ["updateRepo", "radarRepo", "kqRepo"] as const) {
     if (patch[k]) patch[k] = patch[k]!.replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "");
   }
   writeSettings(patch);

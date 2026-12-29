@@ -6,7 +6,7 @@ import { Dlg, Err, Field, Wait, toast, useAct, useLoad } from "@/components/wb/u
 import { api } from "@/lib/api";
 import type { Settings } from "@/lib/config";
 
-type S = Settings & { aiApiKeyMasked: string; aiTextApiKeyMasked: string; searchApiKeyMasked: string; keyReady: boolean; searchReady: boolean };
+type S = Settings & { aiApiKeyMasked: string; aiTextApiKeyMasked: string; searchApiKeyMasked: string; kqTokenMasked: string; keyReady: boolean; searchReady: boolean };
 const PRESETS = [
   { name: "DeepSeek", url: "https://api.deepseek.com", model: "deepseek-flash", site: "platform.deepseek.com" },
   { name: "通义千问", url: "https://dashscope.aliyuncs.com/compatible-mode/v1", model: "qwen-max", site: "阿里云百炼控制台" },
@@ -22,7 +22,7 @@ export default function SettingsPage() {
 }
 function Set() {
   const { d: s, err, load, put } = useLoad<S>("/api/settings");
-  const [dlg, setDlg] = useState<"ai" | "words" | null>(null);
+  const [dlg, setDlg] = useState<"ai" | "words" | "kq" | null>(null);
   if (!s) return err ? <Err text={err} retry={load} /> : <Wait />;
   const save = async (p: Partial<Settings>) => {
     put({ ...s, ...p });
@@ -105,7 +105,17 @@ function Set() {
             </button>
           </div>
         </div>
+        <div className="card st">
+          <h2>考情雷达</h2>
+          <p>{s.kqTokenMasked ? "访问令牌填好了，有新考情会自动取回来。" : "还没填访问令牌，填一次以后就会自动更新。"}</p>
+          <div>
+            <button className="gh" onClick={() => setDlg("kq")}>
+              {s.kqTokenMasked ? "换访问令牌" : "填访问令牌"}
+            </button>
+          </div>
+        </div>
       </div>
+      {dlg === "kq" && <Kq s={s} onClose={() => (setDlg(null), load())} />}
       {dlg === "ai" && <Ai s={s} onClose={() => (setDlg(null), load())} />}
       {dlg === "words" && <Words onClose={() => setDlg(null)} />}
     </>
@@ -193,6 +203,36 @@ function Ai({ s, onClose }: { s: S; onClose: () => void }) {
             ))}
           </ul>
         )}
+      </div>
+    </Dlg>
+  );
+}
+
+function Kq({ s, onClose }: { s: S; onClose: () => void }) {
+  const [t, setT] = useState("");
+  const [act, busy, err] = useAct();
+  return (
+    <Dlg title="考情雷达的访问令牌" onClose={onClose}>
+      <div className="st">
+        <p className="mut">考情档案放在 GitHub 私有仓库 {s.kqRepo} 里，只有拿着令牌的主机能取。令牌只存在这台主机上。</p>
+        <Field label="访问令牌，github_pat_ 开头">
+          <input id="kq-token" type="password" autoComplete="off" value={t} placeholder={s.kqTokenMasked ? `填好了（${s.kqTokenMasked}）` : "粘贴令牌"} onChange={(e) => setT(e.target.value)} />
+        </Field>
+        {err && <p className="bad">{err}</p>}
+        <button
+          className="btn"
+          disabled={busy || !t.trim()}
+          onClick={() =>
+            act(async () => {
+              await api("/api/settings", { json: { kqToken: t } });
+              await api("/api/kaoqing", { method: "POST" });
+              toast("连上了，考情已经取回来");
+              onClose();
+            })
+          }
+        >
+          {busy ? "正在取…" : "存好并取一次"}
+        </button>
       </div>
     </Dlg>
   );

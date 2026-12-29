@@ -9,6 +9,7 @@ import { Dlg, Field, toast, useAct } from "./ui";
 const MAIN = [
   ["/", "今日"],
   ["/hot", "热点"],
+  ["/kaoqing", "考情雷达"],
   ["/content", "素材库"],
   ["/recap", "复盘"],
 ] as const;
