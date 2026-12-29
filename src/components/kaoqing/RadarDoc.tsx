@@ -1,16 +1,19 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Err, Wait, useLoad } from "@/components/wb/ui";
-import type { KqDoc } from "@/lib/kaoqingTypes";
-import { ExamDay, Paper } from "./bits";
+import type { KqDoc, KqItem } from "@/lib/kaoqingTypes";
+import { ExamDay, Paper, Where, days } from "./bits";
 import Md, { headId, headsOf } from "./Md";
 
+type Near = Pick<KqItem, "id" | "name" | "region" | "type" | "date" | "note" | "was" | "updated">;
 type Ref = { id: string; name: string };
 
 /** 一份考情：先用一屏说清楚，下面是完整档案 */
 export default function RadarDoc({ id }: { id: string }) {
-  const { d, err, load } = useLoad<{ doc: KqDoc; parts: Ref[]; main: Ref | null; dead: string[]; today: string }>(`/api/kaoqing/${id}`);
+  const { d, err, load } = useLoad<{ doc: KqDoc; parts: Ref[]; main: Ref | null; dead: string[]; near: Near[]; today: string }>(`/api/kaoqing/${id}`);
+  const go = useRouter();
   // 开头的大标题和页面标题重复，去掉
   const body = useMemo(() => d?.doc.body.replace(/^\s*#\s+.+\r?\n/, "") ?? "", [d]);
   const heads = useMemo(() => {
@@ -33,6 +36,7 @@ export default function RadarDoc({ id }: { id: string }) {
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
   const x = d.doc;
   const more = x.date && !/^(暂定|预计|拟定|初定|考生帖推断)$/.test(x.note) ? x.note : "";
+  const left = !d.main && x.date ? days(x.date, d.today) : -1;
   const top = [
     ["考试内容", x.what],
     ["题型题量", x.paper.length ? <Paper key="p" x={x} /> : x.form],
@@ -43,10 +47,34 @@ export default function RadarDoc({ id }: { id: string }) {
       <nav className="kqway" aria-label="当前位置">
         <Link href="/kaoqing">考情雷达</Link>
         <span aria-hidden>/</span>
+        <Link
+          href="/kaoqing/list"
+          onClick={(e) => {
+            // 刚才筛选过的，带着筛选回去
+            const old = sessionStorage.getItem("kq-list");
+            if (!old || e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            go.push(`/kaoqing/list${old}`);
+          }}
+        >
+          考试列表
+        </Link>
+        <span aria-hidden>/</span>
         <span>{x.name}</span>
       </nav>
       <section className="kqbox kqtop">
         <header>
+          {left >= 0 && (
+            <div className={`kqbig ${left <= 14 ? "near" : ""}`}>
+              {left ? (
+                <>
+                  距笔试<b>{left}</b>天
+                </>
+              ) : (
+                <b>今日笔试</b>
+              )}
+            </div>
+          )}
           <h1>{x.name}</h1>
           <p>
             <span>{x.region}</span>
@@ -64,7 +92,7 @@ export default function RadarDoc({ id }: { id: string }) {
             <div>
               <dt>笔试时间</dt>
               <dd className="tm">
-                <ExamDay x={x} today={d.today} />
+                <ExamDay x={x} today={d.today} bare={left >= 0} />
                 {more && <span className="kqnt">{more}</span>}
               </dd>
             </div>
@@ -103,6 +131,22 @@ export default function RadarDoc({ id }: { id: string }) {
           <p className="kqft">考情信息以官方最新公告为准。标注“推测”“回忆”的内容仅供参考。</p>
         </article>
       </div>
+      {!!d.near.length && (
+        <section className="kqnear">
+          <h2>相关考试</h2>
+          <div>
+            {d.near.map((n) => (
+              <Link key={n.id} href={`/kaoqing/${n.id}`} className="kqbox">
+                <b>{n.name}</b>
+                <Where x={n} />
+                <span className="tm">
+                  <ExamDay x={n} today={d.today} />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }

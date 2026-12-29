@@ -21,21 +21,6 @@ export interface KqDoc {
   body: string;
 }
 export type KqItem = Omit<KqDoc, "body"> & { hit: string };
-export interface KqStat {
-  total: number;
-  /** 今天录入的 */
-  added: Ref[];
-  /** 以前录入、今天更新的 */
-  updated: Ref[];
-  month: number;
-  week: number;
-  next30: number;
-  /** 今天没有录入时，最近一次是哪天 */
-  last: string;
-  /** 最近那天录入的 */
-  recent: Ref[];
-}
-type Ref = { id: string; name: string };
 export interface KqState {
   at: string;
   err: string;

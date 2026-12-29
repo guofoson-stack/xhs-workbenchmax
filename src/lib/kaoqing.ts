@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 import { WORKBENCH_HOME, readSettings } from "@/lib/config";
-import type { KqDoc, KqItem, KqStat, KqState } from "@/lib/kaoqingTypes";
+import type { KqDoc, KqItem, KqState } from "@/lib/kaoqingTypes";
 
 /**
  * 考情雷达：考情档案存在一个 GitHub 私有仓库里，主机隔一会儿看一眼，有新的就取回来。
@@ -114,26 +114,6 @@ export function kqList(q = ""): KqItem[] {
   }
   return [...got.values()];
 }
-/** 顶上的几个数，按全部考情算，不跟着筛选变 */
-export function kqStat(today: string): KqStat {
-  const all = docs().filter((d) => !d.part);
-  const ref = ({ id, name }: KqDoc) => ({ id, name });
-  const until = (n: number) => {
-    const end = new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
-    return all.filter((d) => d.date >= today && d.date <= end).length;
-  };
-  const last = all.reduce((m, d) => (d.added > m ? d.added : m), "");
-  return {
-    total: all.length,
-    added: all.filter((d) => d.added === today).map(ref),
-    updated: all.filter((d) => d.updated === today && d.added < today).map(ref),
-    month: all.filter((d) => d.added.startsWith(today.slice(0, 7))).length,
-    week: until(7),
-    next30: until(30),
-    last,
-    recent: all.filter((d) => d.added === last).map(ref),
-  };
-}
 const plain = (s: string) =>
   s
     .replace(/\]\([^)]*\)?/g, "")
@@ -142,14 +122,22 @@ const plain = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-export function kqDoc(id: string) {
+export function kqDoc(id: string, today: string) {
   const all = docs();
   const d = all.find((x) => x.id === id);
   if (!d) return null;
   const links = json<Links>(LINKS, {});
   const urls = urlsOf(d.body);
+  // 相关考试：同类型的在前，再是同地区的；快要笔试的优先，考完的靠后
+  const rank = (x: KqDoc) => (x.type === d.type ? 0 : 1) * 4 + (!x.date ? 1 : x.date >= today ? 0 : 2);
+  const near = all
+    .filter((x) => !x.part && x.id !== d.id && x.id !== d.part && (x.type === d.type || (x.region === d.region && d.region !== "全国")))
+    .sort((a, b) => rank(a) - rank(b) || (a.date < today ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)))
+    .slice(0, 4)
+    .map(({ id, name, region, type, date, note, was, updated }) => ({ id, name, region, type, date, note, was, updated }));
   return {
     doc: d,
+    near: d.part ? [] : near,
     parts: all.filter((x) => x.part && x.part === d.id).map(({ id, name }) => ({ id, name })),
     main: d.part ? (all.filter((x) => x.id === d.part).map(({ id, name }) => ({ id, name }))[0] ?? null) : null,
     dead: urls.filter((u) => links[u]?.ok === false),

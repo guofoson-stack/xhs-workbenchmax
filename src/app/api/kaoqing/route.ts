@@ -1,5 +1,5 @@
 import { NextResponse, connection } from "next/server";
-import { kqList, kqPeek, kqStat, kqState, kqSync } from "@/lib/kaoqing";
+import { kqList, kqPeek, kqState, kqSync } from "@/lib/kaoqing";
 import { errorResponse, requireUser } from "@/lib/session";
 
 /** 考情雷达的列表。?q= 连正文一起搜 */
@@ -9,7 +9,7 @@ export async function GET(req: Request) {
     await requireUser();
     kqPeek();
     const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-    return NextResponse.json({ items: kqList(new URL(req.url).searchParams.get("q") ?? ""), stat: kqStat(today), state: kqState(), today });
+    return NextResponse.json({ items: kqList(new URL(req.url).searchParams.get("q") ?? ""), state: kqState(), today });
   } catch (e) {
     return errorResponse(e);
   }
