@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 import { WORKBENCH_HOME, readSettings } from "@/lib/config";
-import type { KqDoc, KqItem, KqState } from "@/lib/kaoqingTypes";
+import type { KqDoc, KqItem, KqStat, KqState } from "@/lib/kaoqingTypes";
 
 /**
  * 考情雷达：考情档案存在一个 GitHub 私有仓库里，主机隔一会儿看一眼，有新的就取回来。
@@ -56,7 +56,9 @@ export function parseKq(file: string, raw: string): KqDoc {
     what: f.what || "",
     form: f.form || "",
     change: f.change || "",
+    added: day(f.added) || day(f.updated),
     updated: day(f.updated),
+    was: /^[^@]*@\d{4}-\d\d-\d\d$/.test(f.was ?? "") ? { date: day(f.was.split("@")[0]), at: f.was.split("@")[1] } : null,
     part: f.part ? kqId(f.part) : "",
     body,
   };
@@ -100,6 +102,24 @@ export function kqList(q = ""): KqItem[] {
     got.set(id, { ...(item as KqItem), hit });
   }
   return [...got.values()];
+}
+/** 顶上的几个数，按全部考情算，不跟着筛选变 */
+export function kqStat(today: string): KqStat {
+  const all = docs().filter((d) => !d.part);
+  const ref = ({ id, name }: KqDoc) => ({ id, name });
+  const until = (n: number) => {
+    const end = new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
+    return all.filter((d) => d.date >= today && d.date <= end).length;
+  };
+  return {
+    total: all.length,
+    added: all.filter((d) => d.added === today).map(ref),
+    updated: all.filter((d) => d.updated === today && d.added < today).map(ref),
+    month: all.filter((d) => d.added.startsWith(today.slice(0, 7))).length,
+    week: until(7),
+    next30: until(30),
+    last: all.reduce((m, d) => (d.added > m ? d.added : m), ""),
+  };
 }
 const plain = (s: string) =>
   s
@@ -148,22 +168,22 @@ async function pull() {
     save(STATE, { ...old, tried: Date.now(), err });
     throw new Error(err);
   };
-  if (!kqToken) return fail("还没填访问令牌，管理员在“设置”里填一次");
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return fail("考情仓库的格式不对，应该是 用户名/仓库名");
+  if (!kqToken) return fail("尚未配置访问令牌，请管理员在“设置”中填写");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return fail("数据仓库格式有误，应为“用户名/仓库名”");
   const headers = { "User-Agent": "xhs-workbench", Accept: "application/vnd.github+json", Authorization: `Bearer ${kqToken}` };
   const get = (p: string, ms: number) => fetch(`${API}/repos/${repo}/${p}`, { headers, redirect: "follow", signal: AbortSignal.timeout(ms) }).catch(() => null);
   const r = await get("commits/HEAD", 15000);
-  if (!r) return fail("连不上 GitHub，先看已经取回来的");
-  if (r.status === 401) return fail("访问令牌不对或者过期了，管理员在“设置”里换一个");
-  if (r.status === 404 || r.status === 403) return fail("这个令牌看不到考情仓库，检查一下权限");
-  if (!r.ok) return fail(`取考情失败（GitHub 返回 ${r.status}）`);
+  if (!r) return fail("无法连接数据源，当前显示上次同步的内容");
+  if (r.status === 401) return fail("访问令牌无效或已过期，请管理员在“设置”中更换");
+  if (r.status === 404 || r.status === 403) return fail("访问令牌无权读取数据仓库，请检查权限");
+  if (!r.ok) return fail(`数据同步失败（错误码 ${r.status}）`);
   const sha = ((await r.json()) as { sha: string }).sha;
   if (sha !== old.sha || !fs.existsSync(DOCS)) {
     const z = await get(`zipball/${sha}`, 120000);
-    if (!z?.ok) return fail("下载考情失败，过一会儿再试");
+    if (!z?.ok) return fail("数据下载失败，请稍后重试");
     const zip = await JSZip.loadAsync(await z.arrayBuffer()).catch(() => null);
     const files = Object.values(zip?.files ?? {}).filter((f) => !f.dir && /^[^/]+\/档案\/[^/\\]+\.md$/.test(f.name));
-    if (!files.length) return fail("仓库里没有考情档案");
+    if (!files.length) return fail("数据仓库中暂无考情档案");
     fs.mkdirSync(DOCS, { recursive: true });
     const keep = new Set<string>();
     for (const f of files) {

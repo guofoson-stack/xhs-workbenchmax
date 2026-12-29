@@ -107,10 +107,10 @@ function Set() {
         </div>
         <div className="card st">
           <h2>考情雷达</h2>
-          <p>{s.kqTokenMasked ? "访问令牌填好了，有新考情会自动取回来。" : "还没填访问令牌，填一次以后就会自动更新。"}</p>
+          <p>{s.kqTokenMasked ? "访问令牌已配置，考情数据自动同步。" : "尚未配置访问令牌，配置后考情数据将自动同步。"}</p>
           <div>
             <button className="gh" onClick={() => setDlg("kq")}>
-              {s.kqTokenMasked ? "换访问令牌" : "填访问令牌"}
+              {s.kqTokenMasked ? "更换访问令牌" : "配置访问令牌"}
             </button>
           </div>
         </div>
@@ -212,11 +212,11 @@ function Kq({ s, onClose }: { s: S; onClose: () => void }) {
   const [t, setT] = useState("");
   const [act, busy, err] = useAct();
   return (
-    <Dlg title="考情雷达的访问令牌" onClose={onClose}>
+    <Dlg title="配置访问令牌" onClose={onClose}>
       <div className="st">
-        <p className="mut">考情档案放在 GitHub 私有仓库 {s.kqRepo} 里，只有拿着令牌的主机能取。令牌只存在这台主机上。</p>
-        <Field label="访问令牌，github_pat_ 开头">
-          <input id="kq-token" type="password" autoComplete="off" value={t} placeholder={s.kqTokenMasked ? `填好了（${s.kqTokenMasked}）` : "粘贴令牌"} onChange={(e) => setT(e.target.value)} />
+        <p className="mut">考情数据存放于 GitHub 私有仓库 {s.kqRepo}，需凭访问令牌读取。令牌仅保存在本机。</p>
+        <Field label="访问令牌（以 github_pat_ 开头）">
+          <input id="kq-token" type="password" autoComplete="off" value={t} placeholder={s.kqTokenMasked ? `已配置（${s.kqTokenMasked}）` : "请粘贴访问令牌"} onChange={(e) => setT(e.target.value)} />
         </Field>
         {err && <p className="bad">{err}</p>}
         <button
@@ -226,12 +226,12 @@ function Kq({ s, onClose }: { s: S; onClose: () => void }) {
             act(async () => {
               await api("/api/settings", { json: { kqToken: t } });
               await api("/api/kaoqing", { method: "POST" });
-              toast("连上了，考情已经取回来");
+              toast("配置成功，考情数据已同步");
               onClose();
             })
           }
         >
-          {busy ? "正在取…" : "存好并取一次"}
+          {busy ? "同步中…" : "保存并同步"}
         </button>
       </div>
     </Dlg>

@@ -44,7 +44,7 @@ function inline(s: string, c: Ctx): ReactNode {
           <a href={url} target="_blank" rel="noreferrer noopener" title={m[8] ? url : undefined}>
             {text}
           </a>
-          {c.dead.has(url) && <span className="off">（网页已经没了）</span>}
+          {c.dead.has(url) && <span className="off">（原网页已失效）</span>}
         </>
       );
     } else continue;

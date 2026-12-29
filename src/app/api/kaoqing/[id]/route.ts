@@ -8,8 +8,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   try {
     await requireUser();
     const d = kqDoc((await params).id);
-    if (!d) throw new HttpError(404, "没有这份考情，可能改了名字，回列表找一下");
-    return NextResponse.json(d);
+    if (!d) throw new HttpError(404, "该考情不存在或已更名，请返回列表查找");
+    return NextResponse.json({ ...d, today: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" }) });
   } catch (e) {
     return errorResponse(e);
   }

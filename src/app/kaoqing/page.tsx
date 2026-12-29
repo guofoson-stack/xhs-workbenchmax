@@ -2,17 +2,40 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMe } from "@/components/useMe";
-import { Err, Tag, Wait, md, toast, useAct, useLoad } from "@/components/wb/ui";
+import { ExamDay, Icon, stale } from "@/components/kaoqing/bits";
+import { Err, Wait, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
-import type { KqItem, KqState } from "@/lib/kaoqingTypes";
+import type { KqItem, KqStat, KqState } from "@/lib/kaoqingTypes";
 
-const KEEP = "wb_radar";
+const KEEP = "wb_radar3";
+const NONE = { region: "", type: "", when: "", log: "", tab: "all" };
+const TABS = [
+  ["all", "全部"],
+  ["soon", "即将笔试"],
+  ["open", "日期未确定"],
+  ["done", "笔试已结束"],
+  ["stale", "考后待更新"],
+] as const;
+/** 录入情况，点顶上的数字就按它筛 */
+const LOG: Record<string, [string, (x: KqItem, today: string) => boolean]> = {
+  today: ["今日录入", (x, t) => x.added === t],
+  update: ["今日更新", (x, t) => x.updated === t && x.added < t],
+  month: ["本月录入", (x, t) => x.added.slice(0, 7) === t.slice(0, 7)],
+};
+/** 笔试时间：7、30 是从今天起几天内，其他是某个月 */
+const inTime = (x: KqItem, when: string, today: string) => {
+  if (!when) return true;
+  if (!x.date) return false;
+  if (when.includes("-")) return x.date.startsWith(when);
+  const n = (Date.parse(x.date) - Date.parse(today)) / 86400000;
+  return n >= 0 && n <= +when;
+};
 
 /** 考情雷达：每天研究的考试，研究完自动到这里 */
 export default function RadarPage() {
   const [q, setQ] = useState("");
   const [ask, setAsk] = useState("");
-  const [f, setF] = useState({ region: "", type: "", by: "new" });
+  const [f, setF] = useState(NONE);
   useEffect(() => {
     const t = setTimeout(() => setAsk(q.trim()), 250);
     return () => clearTimeout(t);
@@ -35,7 +58,7 @@ export default function RadarPage() {
       sessionStorage.setItem(KEEP, JSON.stringify({ q, f }));
     } catch {}
   }, [q, f]);
-  const { d, err, load } = useLoad<{ items: KqItem[]; state: KqState; today: string }>(`/api/kaoqing?q=${encodeURIComponent(ask)}`);
+  const { d, err, load } = useLoad<{ items: KqItem[]; stat: KqStat; state: KqState; today: string }>(`/api/kaoqing?q=${encodeURIComponent(ask)}`);
   const [act, busy] = useAct();
   const admin = useMe()?.user.role === "admin";
   const count = (k: "region" | "type") => {
@@ -44,18 +67,36 @@ export default function RadarPage() {
     if (f[k] && !m.has(f[k])) m.set(f[k], 0);
     return [...m].sort((a, b) => b[1] - a[1]);
   };
-  const list = useMemo(() => {
-    const l = (d?.items ?? []).filter((x) => (!f.region || x.region === f.region) && (!f.type || x.type === f.type));
-    if (f.by === "new") return l.sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name, "zh"));
-    return l.filter((x) => x.date && x.date >= (d?.today ?? "")).sort((a, b) => a.date.localeCompare(b.date));
-  }, [d, f]);
+  const by = useMemo(() => {
+    const today = d?.today ?? "";
+    const all = (d?.items ?? []).filter((x) => (!f.region || x.region === f.region) && (!f.type || x.type === f.type) && inTime(x, f.when, today) && (!f.log || LOG[f.log][1](x, today)));
+    all.sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name, "zh"));
+    return {
+      all,
+      soon: all.filter((x) => x.date && x.date >= today).sort((a, b) => a.date.localeCompare(b.date)),
+      open: all.filter((x) => !x.date),
+      stale: all.filter((x) => stale(x, today)).sort((a, b) => b.date.localeCompare(a.date)),
+      done: all.filter((x) => x.date && x.date < today).sort((a, b) => b.date.localeCompare(a.date)),
+    };
+  }, [d, f.region, f.type, f.when, f.log]);
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
-  const left = (x: KqItem) => Math.round((Date.parse(x.date) - Date.parse(d.today)) / 86400000);
+  const list = by[f.tab as keyof typeof by] ?? by.all;
+  const sifted = !!(ask || f.region || f.type || f.when || f.log);
+  const months = [...new Set(d.items.map((x) => x.date.slice(0, 7)).filter(Boolean))].sort().reverse();
+  const s = d.stat;
+  const cards = [
+    ["今日录入", s.added.length, s.added.length || !s.last ? `累计 ${s.total} 项` : `最近录入 ${s.last}`, { log: "today" }],
+    ["今日更新", s.updated.length, "已录入考试的内容更新", { log: "update" }],
+    ["本月录入", s.month, `${+d.today.slice(5, 7)} 月累计`, { log: "month" }],
+    ["7 日内笔试", s.week, `30 日内 ${s.next30} 项`, { when: "7" }],
+  ] as const;
+  const news = [...s.added.map((x) => ["录入", x] as const), ...s.updated.map((x) => ["更新", x] as const)];
+  const reset = () => (setQ(""), setAsk(""), setF({ ...NONE, tab: f.tab }));
   const sync = () =>
     act(async () => {
       try {
         await api("/api/kaoqing", { method: "POST" });
-        toast("已经是最新的");
+        toast("已同步至最新数据");
       } catch (e) {
         toast((e as Error).message);
       }
@@ -63,95 +104,166 @@ export default function RadarPage() {
     });
   return (
     <>
-      <div className="hd">
+      <div className="hd kqhd">
         <div>
           <h1>考情雷达</h1>
-          <p className="mut">
-            每个考试考什么、题型题量、什么时候考。研究完自动到这里
-            {d.state.at && `，上次更新 ${new Date(d.state.at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`}
-          </p>
+          <p className="mut">汇总各类招聘考试的笔试安排、考试内容与题型题量</p>
         </div>
         {d.state.ready && (
-          <button className="gh" disabled={busy} onClick={sync}>
-            {busy ? "正在取…" : "取最新的"}
-          </button>
+          <div className="row">
+            {d.state.at && (
+              <span className="mut">
+                同步时间：{new Date(d.state.at).toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).replaceAll("/", "-")}
+              </span>
+            )}
+            <button className="gh sm kqb" disabled={busy} onClick={sync}>
+              <Icon n="sync" />
+              {busy ? "同步中…" : "同步数据"}
+            </button>
+          </div>
         )}
       </div>
-      {(d.state.err || !d.state.ready) && <p className="warn">{d.state.err || (admin ? "还没连上考情仓库，到“设置”里填一次访问令牌就会自动更新" : "还没连上考情仓库，请管理员到“设置”里填访问令牌")}</p>}
-      <div className="sift">
-        <input id="kq-q" type="search" value={q} placeholder="搜考试名、题型、考点，正文也能搜到" aria-label="搜考情" onChange={(e) => setQ(e.target.value)} />
-        <select id="kq-region" aria-label="地区" value={f.region} onChange={(e) => pick({ region: e.target.value })}>
-          <option value="">全部地区</option>
-          {count("region").map(([k, n]) => (
-            <option key={k} value={k}>
-              {k}（{n}）
-            </option>
-          ))}
-        </select>
-        <select id="kq-type" aria-label="类型" value={f.type} onChange={(e) => pick({ type: e.target.value })}>
-          <option value="">全部类型</option>
-          {count("type").map(([k, n]) => (
-            <option key={k} value={k}>
-              {k}（{n}）
-            </option>
-          ))}
-        </select>
-        <button className="gh" aria-pressed={f.by === "new"} onClick={() => pick({ by: "new" })}>
-          最近研究
-        </button>
-        <button className="gh" aria-pressed={f.by === "soon"} onClick={() => pick({ by: "soon" })}>
-          快要笔试
-        </button>
+      {(d.state.err || !d.state.ready) && <p className="warn">{d.state.err || (admin ? "尚未配置数据源，请在“设置”中填写访问令牌。" : "尚未配置数据源，请联系管理员。")}</p>}
+      <div className="kqnum">
+        {cards.map(([k, n, more, to]) => {
+          const on = "log" in to ? f.log === to.log : f.when === to.when;
+          return (
+            <button key={k} aria-pressed={on} onClick={() => setF({ ...NONE, ...(on ? {} : to) })}>
+              <span>{k}</span>
+              <b>{n}</b>
+              <small>{more}</small>
+            </button>
+          );
+        })}
       </div>
-      <div className="kqs">
-        {list.map((x) => (
-          <Link key={x.id} href={`/kaoqing/${x.id}`} className="card">
-            <span className="nm">
-              <b>{x.name}</b>
-              <span className="mut">
-                {x.region} · {x.type}
-              </span>
-            </span>
-            <span className="tm">
-              {x.date ? (
-                <>
-                  <b>{md(x.date)}笔试</b>
-                  {left(x) < 0 ? <Tag>考完了</Tag> : <Tag t={left(x) <= 14 ? "t1" : "t3"}>{left(x) ? `还有 ${left(x)} 天` : "今天"}</Tag>}
-                </>
-              ) : (
-                <span className="mut">{x.note ? `笔试：${x.note}` : "笔试时间见正文"}</span>
-              )}
-            </span>
-            <span className="tx">
-              {x.hit ? (
-                <span className="mut">正文提到：…{x.hit}…</span>
-              ) : (
-                <>
-                  <span>
-                    <i>考什么</i>
-                    {x.what}
-                  </span>
-                  <span>
-                    <i>题型题量</i>
-                    {x.form}
-                  </span>
-                </>
-              )}
-            </span>
-            <span className="mut up">{md(x.updated)}研究</span>
-          </Link>
-        ))}
-      </div>
-      {!list.length && (
-        <p className="card">
-          {ask || f.region || f.type ? "没有符合的考情，" : f.by === "soon" ? "最近没有定了笔试日期的考试。" : "还没有考情。"}
-          {(ask || f.region || f.type) && (
-            <button className="lk" onClick={() => (setQ(""), setAsk(""), setF({ region: "", type: "", by: "new" }))}>
-              清掉筛选
+      {!!news.length && (
+        <div className="kqnews">
+          <b>今日动态</b>
+          <p>
+            {news.slice(0, 12).map(([k, x]) => (
+              <Link key={x.id} href={`/kaoqing/${x.id}`}>
+                <i>{k}</i>
+                {x.name}
+              </Link>
+            ))}
+            {news.length > 12 && <span className="mut">等 {news.length} 项</span>}
+          </p>
+        </div>
+      )}
+      <section className="kqbox">
+        <div className="kqtabs" role="group" aria-label="笔试状态">
+          {TABS.map(([k, n]) => (
+            <button key={k} aria-pressed={f.tab === k} onClick={() => pick({ tab: k })}>
+              {n}
+              <span>{by[k].length}</span>
+            </button>
+          ))}
+        </div>
+        <div className="kqbar">
+          <label className="kqq">
+            <Icon n="find" />
+            <input id="kq-q" type="search" value={q} placeholder="搜索考试名称、科目、题型或正文" aria-label="搜索考情" onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <select id="kq-region" aria-label="地区" value={f.region} onChange={(e) => pick({ region: e.target.value })}>
+            <option value="">全部地区</option>
+            {count("region").map(([k, n]) => (
+              <option key={k} value={k}>
+                {k}（{n}）
+              </option>
+            ))}
+          </select>
+          <select id="kq-type" aria-label="考试类型" value={f.type} onChange={(e) => pick({ type: e.target.value })}>
+            <option value="">全部类型</option>
+            {count("type").map(([k, n]) => (
+              <option key={k} value={k}>
+                {k}（{n}）
+              </option>
+            ))}
+          </select>
+          <select id="kq-when" aria-label="笔试时间" value={f.when} onChange={(e) => pick({ when: e.target.value })}>
+            <option value="">全部笔试时间</option>
+            <option value="7">7 日内</option>
+            <option value="30">30 日内</option>
+            {months.map((m) => (
+              <option key={m} value={m}>
+                {m.slice(0, 4)}年{+m.slice(5)}月
+              </option>
+            ))}
+          </select>
+          <select id="kq-log" aria-label="录入时间" value={f.log} onChange={(e) => pick({ log: e.target.value })}>
+            <option value="">全部录入时间</option>
+            {Object.entries(LOG).map(([k, [n]]) => (
+              <option key={k} value={k}>
+                {n}
+              </option>
+            ))}
+          </select>
+          {sifted && (
+            <button className="lk" onClick={reset}>
+              重置
             </button>
           )}
-        </p>
-      )}
+        </div>
+        {list.length ? (
+          <table className="kqs">
+            <thead>
+              <tr>
+                <th>考试名称</th>
+                <th>笔试时间</th>
+                <th>考试内容</th>
+                <th>题型题量</th>
+                <th>录入日期</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((x) => (
+                <tr key={x.id}>
+                  <td className="nm">
+                    <Link href={`/kaoqing/${x.id}`}>{x.name}</Link>
+                    <span>
+                      {x.region}
+                      <i />
+                      {x.type}
+                    </span>
+                  </td>
+                  <td className="tm">
+                    <ExamDay x={x} today={d.today} />
+                  </td>
+                  {x.hit ? (
+                    <td className="tx" colSpan={2} data-k="正文匹配">
+                      …{x.hit}…
+                    </td>
+                  ) : (
+                    <>
+                      <td className="tx" data-k="考试内容">
+                        <span title={x.what}>{x.what}</span>
+                      </td>
+                      <td className="tx" data-k="题型题量">
+                        <span title={x.form}>{x.form}</span>
+                      </td>
+                    </>
+                  )}
+                  <td className="up">
+                    {x.added}
+                    {x.updated > x.added && <span>更新 {x.updated}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="kqno">
+            <b>暂无数据</b>
+            <p className="mut">{sifted ? "没有符合当前条件的考试，请调整筛选条件。" : "当前分类下没有考试。"}</p>
+            {sifted && (
+              <button className="gh sm" onClick={reset}>
+                重置筛选条件
+              </button>
+            )}
+          </div>
+        )}
+        {!!list.length && <p className="kqft">共 {list.length} 项考试</p>}
+      </section>
     </>
   );
 }
