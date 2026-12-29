@@ -36,6 +36,16 @@ const state = () => json<State>(STATE, { sha: "", at: "", tried: 0, err: "" });
 
 export const kqId = (file: string) => createHash("sha1").update(file).digest("hex").slice(0, 10);
 
+/** 「哪一场，时长|单选,60题,60分|作文,,40分」，几套卷用 || 隔开 */
+const paperOf = (s = "") =>
+  s
+    .split("||")
+    .map((t) => {
+      const [title, ...rows] = t.split("|").map((c) => c.trim());
+      return { title, rows: rows.map((l) => l.split(",").map((c) => c.trim())).filter((l) => l.length === 3 && l[0]) };
+    })
+    .filter((t) => t.rows.length);
+
 /** 开头的「字段: 内容」和正文分开 */
 export function parseKq(file: string, raw: string): KqDoc {
   const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(raw);
@@ -55,6 +65,7 @@ export function parseKq(file: string, raw: string): KqDoc {
     note: f.note || "",
     what: f.what || "",
     form: f.form || "",
+    paper: paperOf(f.paper),
     change: f.change || "",
     added: day(f.added) || day(f.updated),
     updated: day(f.updated),
@@ -111,6 +122,7 @@ export function kqStat(today: string): KqStat {
     const end = new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
     return all.filter((d) => d.date >= today && d.date <= end).length;
   };
+  const last = all.reduce((m, d) => (d.added > m ? d.added : m), "");
   return {
     total: all.length,
     added: all.filter((d) => d.added === today).map(ref),
@@ -118,7 +130,8 @@ export function kqStat(today: string): KqStat {
     month: all.filter((d) => d.added.startsWith(today.slice(0, 7))).length,
     week: until(7),
     next30: until(30),
-    last: all.reduce((m, d) => (d.added > m ? d.added : m), ""),
+    last,
+    recent: all.filter((d) => d.added === last).map(ref),
   };
 }
 const plain = (s: string) =>

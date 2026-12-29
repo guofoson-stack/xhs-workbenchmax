@@ -8,6 +8,8 @@ export interface KqDoc {
   note: string;
   what: string;
   form: string;
+  /** 题型表，一套卷一张。没查清楚的考试没有 */
+  paper: { title: string; rows: string[][] }[];
   change: string;
   /** 第一次录入的日期 */
   added: string;
@@ -30,6 +32,8 @@ export interface KqStat {
   next30: number;
   /** 今天没有录入时，最近一次是哪天 */
   last: string;
+  /** 最近那天录入的 */
+  recent: Ref[];
 }
 type Ref = { id: string; name: string };
 export interface KqState {

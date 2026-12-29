@@ -1,4 +1,4 @@
-import type { KqItem } from "@/lib/kaoqingTypes";
+import type { KqDoc, KqItem } from "@/lib/kaoqingTypes";
 
 const D = {
   sync: "M20 11a8 8 0 0 0-14.3-4M4 4v4h4M4 13a8 8 0 0 0 14.3 4M20 20v-4h-4",
@@ -9,6 +9,36 @@ export const Icon = ({ n }: { n: keyof typeof D }) => (
     <path d={D[n]} />
   </svg>
 );
+
+/** 题型、题量、分值。这一场没有题量或分值的，那一列就不显示 */
+export function Paper({ x }: { x: KqDoc }) {
+  return x.paper.map((t, i) => {
+    const cols = [0, 1, 2].filter((c) => !c || t.rows.some((r) => r[c]));
+    return (
+      <div key={i} className="kqpp">
+        {t.title && <p>{t.title}</p>}
+        <table>
+          <thead>
+            <tr>
+              {cols.map((c) => (
+                <th key={c}>{["题型", "题量", "分值"][c]}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {t.rows.map((r, j) => (
+              <tr key={j}>
+                {cols.map((c) => (
+                  <td key={c}>{r[c] || "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  });
+}
 
 /** 考完了，档案还停在考试前，等着补这一场的考生回忆 */
 export const stale = (x: Pick<KqItem, "date" | "updated">, today: string) => !!x.date && x.date < today && x.updated < x.date;

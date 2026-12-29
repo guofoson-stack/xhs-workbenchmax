@@ -36,6 +36,8 @@ export default function RadarPage() {
   const [q, setQ] = useState("");
   const [ask, setAsk] = useState("");
   const [f, setF] = useState(NONE);
+  const [more, setMore] = useState(false);
+  const [sift, setSift] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setAsk(q.trim()), 250);
     return () => clearTimeout(t);
@@ -71,12 +73,16 @@ export default function RadarPage() {
     const today = d?.today ?? "";
     const all = (d?.items ?? []).filter((x) => (!f.region || x.region === f.region) && (!f.type || x.type === f.type) && inTime(x, f.when, today) && (!f.log || LOG[f.log][1](x, today)));
     all.sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name, "zh"));
+    const soon = all.filter((x) => x.date && x.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+    const open = all.filter((x) => !x.date);
+    const done = all.filter((x) => x.date && x.date < today).sort((a, b) => b.date.localeCompare(a.date));
     return {
-      all,
-      soon: all.filter((x) => x.date && x.date >= today).sort((a, b) => a.date.localeCompare(b.date)),
-      open: all.filter((x) => !x.date),
+      // 快要笔试的在最前，没定日期的在中间，考完的在最后
+      all: [...soon, ...open, ...done],
+      soon,
+      open,
       stale: all.filter((x) => stale(x, today)).sort((a, b) => b.date.localeCompare(a.date)),
-      done: all.filter((x) => x.date && x.date < today).sort((a, b) => b.date.localeCompare(a.date)),
+      done,
     };
   }, [d, f.region, f.type, f.when, f.log]);
   if (!d) return err ? <Err text={err} retry={load} /> : <Wait />;
@@ -90,7 +96,9 @@ export default function RadarPage() {
     ["本月录入", s.month, `${+d.today.slice(5, 7)} 月累计`, { log: "month" }],
     ["7 日内笔试", s.week, `30 日内 ${s.next30} 项`, { when: "7" }],
   ] as const;
-  const news = [...s.added.map((x) => ["录入", x] as const), ...s.updated.map((x) => ["更新", x] as const)];
+  // 今天还没有录入和更新，就列最近一次录入的
+  const calm = !s.added.length && !s.updated.length;
+  const news = calm ? s.recent.map((x) => ["录入", x] as const) : [...s.added.map((x) => ["录入", x] as const), ...s.updated.map((x) => ["更新", x] as const)];
   const reset = () => (setQ(""), setAsk(""), setF({ ...NONE, tab: f.tab }));
   const sync = () =>
     act(async () => {
@@ -138,15 +146,19 @@ export default function RadarPage() {
       </div>
       {!!news.length && (
         <div className="kqnews">
-          <b>今日动态</b>
+          <b>{calm ? `最近录入 ${s.last.slice(5)}` : "今日动态"}</b>
           <p>
-            {news.slice(0, 12).map(([k, x]) => (
+            {news.slice(0, more ? 99 : 3).map(([k, x]) => (
               <Link key={x.id} href={`/kaoqing/${x.id}`}>
-                <i>{k}</i>
+                {!calm && <i>{k}</i>}
                 {x.name}
               </Link>
             ))}
-            {news.length > 12 && <span className="mut">等 {news.length} 项</span>}
+            {news.length > 3 && (
+              <button className="lk" aria-expanded={more} onClick={() => setMore(!more)}>
+                {more ? "收起" : `查看全部 ${news.length} 项`}
+              </button>
+            )}
           </p>
         </div>
       )}
@@ -159,11 +171,14 @@ export default function RadarPage() {
             </button>
           ))}
         </div>
-        <div className="kqbar">
+        <div className={`kqbar ${sift ? "open" : ""}`}>
           <label className="kqq">
             <Icon n="find" />
             <input id="kq-q" type="search" value={q} placeholder="搜索考试名称、科目、题型或正文" aria-label="搜索考情" onChange={(e) => setQ(e.target.value)} />
           </label>
+          <button className="gh kqsf" aria-expanded={sift} onClick={() => setSift(!sift)}>
+            筛选{[f.region, f.type, f.when, f.log].filter(Boolean).length ? `（${[f.region, f.type, f.when, f.log].filter(Boolean).length}）` : ""}
+          </button>
           <select id="kq-region" aria-label="地区" value={f.region} onChange={(e) => pick({ region: e.target.value })}>
             <option value="">全部地区</option>
             {count("region").map(([k, n]) => (
@@ -181,7 +196,7 @@ export default function RadarPage() {
             ))}
           </select>
           <select id="kq-when" aria-label="笔试时间" value={f.when} onChange={(e) => pick({ when: e.target.value })}>
-            <option value="">全部笔试时间</option>
+            <option value="">笔试时间</option>
             <option value="7">7 日内</option>
             <option value="30">30 日内</option>
             {months.map((m) => (
@@ -191,7 +206,7 @@ export default function RadarPage() {
             ))}
           </select>
           <select id="kq-log" aria-label="录入时间" value={f.log} onChange={(e) => pick({ log: e.target.value })}>
-            <option value="">全部录入时间</option>
+            <option value="">录入时间</option>
             {Object.entries(LOG).map(([k, [n]]) => (
               <option key={k} value={k}>
                 {n}

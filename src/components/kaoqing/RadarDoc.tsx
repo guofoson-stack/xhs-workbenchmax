@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Err, Wait, useLoad } from "@/components/wb/ui";
 import type { KqDoc } from "@/lib/kaoqingTypes";
-import { ExamDay } from "./bits";
+import { ExamDay, Paper } from "./bits";
 import Md, { headId, headsOf } from "./Md";
 
 type Ref = { id: string; name: string };
@@ -35,9 +35,9 @@ export default function RadarDoc({ id }: { id: string }) {
   const more = x.date && !/^(暂定|预计|拟定|初定|考生帖推断)$/.test(x.note) ? x.note : "";
   const top = [
     ["考试内容", x.what],
-    ["题型题量", x.form],
+    ["题型题量", x.paper.length ? <Paper key="p" x={x} /> : x.form],
     ["本次变化", x.change],
-  ].filter(([, v]) => v);
+  ].filter(([, v]) => v) as [string, ReactNode][];
   return (
     <>
       <nav className="kqway" aria-label="当前位置">
@@ -60,7 +60,7 @@ export default function RadarDoc({ id }: { id: string }) {
             本文为补充材料，主档案：<Link href={`/kaoqing/${d.main.id}`}>{d.main.name}</Link>
           </p>
         ) : (
-          <dl>
+          <dl className={x.paper.length ? "pp" : undefined}>
             <div>
               <dt>笔试时间</dt>
               <dd className="tm">
@@ -69,7 +69,7 @@ export default function RadarDoc({ id }: { id: string }) {
               </dd>
             </div>
             {top.map(([k, v]) => (
-              <div key={k}>
+              <div key={k} className={k === "题型题量" ? "fm2" : undefined}>
                 <dt>{k}</dt>
                 <dd>{v}</dd>
               </div>
