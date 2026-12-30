@@ -1,26 +1,45 @@
 // 自动更新：从 GitHub 仓库下载最新版本，覆盖程序文件（不碰配置、数据、依赖）。
 // 设置.json 里填了更新源，每次启动都会先跑一遍，运行中每半小时看一眼有没有新的；没填就直接跳过。
 // 换文件之前先把现在这一版抄到 .workbench-prev，新版本装不上、构建不过、起不来，就换回去。
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { inflateRawSync } from "node:zlib";
 
 const SKIP = new Set(["node_modules", ".next", ".git", "data", ".env.local"]);
 const API = process.env.WORKBENCH_UPDATE_API || "https://api.github.com"; // 测试时可以指向本地模拟服务器
 
+/**
+ * 解压 zip。自己读，不用 Windows 自带的 tar：它按系统的编码认文件名，遇到「启动工作台.bat」这种中文名会漏掉
+ * 格式：末尾是目录的位置，目录里每个文件一条，写着名字、压缩方式、大小、内容在哪
+ */
 function extract(zipFile, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  // Windows 10+ 和 Mac 自带的 tar 能解压 zip；Linux 用 unzip
-  const tries =
-    process.platform === "win32"
-      ? [["tar", ["-xf", zipFile, "-C", dest]], ["powershell", ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${zipFile}' -DestinationPath '${dest}' -Force`]]]
-      : [["tar", ["-xf", zipFile, "-C", dest]], ["unzip", ["-q", "-o", zipFile, "-d", dest]]];
-  for (const [cmd, args] of tries) {
-    const r = spawnSync(cmd, args, { stdio: "ignore" });
-    if (r.status === 0 && fs.readdirSync(dest).length) return true;
+  const b = fs.readFileSync(zipFile);
+  let end = b.length - 22;
+  while (end >= 0 && b.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) return false;
+  let at = b.readUInt32LE(end + 16);
+  for (let n = b.readUInt16LE(end + 10); n > 0; n--) {
+    if (b.readUInt32LE(at) !== 0x02014b50) return false;
+    const [way, size, full] = [b.readUInt16LE(at + 10), b.readUInt32LE(at + 20), b.readUInt32LE(at + 24)];
+    const [nameLen, extra, note] = [b.readUInt16LE(at + 28), b.readUInt16LE(at + 30), b.readUInt16LE(at + 32)];
+    const name = b.toString("utf8", at + 46, at + 46 + nameLen);
+    const head = b.readUInt32LE(at + 42);
+    at += 46 + nameLen + extra + note;
+    const to = path.join(dest, name);
+    if (!to.startsWith(path.join(dest, path.sep))) return false; // 不许写到外面去
+    if (name.endsWith("/")) {
+      fs.mkdirSync(to, { recursive: true });
+      continue;
+    }
+    const from = head + 30 + b.readUInt16LE(head + 26) + b.readUInt16LE(head + 28);
+    const raw = b.subarray(from, from + size);
+    const data = way === 8 ? inflateRawSync(raw) : way === 0 ? raw : null;
+    if (!data || data.length !== full) return false;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.writeFileSync(to, data);
   }
-  return false;
+  return fs.existsSync(dest);
 }
 
 /** 整个文件夹抄过去。不用 fs.cpSync：Node.js 在 Windows 上抄带中文的路径出过毛病 */

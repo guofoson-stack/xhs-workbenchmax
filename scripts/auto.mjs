@@ -22,6 +22,16 @@ export function register() {
   reg("delete", OFF, "/v", NAME, "/f");
   return reg("add", KEY, "/v", NAME, "/t", "REG_SZ", "/d", cmd, "/f") && reg("query", KEY, "/v", NAME);
 }
+/** 以前的更新程序解压时会漏掉中文名的文件，「开机自动运行.bat」没跟着来的话，这里补一个 */
+export function putBat() {
+  const f = path.join(ROOT, "开机自动运行.bat");
+  if (!isWin || fs.existsSync(f)) return;
+  const say = "没有检测到 Node.js，请先双击「启动工作台.bat」，按提示安装。";
+  const lines = ["@echo off", "chcp 65001 >nul", 'cd /d "%~dp0"', "where node >nul 2>nul", "if errorlevel 1 (", `  echo ${say}`, "  pause", "  exit /b 1", ")", "node scripts\\auto.mjs", "pause", ""];
+  try {
+    fs.writeFileSync(f, lines.join("\r\n"));
+  } catch {}
+}
 export const autoOn = () => !!readJson(AUTO)?.on;
 
 async function turnOn() {

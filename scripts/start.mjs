@@ -8,7 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { autoOn, register } from "./auto.mjs";
+import { autoOn, putBat, register } from "./auto.mjs";
 import { ASK, HOME, PORT, PROC, ROOT, STATUS, addresses, boss, drop, isWin, kill, log, oldServers, openPage, portBusy, readJson, saveJson, sleep, startHidden, waitHidden } from "./run.mjs";
 import { apply, download, dropPrev, goBack, hasPrev, keepBuild, latest, version } from "./update.mjs";
 
@@ -274,6 +274,8 @@ if (maj < 22 || (maj === 22 && min < 13)) {
   pause();
   process.exit(1);
 }
+
+putBat();
 
 // 开了「开机自动运行」的，双击启动就是把后台那个叫起来，不另开一个
 if (!BG && autoOn()) {

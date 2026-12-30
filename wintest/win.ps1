@@ -46,8 +46,11 @@ Set-Content "$T\head" "v2"; Post update; Start-Sleep 3; Wait-Run $i; Test-Path "
 $i = (St).id; Set-Content "$T\head" "v3bad"; Post update; Start-Sleep 3; Wait-Run $i; Get-ChildItem $R -Force -Filter .workbench* | ForEach-Object Name; (Invoke-RestMethod "$U/api/me" -WebSession $W | ConvertTo-Json -Compress)
 "== 6 重新启动"
 $i = (St).id; Post restart; Wait-Run $i 60; Procs
+"== 6.5 缺了 bat 会不会补"
+Remove-Item "$R\开机自动运行.bat"
 "== 7 开着自动时双击启动工作台.bat"
 $i = (St).id; Run-File "$R\启动工作台.bat" "x" 14 60; "   没有重启过：$($i -eq (St).id)"
+Test-Path "$R\开机自动运行.bat"; Run-File "$R\开机自动运行.bat" "x" 8 60
 "== 8 关掉"
 Run-File node "scripts\auto.mjs off" 5 60; Procs; reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v XhsWorkbench
 "== 运行记录"
