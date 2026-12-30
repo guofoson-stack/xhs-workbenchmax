@@ -127,7 +127,10 @@ async function prepare() {
   const changed = installedHash !== lockHash;
   if (!fs.existsSync(NEXT) || changed || noFont) {
     step("正在安装所需组件", !fs.existsSync(NEXT) ? "📦 第一次运行，正在安装依赖（1–3 分钟，只需要一次）…\n" : changed ? "📦 新版本的依赖有变化，正在更新依赖…\n" : "📦 上次有字体或者看图认字的组件没装上，再试一次…\n");
+    const lock = fs.existsSync(lockFile) && fs.readFileSync(lockFile);
     const r = await run("npm install --no-audit --no-fund", [], { shell: true });
+    // npm 会顺手改这个文件，不改回来，下次启动会以为依赖又变了，再装一遍
+    if (lock) fs.writeFileSync(lockFile, lock);
     if (r.code !== 0 && (changed || !fs.existsSync(NEXT))) throw new Stuck("依赖安装失败，请检查网络后重试。", "所需组件安装失败，可能是网络问题");
     fs.writeFileSync(lockStamp, lockHash);
   }

@@ -32,7 +32,7 @@ $i = (St).id; $sv = Get-CimInstance Win32_Process | Where-Object { $_.CommandLin
 "== 3 模拟开机：先全部关掉，再照启动项那条命令跑"
 $p = [IO.File]::ReadAllText("$env:WORKBENCH_HOME\运行\进程.json") | ConvertFrom-Json; taskkill /PID $p.pid /F; Start-Sleep 3; "   关掉以后还剩："; Procs
 $c = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).XhsWorkbench; "   $c"
-$r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $c }; "   ReturnValue=$($r.ReturnValue)"
+$cr = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = $c }; "   ReturnValue=$($cr.ReturnValue)"
 Start-Sleep 10; Procs; "   有没有起来（这一条不带测试用的环境变量，数据在用户文件夹）："; try { (Invoke-WebRequest "$U/login" -UseBasicParsing -TimeoutSec 20).StatusCode } catch { "$_" }
 Get-ChildItem "$HOME\爆款工作台数据\运行" -EA 0 | ForEach-Object Name
 Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'start\.mjs' } | ForEach-Object { taskkill /PID $_.ProcessId /T /F }
