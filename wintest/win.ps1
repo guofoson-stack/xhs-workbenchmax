@@ -1,10 +1,10 @@
 ﻿$ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8
 $T = "$env:RUNNER_TEMP\t"; $R = "$T\爆款 工作台"; $env:WORKBENCH_HOME = "$T\爆款工作台数据"
-$env:WORKBENCH_UPDATE_API = "http://127.0.0.1:4999"; $env:WORKBENCH_NO_OPEN = "1"
-$S = "$env:WORKBENCH_HOME\运行\状态.json"; $U = "http://127.0.0.1:3000"
-function St { try { [IO.File]::ReadAllText($S) | ConvertFrom-Json } catch { $null } }
-function Wait-Run($old, $sec = 200) { $t = Get-Date; while (((Get-Date) - $t).TotalSeconds -lt $sec) { $s = St; if ($s -and $s.state -eq 'run' -and -not $s.text -and $s.id -ne $old) { "   {0:n0} 秒后运行中 版本={1} bg={2} 失败={3} 停过={4}" -f ((Get-Date) - $t).TotalSeconds, $s.version, $s.bg, $s.failed.why, $s.stops.Count; return }; Start-Sleep 1 }; "   !!! 超时 " + ($s | ConvertTo-Json -Compress) }
+$api = "http://127.0.0.1:4999"; $env:WORKBENCH_NO_OPEN = "1"
+$StatusFile = "$env:WORKBENCH_HOME\运行\状态.json"; $U = "http://127.0.0.1:3000"
+function St { try { [IO.File]::ReadAllText($StatusFile) | ConvertFrom-Json } catch { $null } }
+function Wait-Run($old, $sec = 100) { $t = Get-Date; while (((Get-Date) - $t).TotalSeconds -lt $sec) { $s = St; if ($s -and $s.state -eq 'run' -and -not $s.text -and $s.id -ne $old) { "   {0:n0} 秒后运行中 版本={1} bg={2} 失败={3} 停过={4}" -f ((Get-Date) - $t).TotalSeconds, $s.version, $s.bg, $s.failed.why, $s.stops.Count; return }; Start-Sleep 1 }; "   !!! 超时 " + ($s | ConvertTo-Json -Compress) }
 function Procs { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'start\.mjs|auto\.mjs|next.dist.bin' -and $_.Name -eq 'node.exe' } | ForEach-Object { $w = (Get-Process -Id $_.ProcessId -EA 0).MainWindowHandle; "   pid=$($_.ProcessId) 父=$($_.ParentProcessId) 窗口=$w  $($_.CommandLine)" } }
 function Post($d) { Invoke-RestMethod "$U/api/update" -Method Post -ContentType 'application/json' -Body (@{do = $d } | ConvertTo-Json) -WebSession $script:W | ConvertTo-Json -Compress }
 # 不用管道接输出：后台程序会把管道一起带走，等不到头
@@ -21,6 +21,9 @@ Set-Content "$T\v\v2\src\lib\newfile.ts" "// x"; Set-Content "$T\v\v3bad\src\lib
 Set-Content "$R\.workbench-version" "v1"; Set-Content "$T\head" "v1"
 [IO.File]::WriteAllText("$env:WORKBENCH_HOME\设置.json", '{"updateRepo":"a/b","aiApiKey":"x"}')
 Start-Process node -ArgumentList "wintest\mock.mjs", $T -WindowStyle Hidden
+"== 0 真的 GitHub 压缩包，中文文件名解压对不对"
+node -e "import('file:///' + process.argv[1].replace(/\\/g,'/')).then(async m => { const d = await m.download({updateRepo:'guofoson-stack/xhs-workbenchmax'}, process.env.GITHUB_SHA); console.log(d.err || (await import('node:fs')).readdirSync(d.src).join(' | ')); d.done(); })" "$R\scripts\update.mjs"
+$env:WORKBENCH_UPDATE_API = $api
 "== 1 双击开机自动运行（含第一次装依赖、构建）"
 Run-File "$R\开机自动运行.bat" "x" 24 400
 Wait-Run ''
