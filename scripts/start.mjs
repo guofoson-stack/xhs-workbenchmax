@@ -183,18 +183,31 @@ if (built !== srcStamp) {
 }
 
 // 6. 启动服务（监听局域网，同事也能访问）
-const server = spawn(process.execPath, [NEXT, "start", "-H", "0.0.0.0", "-p", String(PORT)], {
-  stdio: ["ignore", "pipe", "inherit"],
-  env: {
-    ...process.env,
-    NODE_NO_WARNINGS: "1",
-    NEXT_TELEMETRY_DISABLED: "1",
-    WORKBENCH_HOME: HOME,
-    WORKBENCH_SECRET: SECRET,
-  },
-});
-server.on("exit", (code) => fail(`工作台停了（代码 ${code}）。如果你又开了一个新窗口，用新窗口就行，这个可以关掉；不是的话重新双击启动。`));
-server.stdout.on("data", () => {}); // Next 自己的启动信息不显示，免得看花眼
+let server;
+const crashes = [];
+function serve() {
+  server = spawn(process.execPath, [NEXT, "start", "-H", "0.0.0.0", "-p", String(PORT)], {
+    stdio: ["ignore", "pipe", "inherit"],
+    env: {
+      ...process.env,
+      NODE_NO_WARNINGS: "1",
+      NEXT_TELEMETRY_DISABLED: "1",
+      WORKBENCH_HOME: HOME,
+      WORKBENCH_SECRET: SECRET,
+    },
+  });
+  server.on("exit", (code) => {
+    // 0xC0000000 以上是 Windows 报的程序崩溃，自动重开；一小时内崩了三次就不再试。被新窗口关掉的代码是 1，不重开
+    crashes.push(Date.now());
+    if (code >= 0xc0000000 && crashes.filter((t) => Date.now() - t < 3600000).length <= 3) {
+      say(`⚠️  ${new Date().toLocaleTimeString()} 工作台意外停了（代码 ${code}），正在自动重新打开…`);
+      return void setTimeout(serve, 1000);
+    }
+    fail(`工作台停了（代码 ${code}）。如果你又开了一个新窗口，用新窗口就行，这个可以关掉；不是的话重新双击启动。`);
+  });
+  server.stdout.on("data", () => {}); // Next 自己的启动信息不显示，免得看花眼
+}
+serve();
 
 // 虚拟机、WSL、代理软件的虚拟网卡也有地址，但同事连不上，不能当成「同事打开」的地址给出去
 const VIRTUAL = /vethernet|virtualbox|vmware|vmnet|hyper-v|wsl|docker|clash|mihomo|wintun|meta|utun|^br-|^veth/i;

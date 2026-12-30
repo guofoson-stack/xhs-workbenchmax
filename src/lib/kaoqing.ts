@@ -1,7 +1,9 @@
 import "server-only";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import JSZip from "jszip";
 import { WORKBENCH_HOME, readSettings } from "@/lib/config";
 import type { KqDoc, KqItem, KqState } from "@/lib/kaoqingTypes";
@@ -197,50 +199,50 @@ async function pull() {
     for (const f of fs.readdirSync(DOCS)) if (!keep.has(f)) fs.rmSync(path.join(DOCS, f));
   }
   save(STATE, { sha, at: new Date().toISOString(), tried: Date.now(), err: "" });
-  checkLinks().catch(() => {});
+  checkLinks();
 }
 
 /* ---------- 查链接 ---------- */
-/** 只认得出“确实没了”的：404、410、域名没了。拦机器访问的、打开慢的不算坏 */
 const urlsOf = (body: string) => [
   ...new Set([...body.matchAll(/\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)|(https?:\/\/[^\s)\]）】｜|，。；、"”、<>《》]+)/g)].map((m) => m[1] ?? m[2])),
 ];
 let checking = false;
-async function checkLinks() {
+/** 交给 scripts/links.mjs 单独一个进程去查。它崩了不影响工作台，查到一半的下次同步接着查 */
+function checkLinks() {
   if (checking) return;
+  const links = json<Links>(LINKS, {});
+  const now = Date.now();
+  const wait = [...new Set(docs().flatMap((d) => urlsOf(d.body)))].filter((u) => {
+    const l = links[u];
+    // 小红书要登录才能看，程序查不出来；坏的过一周再查一次，好的过一个月
+    return !/xiaohongshu\.com/.test(u) && (!l || now - l.at > (l.ok ? 30 : 7) * 86400000);
+  });
+  if (!wait.length) return;
   checking = true;
-  try {
-    const links = json<Links>(LINKS, {});
-    const now = Date.now();
-    const wait = [...new Set(docs().flatMap((d) => urlsOf(d.body)))].filter((u) => {
-      const l = links[u];
-      // 小红书要登录才能看，程序查不出来；坏的过一周再查一次，好的过一个月
-      return !/xiaohongshu\.com/.test(u) && (!l || now - l.at > (l.ok ? 30 : 7) * 86400000);
-    });
-    let n = 0;
-    const lost: string[] = [];
-    const one = async () => {
-      for (let u = wait.pop(); u; u = wait.pop()) {
-        const r = await look(u);
-        if (r === "nohost") lost.push(u);
-        else links[u] = { ok: r === "ok", at: Date.now() };
-        if (++n % 40 === 0) save(LINKS, links);
-      }
-    };
-    await Promise.all([one(), one(), one(), one()]);
+  let n = 0;
+  const lost: string[] = [];
+  const doing = new Set<string>();
+  const p = spawn(process.execPath, [path.join(/*turbopackIgnore: true*/ process.cwd(), "scripts", "links.mjs")], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+  createInterface({ input: p.stdout }).on("line", (line) => {
+    const { u, r } = JSON.parse(line) as { u: string; r?: "ok" | "gone" | "nohost" };
+    if (!r) return void doing.add(u);
+    doing.delete(u);
+    if (r === "nohost") lost.push(u);
+    else links[u] = { ok: r === "ok", at: Date.now() };
+    if (++n % 40 === 0) save(LINKS, links);
+  });
+  p.stdin.on("error", () => {});
+  p.stdin.end(JSON.stringify(wait));
+  p.on("error", () => (checking = false));
+  p.on("close", (code) => {
+    checking = false;
+    // 崩的时候正在查的几个算好的，不然下次又崩在同一个地方
+    if (code !== 0) {
+      console.warn(`检查网页链接的程序中途停了（代码 ${code}），不影响使用。当时在查：${[...doing].join(" ")}`);
+      for (const u of doing) links[u] = { ok: true, at: Date.now() };
+    }
     // 大半网址都找不到主机，是这台电脑断网了，不是网页没了，这次不算
     if (lost.length * 2 < n) for (const u of lost) links[u] = { ok: false, at: Date.now() };
-    if (n) save(LINKS, links);
-  } finally {
-    checking = false;
-  }
-}
-async function look(u: string): Promise<"ok" | "gone" | "nohost"> {
-  try {
-    const r = await fetch(u, { redirect: "follow", signal: AbortSignal.timeout(15000), headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", Accept: "text/html,*/*" } });
-    r.body?.cancel().catch(() => {});
-    return r.status === 404 || r.status === 410 ? "gone" : "ok";
-  } catch (e) {
-    return (e as { cause?: { code?: string } }).cause?.code === "ENOTFOUND" ? "nohost" : "ok";
-  }
+    save(LINKS, links);
+  });
 }
