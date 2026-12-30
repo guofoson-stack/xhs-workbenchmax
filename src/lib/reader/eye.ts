@@ -15,7 +15,7 @@ export function openEye(): Promise<Eye> {
     const base = new URL("/api/ocr/", location.href).href;
     const file = async (name: string) => {
       const r = await fetch(base + name);
-      if (!r.ok) throw new Error("看图认字的组件没装上，关掉黑色窗口重新启动一次工作台，会自动再装");
+      if (!r.ok) throw new Error("看图认字的组件没装上，请管理员在“设置”中点“重新启动”，会自动再装");
       return r;
     };
     const [det, rec, words] = await Promise.all([file("det.ort").then((r) => r.arrayBuffer()), file("rec.onnx").then((r) => r.arrayBuffer()), file("dict.txt").then((r) => r.text()), file("ort.wasm.min.mjs")]);
