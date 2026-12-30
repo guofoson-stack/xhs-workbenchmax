@@ -7,7 +7,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { autoOn, register } from "./auto.mjs";
 import { ASK, HOME, PORT, PROC, ROOT, STATUS, addresses, boss, drop, isWin, kill, log, oldServers, openPage, portBusy, readJson, saveJson, sleep, startHidden, waitHidden } from "./run.mjs";
@@ -473,6 +472,7 @@ while (!leaving) {
     tell({ state: "run", text: "", version: version(ROOT) });
     log("工作台已启动");
     about();
+    if (!st.checked) check().catch(() => {}); // 刚更新完、重新启动过的，网页上马上能看到是不是最新的
   } else {
     if (hasPrev(ROOT) && poor >= 1) await back("新版本无法启动，请联系技术人员");
     await stop();

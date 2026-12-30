@@ -78,7 +78,7 @@ export function Go({ run, what, onClose }: { run: RunState & { others?: string[]
       }
     });
   return (
-    <Dlg title={up ? "更新工作台" : "重新启动工作台"} onClose={() => !busy && onClose()}>
+    <Dlg title={up ? "更新工作台" : "重新启动工作台"} lock={busy} onClose={() => !busy && onClose()}>
       {busy ? (
         <div className="st" role="status">
           <p>

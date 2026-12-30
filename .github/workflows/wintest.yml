@@ -2,6 +2,9 @@ name: wintest
 on:
   push:
     branches: [windows-test]
+concurrency:
+  group: w
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -16,10 +19,10 @@ jobs:
         shell: pwsh
         run: ./wintest/win.ps1 *>&1 | Tee-Object -FilePath $env:RUNNER_TEMP/out.txt
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 11
       - name: result
         if: always()
         shell: bash
         run: |
           git config user.name t; git config user.email t@example.com
-          git checkout --orphan windows-test-result; git rm -rfq --cached .; cp "$RUNNER_TEMP/out.txt" out.txt; git add -f out.txt; git commit -qm "$GITHUB_SHA"; git push -f origin windows-test-result
+          git checkout --orphan windows-test-result; git rm -rfq --cached .; cp "$RUNNER_TEMP/out.txt" out.txt; git add -f out.txt; git commit -qm "$GITHUB_SHA"; git push -f origin HEAD:refs/heads/windows-test-result-${GITHUB_RUN_NUMBER}

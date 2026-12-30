@@ -56,7 +56,7 @@ export function Toaster() {
 }
 
 /* ---------- 弹窗 ---------- */
-export function Dlg({ title, big, onClose, children, head }: { title: ReactNode; big?: boolean; onClose: () => void; children: ReactNode; head?: ReactNode }) {
+export function Dlg({ title, big, lock, onClose, children, head }: { title: ReactNode; big?: boolean; /** 正在做事，先不让关 */ lock?: boolean; onClose: () => void; children: ReactNode; head?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const close = useRef(onClose);
   useEffect(() => {
@@ -84,9 +84,11 @@ export function Dlg({ title, big, onClose, children, head }: { title: ReactNode;
         <h2>{title}</h2>
         <div className="row">
           {head}
-          <button className="gh sm" onClick={() => close.current()}>
-            关闭
-          </button>
+          {!lock && (
+            <button className="gh sm" onClick={() => close.current()}>
+              关闭
+            </button>
+          )}
         </div>
       </div>
       {children}

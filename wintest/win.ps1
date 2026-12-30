@@ -7,6 +7,11 @@ function St { try { [IO.File]::ReadAllText($S) | ConvertFrom-Json } catch { $nul
 function Wait-Run($old, $sec = 200) { $t = Get-Date; while (((Get-Date) - $t).TotalSeconds -lt $sec) { $s = St; if ($s -and $s.state -eq 'run' -and -not $s.text -and $s.id -ne $old) { "   {0:n0} 秒后运行中 版本={1} bg={2} 失败={3} 停过={4}" -f ((Get-Date) - $t).TotalSeconds, $s.version, $s.bg, $s.failed.why, $s.stops.Count; return }; Start-Sleep 1 }; "   !!! 超时 " + ($s | ConvertTo-Json -Compress) }
 function Procs { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'start\.mjs|auto\.mjs|next.dist.bin' -and $_.Name -eq 'node.exe' } | ForEach-Object { $w = (Get-Process -Id $_.ProcessId -EA 0).MainWindowHandle; "   pid=$($_.ProcessId) 父=$($_.ParentProcessId) 窗口=$w  $($_.CommandLine)" } }
 function Post($d) { Invoke-RestMethod "$U/api/update" -Method Post -ContentType 'application/json' -Body (@{do = $d } | ConvertTo-Json) -WebSession $script:W | ConvertTo-Json -Compress }
+# 不用管道接输出：后台程序会把管道一起带走，等不到头
+function Run-File($file, $a, $last, $sec = 240) { $o = "$T\o$(Get-Random).txt"; $i = "$T\in.txt"; [IO.File]::WriteAllText($i, "`r`n`r`n")
+  $t = Get-Date; $p = Start-Process $file -ArgumentList $a -WorkingDirectory $R -RedirectStandardOutput $o -RedirectStandardInput $i -PassThru -NoNewWindow
+  $ok = $p.WaitForExit($sec * 1000); "   [{0:n0} 秒 结束={1} 退出码={2}]" -f ((Get-Date) - $t).TotalSeconds, $ok, $p.ExitCode; if (-not $ok) { taskkill /PID $p.Id /T /F }
+  Get-Content $o -Encoding UTF8 | Select-Object -Last $last }
 "node $(node -v)  $([Environment]::OSVersion.VersionString)"
 New-Item -ItemType Directory -Force $R, $env:WORKBENCH_HOME, "$T\v" | Out-Null
 robocopy . $R /E /XD .git wintest .github /NFL /NDL /NJH /NJS | Out-Null
@@ -17,7 +22,7 @@ Set-Content "$R\.workbench-version" "v1"; Set-Content "$T\head" "v1"
 [IO.File]::WriteAllText("$env:WORKBENCH_HOME\设置.json", '{"updateRepo":"a/b","aiApiKey":"x"}')
 Start-Process node -ArgumentList "wintest\mock.mjs", $T -WindowStyle Hidden
 "== 1 双击开机自动运行（含第一次装依赖、构建）"
-cmd /c "cd /d `"$R`" && echo.| 开机自动运行.bat" 2>&1 | Select-Object -Last 22
+Run-File "$R\开机自动运行.bat" "x" 24 400
 Wait-Run ''
 Procs
 reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v XhsWorkbench
@@ -39,8 +44,8 @@ $i = (St).id; Set-Content "$T\head" "v3bad"; Post update; Start-Sleep 3; Wait-Ru
 "== 6 重新启动"
 $i = (St).id; Post restart; Wait-Run $i 60; Procs
 "== 7 开着自动时双击启动工作台.bat"
-$i = (St).id; cmd /c "cd /d `"$R`" && echo.| 启动工作台.bat" 2>&1 | Select-Object -Last 12; "   没有重启过：$($i -eq (St).id)"
+$i = (St).id; Run-File "$R\启动工作台.bat" "x" 14 60; "   没有重启过：$($i -eq (St).id)"
 "== 8 关掉"
-node "$R\scripts\auto.mjs" off; Procs; reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v XhsWorkbench
+Run-File node "scripts\auto.mjs off" 5 60; Procs; reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v XhsWorkbench
 "== 运行记录"
 Get-Content "$env:WORKBENCH_HOME\运行\运行记录.txt" -Encoding UTF8 | Where-Object { $_ -match '^\d{4}-' }
