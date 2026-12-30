@@ -46,3 +46,4 @@ next-env.d.ts
 /data
 .workbench-version
 /data-已搬走-可删除
+/.workbench-prev/

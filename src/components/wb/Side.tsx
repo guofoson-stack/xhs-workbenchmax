@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { refreshMe, useMe } from "@/components/useMe";
 import { api } from "@/lib/api";
 import { Dlg, Field, toast, useAct } from "./ui";
+import { UpdateTip } from "./Update";
 
 const MAIN = [
   ["/", "今日"],
@@ -65,6 +66,7 @@ export default function Side() {
       <hr />
       {admin && ADMIN.map(item)}
       {item(["/trash", "回收站"])}
+      {admin && <UpdateTip />}
       {me && (
         <div className="me" ref={box}>
           {menu && (

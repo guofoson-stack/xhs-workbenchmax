@@ -6,7 +6,7 @@ export async function api<T = Record<string, unknown>>(url: string, opts: { meth
     headers: opts.json === undefined ? undefined : { "Content-Type": "application/json" },
     body,
   }).catch(() => {
-    throw new Error("连不上工作台，确认主机上的窗口还开着");
+    throw new Error("连不上工作台，请确认主机已开机、工作台正在运行");
   });
   const j = await r.json().catch(() => ({ error: `出错了（${r.status}）` }));
   if (!r.ok) throw new Error(j.error ?? `出错了（${r.status}）`);

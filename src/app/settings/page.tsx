@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMe } from "@/components/useMe";
+import { RunCard } from "@/components/wb/Update";
 import { Dlg, Err, Field, Wait, toast, useAct, useLoad } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import type { Settings } from "@/lib/config";
@@ -114,6 +115,7 @@ function Set() {
             </button>
           </div>
         </div>
+        <RunCard />
       </div>
       {dlg === "kq" && <Kq s={s} onClose={() => (setDlg(null), load())} />}
       {dlg === "ai" && <Ai s={s} onClose={() => (setDlg(null), load())} />}

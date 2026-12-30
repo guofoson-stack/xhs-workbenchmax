@@ -3,6 +3,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { AUTH_COOKIE, SESSION_DAYS, verifySession } from "@/lib/auth";
 import { get } from "@/lib/db";
+import { saw } from "@/lib/runner";
 
 export interface User {
   id: string;
@@ -26,13 +27,15 @@ export function checkPassword(pwd: string, stored: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** 当前登录的人（账号被停用也算没登录） */
-export async function currentUser(): Promise<User | null> {
+/** 当前登录的人（账号被停用也算没登录）。mark：记下这个人正在用，更新前好提醒 */
+export async function currentUser(mark = true): Promise<User | null> {
   const token = (await cookies()).get(AUTH_COOKIE)?.value;
   const uid = await verifySession(token);
   if (!uid) return null;
   const u = get<User>("select id, name, role, active, exempt from users where id = ?", uid);
-  return u && u.active ? u : null;
+  if (!u?.active) return null;
+  if (mark) saw(u.id, u.name);
+  return u;
 }
 
 export class HttpError extends Error {
