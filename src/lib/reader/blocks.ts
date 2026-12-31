@@ -1,5 +1,6 @@
 import { ANS, ANSWER, JUDGE, isSection, judgeOf, keepGap, keysOf, noAds, saidOf } from "./quiz";
 import type { Box, Char, Fill, Scan } from "./scan";
+import { twice } from "./twice";
 
 /**
  * 第二步：把字、色块、线拼回标题、段落、表格、图和题目。只重新分段，不改字。
@@ -756,8 +757,14 @@ export function read(all: Scan[]): Read {
 
   const quiz = readQuiz(items, isHead, levelOf, left, S);
   const note = quiz ? null : readNote(items, isHead, levelOf, coloured, full, left, S);
-  const pieces = quiz?.pieces ?? note!.pieces;
+  // 前面是讲义、后面才是题的：前面那几页一道题都没拆出来，就照讲义的办法读，不然整页的要点会并成一段
+  const first = quiz?.pieces.find((p) => p.t === "q");
+  const at = first ? first.page - 1 : 0;
+  const lead = at >= 2 && quiz!.pieces.filter((p) => p.page <= at && p.t === "p" && p.warn).length >= 5 ? readNote([...items.slice(0, at), items[at].filter((i) => i.y < first!.box!.y0)], isHead, levelOf, coloured, full, left, S) : null;
+  const pieces = lead ? [...lead.pieces, ...quiz!.pieces.slice(quiz!.pieces.indexOf(first!))] : (quiz?.pieces ?? note!.pieces);
   for (const p of pieces) p.warn = [p.warn, eyed(p, pages[p.page - 1])].filter(Boolean).join("。") || check(p);
+  // 换一种读法再对一遍，顺序不一样的提醒看原文
+  for (const p of twice(pages, pieces)) if (!p.warn || /不成对/.test(p.warn)) p.warn = "两种读法读出的文字顺序不同，请对照原文";
 
   /* 对一遍：原文每个字都要在内容里 */
   const have = new Map<string, number>();
@@ -768,7 +775,7 @@ export function read(all: Scan[]): Read {
   const total = [...have.values()].reduce((a, b) => a + b, 0);
   pieces.forEach((p) => put(textOf(p) + plain(p.cut ?? ""), -1));
   put(quiz?.extra ?? "", -1); // 集中放的答案已经配到每道题上了
-  put(note?.again ?? "", -1); // 跨页的表，表头印了两遍只留一遍
+  put((note ?? lead)?.again ?? "", -1); // 跨页的表，表头印了两遍只留一遍
   // 题目的答案统一记成“【答案】”，原文写的“参考答案：”多出来的那几个字不算漏
   if (quiz) for (const m of kept.map((cs) => cs.map((c) => c.c).join("")).join("").match(/(?:参考|正确)?答案\s*[:：]/g) ?? []) put(m.replace("答案", ""), -1);
   const shot = pieces.flatMap((p) => p.im ?? []);

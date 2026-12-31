@@ -774,3 +774,37 @@ td:first-child{font-weight:700;text-align:left}
 .H5.v11.FE .sheet{background:linear-gradient(#e6e9ed 1.5px,transparent 1.5px) 0 7px/61px 61px,linear-gradient(90deg,#e6e9ed 1.5px,transparent 1.5px) 0 0/61px 61px #fff}
 .p.H1.F.v11.FE .bd :is(.im,table),.p.H5.F.v11.FE .bd :is(.im,table){margin-top:0;margin-bottom:0}
 .p.F.v11.FE .bd table{margin:14px 0 10px}
+
+/* N 文字稿：先核对文字再出图。松紧三档，字号行距和 src/lib/draw/meta.ts 的 DEN 一致：dl 宽松，dm 标准，dc 紧凑 */
+.p.F.v11.FN.FN.FN{--fs:39px;--u:62px;--g:12px;--tb:33px;--tl:48px;--t1:46px;--t2:42px}
+.p.F.v11.FN.FN.dm{--fs:34px;--u:54px;--g:9px;--tb:29px;--tl:43px;--t1:41px;--t2:37px}
+.p.F.v11.FN.FN.dc{--fs:29px;--u:46px;--g:6px;--tb:25px;--tl:37px;--t1:36px;--t2:32px}
+.p.F.v11.FN.FN .bd .h1{font-size:var(--t1);line-height:1.35;margin:calc(var(--g)*2) 0 2px}
+.p.F.v11.FN.FN .bd>:first-child:first-child{margin-top:0}
+.p.F.v11.FN.FN .bd .h1 span{display:block;border-left:12px solid var(--h);padding:0 0 4px 16px;border-bottom:2px solid var(--ln)}
+.p.F.v11.FN.FN .bd .h2{font-size:var(--t2);color:var(--k);line-height:1.4;margin-top:calc(var(--g) + 6px)}
+.p.F.v11.FN.FN .bd :is(.h3,.ex2){font-size:calc(var(--fs) + 1px);font-weight:800;color:var(--h)}
+.p.F.v11.FN.FN .hg>i{min-width:1.5em;margin-right:.24em}
+.p.F.v11.FN.FN .bd .a{background:linear-gradient(transparent 12%,var(--hl) 12%,var(--hl) 90%,transparent 90%)}
+.p.F.v11.FN.FN .bd .w{background:linear-gradient(transparent 12%,var(--hw) 12%,var(--hw) 90%,transparent 90%)}
+.p.F.v11.FN.FN .bd .ops{display:grid;padding-left:1.62em;column-gap:20px;justify-content:stretch;grid-template-columns:minmax(0,1fr)}
+.p.F.v11.FN.FN .bd .ops.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.p.F.v11.FN.FN .bd .ops.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.p.F.v11.FN.FN .bd .ops .k{font-weight:700}
+.p.F.v11.FN.FN .bd p.an{padding:0 0 0 1.62em;background:none;color:inherit;font-size:calc(var(--fs) - 2px)}
+.p.F.v11.FN.FN .bd .tp{background:var(--ti);border-left:6px solid var(--h);padding:6px 16px;margin:calc(var(--g) + 4px) 0 4px}.p.F.v11.FN.FN .bd .tp>i{color:var(--h);margin-right:14px}
+.p.F.v11.FN.FN.FN .bd :is(td,th){border:1.5px solid var(--ln);padding:6px 12px;font-size:var(--tb);line-height:var(--tl)!important}
+.p.F.v11.FN.FN.FN .bd th{background:var(--ti)}
+.p.F.v11.FN.FN .bd p.cap.cap{font-size:.8em}
+.H1.v11.FN .sheet{background:linear-gradient(transparent calc(var(--u) - 1.5px),#d9dccb calc(var(--u) - 1.5px)) 0 var(--by,0px)/100% var(--u) #fbfaea}
+.H5.v11.FN .sheet{background:linear-gradient(#e6e9ed 1.5px,transparent 1.5px) 0 var(--by,0px)/var(--u) var(--u),linear-gradient(90deg,#e6e9ed 1.5px,transparent 1.5px) 0 0/var(--u) var(--u) #fff}
+.p:is(.H1,.H5).F.v11.FN.FN.FN .bd :is(p,.h1,.h2,.h3,.ex2,.tp,.im,.ops,table,.x){margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;line-height:var(--u)}
+.p:is(.H1,.H5).F.v11.FN.FN.FN .bd .h1 span{border:0;padding:0}
+.p:is(.H1,.H5).F.v11.FN.FN.FN .bd .tp{background:none;border:0;padding-left:0}
+.p:is(.H1,.H5).F.v11.FN.FN.FN.FN .bd :is(td,th){border:0;padding-top:0;padding-bottom:0;line-height:var(--u)!important;box-shadow:inset 0 0 0 1px var(--ln)}
+.p.H7.F.v11.FN.FN .bd .h1{line-height:1.45}
+.p.H7.F.v11.FN.FN .bd .tp{border:0}
+.p.H7.F.v11.FN.FN .bd .h2{color:var(--h)}
+.p.M5.F.v11.FN.FN .bd .h2{color:var(--h)}
+.mm.v11.FN .ex{margin-bottom:20px}
+.p.F.v11.FN.FN .bd .lt{text-align:left}
+.p.M5.F.v11.FN.FN .bd .tp>span{color:inherit}

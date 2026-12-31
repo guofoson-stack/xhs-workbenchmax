@@ -22,6 +22,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 资料不放进仓库（仓库是公开的）。没有资料就跑不了验收，先要到资料再改。
 - `public/flow/speed.js` 在做图时记下打开用了多久、下载了多少、卡住几次，存在浏览器里，`/check` 页下半部分能看到。改了加载或存盘的做法，要看这里的数字有没有变好。
 
+## 新笔记先核对文字再出图
+
+- 新笔记只有两步：新建（定张数或每份资料单独定、松紧、带不带解析）→ 编辑（左文字右图片，改字后图片跟着变）。以前的笔记没有文字稿（`note.man`），照原来的步骤和排法打开，画面不能变。
+- 文字稿是图片的唯一来源：`src/lib/draw/man.ts` 的 `piecesFor` 把资料整理成段（断句接上、机构广告去掉），`takeFor` 从指定的一章或上一篇停下的地方起，按张数真排一遍取出内容；`pagesOf` 按文字稿排图。存盘前过一遍 `src/lib/man.ts` 的 `cleanMan`。
+- 左边的编辑器是 `public/flow/man.js`。张数定下以后，换松紧、换外观都保持张数，内容多取或少取；用户改过的字不能丢（最后一段被截短时，原来的整段存在 `was`）。
+- 排法是 `forms.ts` 的 `manuscript` 和 `draw.css` 里 `.FN` 开头的规则，松紧三档的数值在 `meta.ts` 的 `DEN`，两处要一致。表格放不下就整张移到下一页，本页会空出三成以上时才拆。
+- 两种读法互相对照在 `src/lib/reader/twice.ts`：按位置拼的文字和 PDF 文件里的先后顺序不一样，就标黄请人对照原文。它只提醒，不改字。
+
 ## 读资料只有一套读法
 
 PDF 从哪里传都走 `src/lib/reader`：`scan.ts` 读出每页的字、线、图，`look.ts` 看图认字，`blocks.ts` 的 `read` 拼回标题、段落、表格、题目。素材库上传、做笔记时上传（`upload.ts` 的 `pdfLines`）、认卷子（`paper.ts` 的 `asPaper`，认题在 `public/flow/yati/paper.js` 的 `parsePaper`）用的是同一次读出来的结果。别再另写一套读 PDF 的。

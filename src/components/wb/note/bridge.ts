@@ -1,9 +1,11 @@
 "use client";
 import type { Turned } from "@/lib/reader/paper";
 import type { DrawnRow, RowAsk } from "@/lib/draw/row";
+import type * as ManDraw from "@/lib/draw/man";
 import type { Extra } from "@/lib/draw/stage";
 import type { Kit, NoteFull, Row, Spec, UseSet } from "@/lib/factoryTypes";
 import type { EditKind } from "@/components/wb/edit";
+import type { PieceRow } from "@/lib/sourceTypes";
 import type { Word } from "@/lib/reader/word";
 
 /** 前 7 步在 public/flow/ 里（和原型是同一套代码），放在一个框里跑。这里是两边说话的约定 */
@@ -19,7 +21,9 @@ export interface Bridge {
   url(path: string): string;
   /** 排一张知识点 */
   draw(row: Row, o: RowAsk): Promise<DrawnRow>;
-  save(spec: Spec, uses: UseSet): void;
+  /** 文字稿：资料整理成一块一块的文字，再照着排图 */
+  man: typeof ManDraw & { pieces(row: Pick<Row, "src" | "rev">): Promise<PieceRow[]> };
+  save(spec: Spec, uses?: UseSet): void;
   /** 重新拿一遍资料、考试、照片 */
   reload(): Promise<void>;
   go(step: number): void;

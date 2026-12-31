@@ -7,7 +7,8 @@ import { MAX_IMGS, PAPERS, STYS, isKind, kindOf, type KindName, type Lay, type M
 import { draftBody, draftTags, draftTitles } from "@/lib/draftCopy";
 import { isCurrent, parseInfo, progressOf, todayStr } from "@/lib/examInfo";
 import { shortExam } from "@/lib/examName";
-import type { ExamRow, Hit, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use, UseSet } from "@/lib/factoryTypes";
+import { cleanMan } from "@/lib/man";
+import type { End, ExamRow, Hit, Kit, NoteCard, NoteFull, Photo, Row, Seg, Spec, Subject, Use, UseSet } from "@/lib/factoryTypes";
 import { STEPS, SUBJECTS } from "@/lib/factoryTypes";
 import { listPapers } from "@/lib/papers";
 import { picSize } from "@/lib/picSize";
@@ -429,6 +430,21 @@ export function hitRows(me: User, limit = 200): Hit[] {
 /** 每种样式平均多少收藏 */
 export const styleAvg = () => Object.fromEntries(all<{ sty: string; n: number }>("select sty, round(avg(collects)) as n from tickets where status = 'published' and sty is not null and collects is not null group by sty").map((r) => [r.sty, r.n]));
 
+/** 每份资料最近一篇用到了哪几段，下一篇接着往后取。不管是谁做的、哪个考试的 */
+function endsOf(except: string): Record<string, End> {
+  const out: Record<string, End & { id: string }> = {};
+  for (const u of all<{ src: string; id: string; a: number; b: number; day: string; who: string | null; ex: string | null }>(
+    `select u.source_id as src, u.ticket_id as id, u.a, u.b, date(t.created_at) as day, x.name as who, t.exam_name as ex
+     from uses u join tickets t on t.id = u.ticket_id left join users x on x.id = t.owner_id
+     where t.status <> 'dropped' and u.ticket_id <> ? order by t.created_at desc, t.id, u.a`,
+    except,
+  )) {
+    const o = (out[u.src] ??= { id: u.id, day: u.day, who: u.who ?? "同事", ex: u.ex ?? "", r: [] });
+    if (o.id === u.id) o.r.push([u.a, u.b]);
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, { day, who, ex, r }]) => [k, { day, who, ex, r }]));
+}
+
 /** 做一篇要用的零件。except 是正在做的这篇，不算“用过” */
 export function kitOf(me: User, except = "", extra: string[] = []): Kit {
   const s = readSettings();
@@ -443,6 +459,7 @@ export function kitOf(me: User, except = "", extra: string[] = []): Kit {
       except,
       dayAgo(s.gapDays),
     ).map(({ owner_id, ...u }) => ({ ...u, mine: owner_id === me.id })),
+    ends: endsOf(except),
     today: all<{ id: string; sty: string | null; lay: string | null; cov: string | null; exam_id: string | null; who: string | null; owner_id: string | null }>(
       `select t.id, t.sty, t.lay, cast(t.cov as text) as cov, t.exam_id, u.name as who, t.owner_id from tickets t left join users u on u.id = t.owner_id
        where t.id <> ? and t.status <> 'dropped' and (t.sty is not null or t.cov is not null) and (date(t.created_at) = date('now','localtime') or date(t.published_at) = date('now','localtime')) order by t.created_at desc`,
@@ -615,7 +632,7 @@ const int = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Ma
 const own = (v: unknown, id: string) => typeof v === "string" && v.startsWith(`选题单/${id}/`) && !v.includes("..");
 
 /** 图的编号，格式见 Spec */
-const KEY = /^([FSQ]~[\w-]{1,40}~\d{1,7}(\.\d{1,3})?|Y~[\w-]{1,40}~(\d{1,4}|A\d))$/;
+const KEY = /^(D~[\w-]{1,40}~\d{1,4}|[FSQ]~[\w-]{1,40}~\d{1,7}(\.\d{1,3})?|Y~[\w-]{1,40}~(\d{1,4}|A\d))$/;
 const MAX_SPEC = 24_000_000;
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
@@ -627,13 +644,16 @@ export function cleanSpec(v: unknown, id: string): Spec {
   const vers = Array.isArray(s.vers) && s.vers.length ? s.vers.slice(0, 3).map(keys) : null;
   const at = int(s.v, 0, vers ? vers.length - 1 : 0);
   const cov = s.cov && typeof s.cov === "object" ? obj(s.cov) : null;
+  const man = cleanMan(s.man);
   const out: Spec = {
     f: 3,
+    ...(man && { man }),
     ex: str(s.ex, 40),
     far: int(s.far, 1, STEPS.length),
     pick: pickOf(s.pick, false),
     offs: offsOf(s.offs),
     chs: chsOf(s.chs),
+    st: Object.fromEntries(Object.entries(obj(s.st)).filter(([k]) => /^[\w-]{6,40}$/.test(k)).slice(0, 200).map(([k, v]) => [k, int(v, 0, 999)])),
     lays: Object.fromEntries(Object.entries(obj(s.lays)).filter(([k, v]) => /^[\w-]{6,40}$/.test(k) && /^[ABCDE]$/.test(String(v))).slice(0, 200)) as Record<string, Lay>,
     ...(typeof s.lay0 === "string" && { lay0: s.lay0 === "B" || s.lay0 === "E" ? s.lay0 : "" }),
     ...(typeof s.num === "string" && { num: s.num === "keep" ? "keep" : "" }),

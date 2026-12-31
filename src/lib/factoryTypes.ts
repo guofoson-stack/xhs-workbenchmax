@@ -1,5 +1,6 @@
 import type { KindName, Mode } from "@/lib/draw/meta";
 import type { ExamInfo } from "@/lib/examInfo";
+import type { PieceImage } from "@/lib/sourceTypes";
 import type { Check, TicketStatus } from "@/lib/ticketTypes";
 
 /** 组装台前后端共用的类型 */
@@ -24,6 +25,8 @@ export interface Img {
  */
 export interface Spec {
   f: 3;
+  /** 文字稿：先核对文字再出图的笔记才有。有它的时候，图的编号是“D~资料~第几段连着的 × 100 + 第几张” */
+  man?: Man;
   /** 图上写的考试名，换了考试要跟着换 */
   ex: string;
   /** 做到过第几步 */
@@ -34,6 +37,8 @@ export interface Spec {
   offs?: Record<string, 1>;
   /** 只要其中几章的资料：资料编号 → 第几章。没写的整份都抽 */
   chs?: Record<string, number[]>;
+  /** 每份资料从哪里开始取：没写是接着上一篇，0 是从头，1 起是第几章 */
+  st?: Record<string, number>;
   /** 知识点的排版，这一篇里单独给哪份资料定过：资料编号 → A 讲义、B 紧凑、C 双栏、D 左标题右正文 */
   lays?: Record<string, "A" | "B" | "C" | "D" | "E">;
   /** 没单独定过的用哪种：空是照内容挑的那种（Row.lay），B 是紧凑（有这个功能以前做的笔记，免得画面变样） */
@@ -67,6 +72,93 @@ export interface Spec {
   names: string[];
   /** 标题换到第几批 */
   tset: number;
+}
+/** 题目里夹着的材料、图、表 */
+export interface ManSub {
+  t: "p" | "img" | "tb";
+  s: string;
+  im?: PieceImage[];
+  g?: (string | null)[][];
+  w?: number[];
+  cap?: 1;
+}
+/** 一道选择题：o 选项，a 正确答案，e 解析，x 拓展，no 原来的题号。mid 是题干和选项之间的材料，end 是解析后面的图表 */
+export interface ManQuiz {
+  o: string[];
+  a: string;
+  e: string;
+  x: string;
+  no?: string;
+  mid?: ManSub[];
+  end?: ManSub[];
+  /** 解析里夹着的小图 */
+  eim?: PieceImage[];
+}
+/** 文字稿里的一块。s 里的记号和内容库一样：[k]红[/] [a]黄底[/]…… */
+export interface ManBlock {
+  /** 这篇里的编号，不会变 */
+  i: number;
+  t: "h1" | "h2" | "h3" | "ex" | "p" | "tip" | "tb" | "img" | "q";
+  s: string;
+  lab?: string;
+  cap?: 1;
+  g?: (string | null)[][];
+  w?: number[];
+  im?: PieceImage[];
+  q?: ManQuiz;
+  /** 是资料里的第几段到第几段，自己写的没有 */
+  og?: [number, number];
+  /** 在原文件第几页 */
+  pg?: number;
+  /** 拆不清楚的题占的几段：同一道题记同一个数。an 是答案和解析，ra 是正确选项 */
+  gp?: number;
+  an?: 1;
+  ra?: string;
+  /** 只取了前一截 */
+  cut?: 1;
+  /** 截短以前的全文。只在编辑时用，不存 */
+  was?: { s: string; g?: (string | null)[][] };
+  /** 程序拿不准的地方 */
+  warn?: string;
+  /** 人看过了，没问题 */
+  ok?: 1;
+}
+/** 一节：一份资料里的一章，或者自己粘贴的一段 */
+export interface ManSec {
+  i: string;
+  /** 哪份资料，自己写的是空的 */
+  src: string;
+  /** 归在哪一类（Spec.pick 里的） */
+  ty: string;
+  nm: string;
+  ex: 0 | 1 | 2 | 3;
+  bl: ManBlock[];
+}
+export interface Man {
+  v: 1;
+  /** 编号用到几了 */
+  seq: number;
+  secs: ManSec[];
+  /** 松紧：空是宽松，m 标准，c 紧凑 */
+  den: "" | "m" | "c";
+  /** 题目序号：空是整篇连着编，page 每张图从 1 编，keep 沿用原来的 */
+  num: "" | "page" | "keep";
+  /** 图上的标题自己改过的：资料 → 标题 */
+  ti: Record<string, string>;
+  /** 每一类定的张数，和取内容时的设置（变了要重新取） */
+  want: Record<string, number>;
+  cfg: Record<string, string>;
+  /** 资料 → 因为张数放不下、先收起来的段落（改过的字都在），要多取时先还它们 */
+  back?: Record<string, ManBlock[]>;
+  /** 资料 → 这篇取过的段落。用户删掉的不会自己再回来 */
+  seen?: Record<string, [number, number][]>;
+}
+/** 一份资料最近一篇用到了哪几段：下一篇接着往后取 */
+export interface End {
+  day: string;
+  who: string;
+  ex: string;
+  r: [number, number][];
 }
 /** 传给主机：这一版实际用到了哪些内容 */
 export interface UseSet {
@@ -184,6 +276,8 @@ export interface PaperInfo {
 export interface Kit {
   rows: Row[];
   uses: Use[];
+  /** 每份资料最近一篇用到哪了 */
+  ends: Record<string, End>;
   /** 今天谁用过哪种样式、哪种搭配、哪款首图 */
   today: { sty: string | null; lay: string | null; cov: string | null; exam_id: string | null; who: string; mine: boolean; id: string }[];
   papers: PaperInfo[];

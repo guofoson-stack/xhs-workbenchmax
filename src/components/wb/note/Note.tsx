@@ -9,7 +9,8 @@ import { Edit, type EditKind } from "@/components/wb/edit";
 import { Dlg, Err, More, Tag, Wait, toast, useAct, useChanged } from "@/components/wb/ui";
 import { api } from "@/lib/api";
 import { guessCat } from "@/lib/cats";
-import { drawRow } from "@/lib/draw/row";
+import * as ManDraw from "@/lib/draw/man";
+import { drawRow, piecesOf } from "@/lib/draw/row";
 import { LANES, type NoteFull } from "@/lib/factoryTypes";
 import { fileUrl } from "@/lib/ticketTypes";
 import type { Bridge, FlowApi } from "./bridge";
@@ -92,6 +93,7 @@ export default function Note({ id }: { id: string | null }) {
       api,
       url: fileUrl,
       draw: drawRow,
+      man: { ...ManDraw, pieces: piecesOf },
       save: (spec, uses) => {
         save({ spec, uses });
         // 今日里的小图：手停了一阵再画。画一次要占住页面零点几秒，改图的时候画会一顿一顿的

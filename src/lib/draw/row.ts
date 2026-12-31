@@ -10,7 +10,7 @@ import { draw, type Drawn } from "./page";
 /** 一份资料从第几段起排成一张知识点。排一次要占用同一个台子，所以一张一张来 */
 
 const store = new Map<string, Promise<PieceRow[]>>();
-function piecesOf(row: Pick<Row, "src" | "rev">): Promise<PieceRow[]> {
+export function piecesOf(row: Pick<Row, "src" | "rev">): Promise<PieceRow[]> {
   const k = row.src + "|" + row.rev;
   const old = store.get(k);
   if (old) return old;
@@ -81,7 +81,7 @@ function rest(L: PieceRow[], p: Pos | null) {
 }
 const GRP = new WeakMap<PieceRow[], Map<number, number>>();
 let line: Promise<unknown> = Promise.resolve();
-const queue = <T,>(f: () => Promise<T>) => {
+export const queue = <T,>(f: () => Promise<T>) => {
   const p = line.then(f);
   line = p.catch(() => {});
   return p;

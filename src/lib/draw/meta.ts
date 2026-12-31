@@ -62,3 +62,7 @@ export function kindOf(pick: Record<string, number>): KindName {
   if (sum((k) => /行测|职测/.test(k)) * 2 > all) return "行测";
   return "重点笔记";
 }
+
+/** 文字稿的松紧三档（Guo 2026-12-30 定的数值）：fs 字号，u 行距，图按 1242 宽算 */
+export type Den = "" | "m" | "c";
+export const DEN: Record<Den, { name: string; fs: number; u: number }> = { "": { name: "宽松", fs: 39, u: 62 }, m: { name: "标准", fs: 34, u: 54 }, c: { name: "紧凑", fs: 29, u: 46 } };

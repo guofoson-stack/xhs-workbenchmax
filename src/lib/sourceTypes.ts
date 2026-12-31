@@ -4,7 +4,7 @@ import type { Kind, Piece, Quiz, Shot } from "@/lib/reader/blocks";
 /** 内容库的类型（前后端共用，不能引用服务端模块） */
 
 /** 读法改好一次就加 1。以前读的资料会提示重新读，同一个文件再传一次也会自动换成新的 */
-export const READER = 3;
+export const READER = 4;
 
 export type SourceStatus = "check" | "ok";
 export const STATUS = { check: { text: "要核对", tone: "t2" }, ok: { text: "可以用", tone: "t4" } } as const;

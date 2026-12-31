@@ -1,8 +1,8 @@
 "use client";
 import { bare, isShortFact, isShortQuiz, type Block, type Fact } from "./blocks";
 import { B, R, Y, banner, esc, memoFoot, memoHead, sidePage, topOf, type Ctx } from "./chrome";
-import { FORM, margin, news, type News } from "./forms";
-import type { Lay, Mode, Sty, Top } from "./meta";
+import { FORM, manuscript, margin, news, type News } from "./forms";
+import { DEN, type Den, type Lay, type Mode, type Sty, type Top } from "./meta";
 import { FAMS, loadFonts, stage } from "./stage";
 
 /** 把内容排进一张 1242 × 1656 的图。从头往下连着排，放满为止，不跳也不改字 */
@@ -13,6 +13,8 @@ export interface Drawn {
   used: number[];
   /** 底下还空多少 */
   left: number;
+  /** 正文一共多高 */
+  box: number;
   /** 知识点排到哪为止 */
   laid?: Laid;
   /** 哪些字用荧光笔、画线、画圈，拆成能改的元素时要用 */
@@ -20,7 +22,9 @@ export interface Drawn {
 }
 export interface Ask {
   sty: Sty;
-  lay: Lay;
+  /** N 是文字稿那一种（man.ts），松紧看 den */
+  lay: Lay | "N";
+  den?: Den;
   top: Top;
   mode: Mode;
   title: string;
@@ -102,7 +106,7 @@ function blank(a: Ask) {
   const { sty, ctx, title } = a;
   const e = document.createElement("div");
   const memo = sty.startsWith("M");
-  e.className = `p ${sty} ${memo ? "mm" : sty === "H7" ? "hs" : sty.startsWith("H") ? "hh" : "tt1"} v11 m${a.top || "C"} ${a.mode === "F" ? `F F${a.lay}` : "Z"}`;
+  e.className = `p ${sty} ${memo ? "mm" : sty === "H7" ? "hs" : sty.startsWith("H") ? "hh" : "tt1"} v11 m${a.top || "C"} ${a.mode === "F" ? `F F${a.lay}${a.lay === "N" ? ` d${a.den || "l"}` : ""}` : "Z"}`;
   const sheet = `<div class="sheet"><div class="in"><div class="tt"><span><span data-k="X">${esc(ctx.ex)}</span><b data-k="T">${esc(title)}</b></span></div><div class="bd"></div></div></div>`;
   e.innerHTML = memo
     ? `<div class="in">${memoHead(sty, ctx, title, a.sub || "知识点整理")}<div class="bd"></div>${memoFoot(sty)}</div>`
@@ -112,7 +116,11 @@ function blank(a: Ask) {
   if (a.tune?.k && /^#[0-9a-f]{6}$/i.test(a.tune.k)) e.style.setProperty("--k", a.tune.k);
   stage().replaceChildren(e);
   fitTitle(e, sty);
-  return [e, e.querySelector<HTMLElement>(".bd")!] as const;
+  const bd = e.querySelector<HTMLElement>(".bd")!;
+  // 文字稿有三档行距，横线、方格跟着行距走，第一条线从正文开始的地方算起
+  const sh = a.lay === "N" && LINE[sty] ? e.querySelector<HTMLElement>(".sheet") : null;
+  if (sh) sh.style.setProperty("--by", `${Math.round((bd.getBoundingClientRect().top - sh.getBoundingClientRect().top) % DEN[a.den || ""].u)}px`);
+  return [e, bd] as const;
 }
 
 /* ---------- 知识点 ---------- */
@@ -133,9 +141,10 @@ const BLANK = 0.25;
 function layBlocks(a: Ask, bd: HTMLElement): Laid {
   const l = a.blocks!.slice(0, 110);
   // 宽松的行距是 61，横线纸、方格纸的格子跟着放大（draw.css 的 .FE）
-  const line = LINE[a.sty] && a.lay === "E" ? LOOSE : LINE[a.sty];
+  const den = DEN[a.den || ""];
+  const line = LINE[a.sty] && a.lay === "E" ? LOOSE : LINE[a.sty] && a.lay === "N" ? den.u : LINE[a.sty];
   const put = (u: Block[]) => {
-    bd.innerHTML = a.sty === "H2" && (a.lay === "A" || a.lay === "B") ? margin(u, a.lay) : FORM[a.lay](u);
+    bd.innerHTML = a.lay === "N" ? manuscript(u, den.fs, bd.clientWidth) : a.sty === "H2" && (a.lay === "A" || a.lay === "B") ? margin(u, a.lay) : FORM[a.lay](u);
     snapFi(bd, line);
     if (line)
       bd.querySelectorAll<HTMLElement>(".im, :is(p, .ops, .tp):has(.fi)").forEach((e) => {
@@ -207,9 +216,12 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
       const u = l.slice(0, lo);
       const bare0 = lo <= c0;
       const room = () => (put(u), free(bd));
-      // 下一块是表格，剩的地方又大，就先放前几行。表头和第一行不分开
-      if (b.t === "tb" && (bare0 || room() > 260))
-        for (let r = b.g!.length - 1; r > (bare0 ? 1 : 3); r--)
+      // 文字稿：一张能放下的表不拆，整张挪到下一张图。只有这样会空出三分之一以上时才拆
+      const h0 = up(lo);
+      const whole = a.lay === "N" && b.t === "tb" && !bare0 && h0 > c0 && put(l.slice(h0, lo + 1)) && (put(l.slice(0, h0)), free(bd)) <= bd.clientHeight * 0.3;
+      // 下一块是表格，剩的地方又大，就先放前几行。表头和第一行不分开；文字稿里也不只剩一行给下一张
+      if (b.t === "tb" && !whole && (bare0 || room() > 260))
+        for (let r = b.g!.length - (a.lay === "N" && b.g!.length > 4 ? 2 : 1); r > (bare0 ? 1 : 3); r--)
           if (put([...u, { ...b, g: b.g!.slice(0, r) }])) {
             tail = { ...b, g: b.g!.slice(0, r) };
             part = { rows: r };
@@ -246,7 +258,8 @@ function layBlocks(a: Ask, bd: HTMLElement): Laid {
   put(u);
   // 后面那块放不下、空得多的，拉开得多一点
   // 宽松不拉段距：每一行都一样高，整页才能并成一个文本框
-  if (!line && a.lay !== "E") spread(bd, free(bd) > 150 ? 34 : 18);
+  if (!line && a.lay === "N") spread(bd, free(bd) > 150 ? 60 : 40);
+  else if (!line && a.lay !== "E") spread(bd, free(bd) > 150 ? 34 : 18);
   const z = tail ?? (n > 0 && l[n] && same(l[n - 1], l[n]) ? l[n] : null);
   const torn = z?.grp == null ? 0 : z.grp % 1 ? 1 : 2;
   return { used: u.filter((x) => !x.cr).flatMap((x) => (x.o ? x.o.map((o) => o.n) : [x.n])), n, ...(part && { part }), ...(torn && { torn }) };
@@ -387,8 +400,9 @@ export async function draw(a: Ask): Promise<Drawn> {
   const marks = a.mode === "F" ? (INK[a.sty] ?? []) : inkNews(a.sty);
   ink(e, marks);
   const left = free(bd);
+  const box = bd.clientHeight;
   const html = e.outerHTML;
   e.remove();
-  return { html, used, left, ink: marks, ...(laid && { laid }) };
+  return { html, used, left, box, ink: marks, ...(laid && { laid }) };
 }
 

@@ -17,6 +17,8 @@ const loose = (s: string) => s.replace(/[\x21-\x7e×÷±≈≤≥≠²³√π]{1
 const plainText = (s: string) => esc(sp(bare(s)));
 const TOKEN = /(\[\/\]|\[(?:[kgaw][du]?|[du])\]|\[i\d+\]|\n)/;
 
+/** 夹在句子里的公式放大几倍。文字稿的字更大，跟着放大 */
+let INLINE = 2;
 /** 带记号的文字变成网页。小图按正文的大小放 */
 const txt = (s: string, b?: Pick<Block, "im">) => {
   let open = false;
@@ -34,7 +36,7 @@ const txt = (s: string, b?: Pick<Block, "im">) => {
         const i = /^\[i(\d+)\]$/.exec(t);
         if (i) {
           const p = b?.im?.[+i[1]];
-          return p?.src ? `<img class="fi" data-i="${i[1]}" src="${esc(p.src)}" style="width:${Math.round(p.w * 2)}px;aspect-ratio:${p.w}/${p.h}">` : "";
+          return p?.src ? `<img class="fi" data-i="${i[1]}" src="${esc(p.src)}" style="width:${Math.round(p.w * INLINE)}px;aspect-ratio:${p.w}/${p.h}">` : "";
         }
         return esc(loose(t));
       })
@@ -198,6 +200,27 @@ export const FORM: Record<"A" | "B" | "C" | "D" | "E", (l: Block[]) => string> =
     out();
     return o;
   },
+};
+/** 文字稿：一栏，序号悬挂，选项按长短排成四列、两列、一列。fs 是字号，W 是正文多宽 */
+export const manuscript = (l: Block[], fs: number, W: number): string => {
+  const em = (s: string) => [...bare(s)].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 0.56 : 1), 0);
+  const cap = W / fs - 1.7;
+  const ops = (b: Block) => {
+    const w = Math.max(...b.o!.map((x) => em(x.s))) + 0.6;
+    const n = w * 4 <= cap ? 4 : w * 2 <= cap ? 2 : 1;
+    return `<div class="ops n${n}">${b.o!.map((x) => `<span${at(x.n)}>${txt(x.s)}</span>`).join("")}</div>`;
+  };
+  // 英文为主的一段不两端对齐，不然词和词之间拉得很开
+  const left = (b: Block, h: string) => {
+    const t = bare(b.s ?? "");
+    return b.t !== "tb" && (t.match(/[A-Za-z]/g)?.length ?? 0) > t.length * 0.5 ? h.replace(/^<(p|div)( class="([^"]*)")?/, (_, e, _c, c) => `<${e} class="${c ? c + " " : ""}lt"`) : h;
+  };
+  INLINE = fs * 0.08;
+  try {
+    return l.map((b) => (b.t === "op" ? ops(b) : left(b, one(b, { iw: 860, k: fs * 0.08, full: Math.min(1060, W), hang: 1, w: 15 })))).join("");
+  } finally {
+    INLINE = 2;
+  }
 };
 /**
  * 讲义批注：提示和解析用手写字写在页边，跟在它说的那几段旁边。

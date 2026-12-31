@@ -24,6 +24,7 @@ const isY = Dt.isY, nm = Dt.name, MAX = 17, cleanLb = (v) => v.replace(/[\s~:：
 /* ---------- 状态 ---------- */
 const fresh = () => ({ f: 3, ex: "", far: 1, pick: {}, offs: {}, chs: {}, sty: "", pap: "", vers: null, v: 0, at: 0, cov: null, sc: {}, ed: {}, seen: {}, tset: 0 });
 let S = { step: 1, q: "", area: null, kc: null, cat: "", up: [], load: 0 }, n0 = fresh(), past = [], fut = [], PICS = {};
+/* 新建的笔记先核对文字再出图（man.js）；以前排好过图的还是原来的流程 */ const isM = (n = n0) => !!n.man || !n.vers;
 const N = () => n0, note = () => B.note(), kit = () => B.kit(), can = () => !note() || note().can_edit;
 const exams = () => kit().exams.map((e) => ({ id: e.id, n: e.name, ex: e.short || e.name, a: e.city || "全国", cat: e.cat || "", at: e.at || "", who: e.who, by: e.by }));
 let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.k === kit() && xc.id === o.exam_id && xc.nm === o.exam) return xc.x; const x = exams().find((e) => e.id === o.exam_id) || { id: o.exam_id, n: o.exam, ex: o.ex, a: o.city || "全国", cat: "", at: "", who: "", by: [] }; xc = { k: kit(), id: o.exam_id, nm: o.exam, x }; return x; };
@@ -31,13 +32,13 @@ let xc = null; const X = () => { const o = note(); if (!o) return null; if (xc?.
 let sent = "", st0 = 0;
 const pack = () => {
   const n = N(), l = n.vers?.[n.v] || [], live = new Set((n.vers || []).flat()), sc = Object.fromEntries(Object.entries(n.sc).filter(([k]) => k.startsWith("cv:") || live.has(k.split("@")[0]))), ed = Object.fromEntries(Object.entries(n.ed).filter(([k]) => live.has(k)));
-  const o = { f: 3, ex: n.ex, far: n.far, pick: X() ? { ...n.pick, ...Object.fromEntries(typesOf().map((t) => [t, wish(t)])) } : n.pick, offs: n.offs || {}, chs: n.chs || {}, lays: n.lays || {}, lay0: n.lay0, num: n.num, kinds: n.kinds || {}, kind0: n.kind0, tune: n.tune || {}, sty: n.sty, top: n.top, pap: n.pap, vers: n.vers, v: n.v, at: n.at, cov: n.cov, sc, ed, pgx: n.pgx, phx: n.phx, seen: n.seen, tset: B.note()?.spec?.tset ?? n.tset, words: covWords(), names: l.map(nm) }, t = JSON.stringify(o);
+  const o = { f: 3, ...(n.man && { man: n.man }), ex: n.ex, far: n.far, pick: X() ? { ...n.pick, ...Object.fromEntries(typesOf().map((t) => [t, wish(t)])) } : n.pick, offs: n.offs || {}, chs: n.chs || {}, st: n.st || {}, lays: n.lays || {}, lay0: n.lay0, num: n.num, kinds: n.kinds || {}, kind0: n.kind0, tune: n.tune || {}, sty: n.sty, top: n.top, pap: n.pap, vers: n.vers, v: n.v, at: n.at, cov: n.cov, sc, ed, pgx: n.pgx, phx: n.phx, seen: n.seen, tset: B.note()?.spec?.tset ?? n.tset, words: covWords(), names: l.map(nm) }, t = JSON.stringify(o);
   o.pics = Object.fromEntries(Object.entries(PICS).filter(([id, p]) => p && t.includes(`"@${id}"`)));
-  const x = X(), segs = l.filter((k) => !isY(k)).map((k) => { const [mode, src, a] = Dt.parts(k), u = Dt.pic(k, l, n, x, 0)?.used, g = Dt.rowOf(k)?.segs.find((s) => s.a === +a); return { img: k, src, mode, a: +a, b: u?.length ? Math.max(...u) : (g?.b ?? +a) }; }), by = {};
+  const x = X(), segs = n.man ? MN.uses().filter((u) => l.includes(u.img)) : l.filter((k) => !isY(k)).map((k) => { const [mode, src, a] = Dt.parts(k), u = Dt.pic(k, l, n, x, 0)?.used, g = Dt.rowOf(k)?.segs.find((s) => s.a === +a); return { img: k, src, mode, a: +a, b: u?.length ? Math.max(...u) : (g?.b ?? +a) }; }), by = {};
   for (const k of l) if (isY(k)) { const [, id, s] = Dt.parts(k); if (s[0] === "A") continue; const u = Dt.pic(k, l, n, x, 0)?.used || [+s]; (by[id] ||= new Set()); u.forEach((q) => by[id].add(q)); }
   return [o, { segs, papers: Object.entries(by).map(([id, s]) => ({ id, srcs: [...s] })) }];
 };
-const saveNow = () => { clearTimeout(st0); st0 = 0; if (!note()?.can_edit) return; const [o, u] = pack(), t = JSON.stringify([o, u]); if (t === sent) return; sent = t; B.save(o, u); };
+const saveNow = () => { clearTimeout(st0); st0 = 0; if (!note()?.can_edit) return; const [o, u0] = pack(), /* 文字稿还没排好的时候不动“用过哪些内容”的记录，免得存成空的 */ u = N().man && !MN.ready() ? undefined : u0, t = JSON.stringify([o, u]); if (t === sent) return; sent = t; B.save(o, u); };
 const save = () => { if (!note()?.can_edit) return; clearTimeout(st0); st0 = setTimeout(saveNow, 500); };
 const keep = () => { past.push(JSON.stringify(N())); fut = []; if (past.length > 60) past.shift(); };
 /** 图片只传一次，别处写 @编号。传到主机之前先用浏览器里的 */
@@ -57,11 +58,13 @@ const docs = (t, x = X()) => (isP(t) ? Dt.papers(t, x).map((p) => ({ id: p.id, n
 /** 正在更新的旧资料，和更新到哪了 */
 const RENEW = new Map();
 const waits = (t, x = X()) => kit().wait.filter((w) => Dt.srcType(w, x) === t);
-let mc = null; const max = (t) => { const x = X(), o = JSON.stringify([N().offs || {}, N().chs || {}]); if (mc?.k !== kit() || mc.x !== x || mc.o !== o) mc = { k: kit(), x, o, m: {} }; return (mc.m[t] ??= Dt.room(t, x, N().offs, N().chs)); };
+let mc = null; const max = (t) => { const x = X(), o = JSON.stringify([N().offs || {}, N().chs || {}, isM()]); if (mc?.k !== kit() || mc.x !== x || mc.o !== o) mc = { k: kit(), x, o, m: {} }; return (mc.m[t] ??= isM() && !isP(t) ? Math.min(MAX, 2 * Dt.rows(t, x, N().offs).filter((r) => r.mode !== "S").reduce((n, r) => n + r.segs.length, 0)) : Dt.room(t, x, N().offs, N().chs)); };
 /** 想放几张。没定过的：公基行测各 2 张、时政 1 张、押题卷 2 张，考试自己的资料 1 张，别的 0 张 */
 /* 专门给这个类目的通用资料（勾了类目的）默认 2 张；所有类目都能用的，除了公基、行测、时政，默认不放 */
 const ofCat = (t) => t[0] === "c" && Dt.rows(t, X()).some((r) => r.cats?.length);
-const wish = (t, n = N()) => n.pick[t] ?? DEF[t] ?? (t[0] === "o" ? 1 : ofCat(t) ? 2 : 0);
+const wish = (t, n = N()) => n.pick[t] ?? DEF[t] ?? (t[0] === "o" ? 1 : ofCat(t) ? (isM() && late5(t) ? 0 : 2) : 0);
+/* 类目通用资料很多的时候，默认只用前 5 类，免得一上来就超过一篇能放的张数 */
+const late5 = (t) => typesOf().filter((q) => DEF[q] == null && q[0] === "c" && ofCat(q)).indexOf(t) >= 5;
 const cnt = (t, n = N()) => (typesOf().includes(t) ? Math.min(wish(t, n), max(t)) : 0), total = () => typesOf().reduce((s, t) => s + cnt(t), 0);
 const today = () => kit().today.filter((u) => u.exam_id === X().id), whoD = (u) => (u ? (u.mine ? "你" : u.who) : ""), useSty = (s) => whoD(today().find((u) => u.sty === s || u.lay === s)), useCov = (v) => whoD(today().find((u) => u.cov === v));
 const hasK = () => typesOf().some((t) => !isP(t) && cnt(t)), hasP = () => cnt("yt") + cnt("zt") > 0, isC = (n = N()) => n.pap[0] === "c", styList = () => STY;
@@ -88,6 +91,12 @@ const fit = () => {
   const ok = (s) => !useSty(s[0]) && !kit().off.includes(s[0] + "B") && (s[0][0] !== "T" || !noPhoto()), free = (L) => (all(L).find((s) => ok(s) && fitOf(s[0])[0] >= 0) || all(L).find(ok) || all(L)[0])[0];
   if (!n.sty) n.sty = free(styList()); if (!n.pap) n.pap = free(PAP);
   /* 顶部：新笔记轮着配一种，免得篇篇一样；已经出过图的旧笔记还是原来的小笔栏 */ if (n.top == null) n.top = n.vers || n.far > 4 ? "" : TOPS[Dt.hash(note().id) % TOPS.length][0];
+  if (isM(n)) {
+    /* 文字稿：图照着文字排，由 man.js 算；这里只管卷子那几张 */
+    let l = (n.vers?.[0] || []).filter((k) => !isY(k) || typeOf(k)); const own = MN.keys(); if (own) l = [...own, ...l.filter(isY)]; n.vers = [l]; n.v = 0;
+    for (const t of ["zt", "yt"]) if (cnt(t) || l.some((k) => isY(k) && typeOf(k) === t)) n.vers[0] = setCat(n.vers[0], t, 0, n); n.vers[0] = [...n.vers[0].filter((k) => !isY(k)), ...n.vers[0].filter(isY)];
+    n.at = Math.max(0, Math.min(n.at, n.vers[0].length - 1)); MN.sync(); return;
+  }
   /* 知识点的排版：新笔记照内容自动挑；有这个功能以前就出过图的旧笔记还是紧凑，画面不变 */ if (n.lay0 == null) n.lay0 = n.vers ? "B" : "E";
   /* 序号和内容类型也一样：新笔记每张图从 1 重新编号、题库只出选择题；以前出过图的旧笔记沿用原序号、原文照排，画面不变 */ if (n.num == null) n.num = n.vers ? "keep" : ""; if (n.kind0 == null) n.kind0 = n.vers ? "a" : "";
   if (!n.vers) { n.vers = [[], [], []]; n.v = 0; n.at = 0; }
@@ -153,17 +162,20 @@ const covPic = (c, v = c.vid) => { const st = N().sc["cv:" + ckey(c, v)]; if (!s
 /** 首图上写了什么：查违禁词、让 AI 写文案都要看 */
 const covWords = () => { const c = N().cov; if (!c) return ""; const s = N().sc["cv:" + ckey(c)] || (c.own ? null : BASE["cv:" + ckey(c) + hashOf(c, ckey(c))]); if (s) return holders(s).map((h) => h.tx).join(" ").slice(0, 3000); if (c.own) return ""; const o = []; JSON.stringify(c.d[c.type], (k, v) => (typeof v === "string" && !/^(pic|photo|area|start|key|em)$/.test(k) && !/^[@/]/.test(v) && o.push(v), v)); return o.join(" ").slice(0, 3000); };
 
-const lst = (n = N()) => n.vers?.[n.v] || [], pkey = (k, n = N()) => `${k}@${isY(k) ? n.pap : n.sty + (Dt.topOf(n) && "~" + Dt.topOf(n)) + (/[ACD]/.test(Dt.layOf(k, n)) ? "~L" + Dt.layOf(k, n) : "") + (n.tune?.ts != null || n.tune?.k ? "~t" + (n.tune.ts ?? "\u0001") + (n.tune.k || "") : "")}`;
+/** 在图上改过的文字稿图片：左边的文字后来又改了，新文字跟上，图上改的样子、加的东西照留 */
+const follow = (k, st, raw, n, id) => { const b = Sc.clone(raw); for (const z of ["used", "chk", "next", "from"]) delete b[z]; const m = merge(st, b); m.src = id; m.mv = 1; if (n.ed[k]?.length) applyEd(m, n.ed[k]); n.sc[pkey(k, n)] = m; return m; };
+const lst = (n = N()) => n.vers?.[n.v] || [], pkey = (k, n = N()) => `${k}@${isY(k) ? n.pap : n.sty + (Dt.topOf(n) && "~" + Dt.topOf(n)) + (/[ACD]/.test(Dt.layOf(k, n)) ? "~L" + Dt.layOf(k, n) : "") + (n.tune?.ts != null || n.tune?.k ? "~t" + (n.tune.ts ?? "\u0001") + (n.tune.k || "") : "") + (Dt.isD(k) ? "~d" + (n.man?.den || "") : "")}`;
 /** 前面的图加了减了，后面卷子的题号跟着变。改过的图也要一起变 */
 const renum = (s, off) => { const d = off - (s.off || 0); if (!d) return; const a = (s.off || 0) + 1, z = (s.off || 0) + (s.cn || 0); for (const h of holders(s)) { const m = /^(\d{1,3})(?=\s*[.．、])/.exec(h.tx || ""); if (m && +m[1] >= a && +m[1] <= z) Sc.setText(h, String(+m[1] + d) + h.tx.slice(m[1].length)); } s.off = off; };
 /** 一张次图的画面 */
 const pgScene = (k, n = N(), l = lst(n), need = 1) => {
   const st = n.sc[pkey(k, n)], raw = Dt.pic(k, l, n, X(), need);
   if (st) {
+    if (Dt.isD(k)) { const id = MN.ready() && raw && Dt.id(k, l, n, X()); return id && st.src && st.src !== id ? follow(k, st, raw, n, id) : st; }
     if (!isY(k) || !raw) return st; if (Dt.parts(k)[2][0] !== "A") { renum(st, raw.off || 0); return st; }
     if (!st.u || st.u === raw.used.join()) return st; delete n.sc[pkey(k, n)]; toast("前面的题变了，答案页重新排过了");
   }
-  if (!raw) return null; const s = Sc.clone(raw); if (isY(k)) { s.cn = raw.used.length; s.u = raw.used.join(); } delete s.used; delete s.chk; delete s.next; delete s.from;
+  if (!raw) return null; const s = Sc.clone(raw); if (Dt.isD(k)) s.src = Dt.id(k, l, n, X()); if (isY(k)) { s.cn = raw.used.length; s.u = raw.used.join(); } delete s.used; delete s.chk; delete s.next; delete s.from;
   /* 改过的字跟着内容走：同一份资料别的图上改的那一段，现在排到这张上了，照样改好 */
   const sib = isY(k) ? [] : l.filter((q) => q !== k && q[0] === "F" && Dt.parts(q)[1] === Dt.parts(k)[1]);
   for (const q of sib) if (n.ed[q]?.length) applyEd(s, n.ed[q], () => 1);
@@ -185,6 +197,7 @@ Dt.fontTell((f) => {
 let rt = 0; const got = new Set();
 Dt.on((id) => {
   for (const [t, p] of PEND) { if (p.id !== id) continue; PEND.delete(t); const e = $(`[data-w="${t}"]`); if (e) e.outerHTML = p.f(); }
+  if (N().man) { MN.got(); if (S.step === 7 && S.cv && imgK() && id === Dt.id(imgK(), lst(), N(), X())) draw(); return save(); }
   if (S.step < 5 || S.step > 7) { save(); return; }
   got.add(id); clearTimeout(rt); rt = setTimeout(() => { const n = N(), was = JSON.stringify(n.vers), mine = S.step === 7 && imgK() && got.has(Dt.id(imgK(), lst(), n, X())); got.clear(); if (can()) fit(); if (was !== JSON.stringify(n.vers)) return draw(); if (mine) draw(); else save(); }, 60);
 });
@@ -196,7 +209,7 @@ const usedTag = (w) => (w ? `<span class="tag t2">${w === "你" ? "你今天用�
 let tt; const toast = (t) => { const e = $("#toast"); e.textContent = t; e.hidden = false; clearTimeout(tt); tt = setTimeout(() => (e.hidden = true), 4500); };
 const upb = (k, t, c) => `<label class="${c} up">${t}<input type="file" multiple accept=".pdf,.docx" data-up="${k}" aria-label="${esc(t.replace(/<[^>]+>/g, " "))}"></label>`;
 /* 主线只有四步：新建笔记、图片编辑、标题与正文、审核发布。首图文案、首图修改、版式样式、方案对比是随时能去调的，不去也行。第 4 步并进了第 1 步 */
-const NAMES = ["新建笔记", "首图文案", "首图修改", "资料配置", "版式样式", "方案对比", "图片编辑", "标题与正文", "审核发布"], GROUP = [["准备", [1]], ["出图", [7]], ["可选调整", [2, 3, 5, 6]], ["发布", [8, 9]]];
+const NAMES = ["新建笔记", "首图文案", "首图修改", "资料配置", "版式样式", "方案对比", "图片编辑", "标题与正文", "审核发布"], GROUP = [["准备", [1]], ["出图", [7]], ["可选调整", [2, 3, 5, 6]], ["发布", [8, 9]]], GROUPM = [["准备", [1]], ["出图", [7]], ["可选调整", [2, 3, 5]], ["发布", [8, 9]]];
 
 /* ---------- 1 新建笔记：选择类目、考试名称、资料配置，然后一键出图 ---------- */
 const cats = () => kit().cats || [], catNm = (id) => cats().find((c) => c.id === id)?.name || "";
@@ -263,11 +276,12 @@ const mats = () => {
   const n = N(), x = X(), ts = typesOf(x);
   const li = (t) => {
     const d = docs(t), w = waits(t), m = max(t), c = d.length ? cnt(t) : 0, name = esc(tn(t)), many = d.length > 1, us = d.length ? [...new Set(isP(t) ? Dt.papers(t, x, n.offs).flatMap((p) => p.order.map((q) => q.who)) : Dt.rows(t, x, n.offs).flatMap((r) => r.segs.map((s) => Dt.usedBy(`${r.mode}~${r.src}~${s.a}`))))].filter(Boolean) : [];
-    const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.stale || y.maybe ? (RENEW.has(y.id) ? ` <span class="tag t2" data-renew-id="${esc(y.id)}">${esc(RENEW.get(y.id))}</span>` : ` <span class="tag t2">${y.maybe ? "疑似试卷，题目与答案分开" : "旧版读取结果，可更新"}</span> ${btn(y.maybe ? "收录为试卷" : "更新", "renew", y.id, "lk", `aria-label="${y.maybe ? "收成卷子：" : "更新"}${esc(y.n)}"`)}`) : ""}${y.lent ? ` <span class="tag">借用自${esc(y.lent)}</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${on && !isP(t) ? chPick(y.id) : ""}${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("归还", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
+    const file = (y) => { const on = !n.offs?.[y.id], lab = `<span>${esc(y.n)}</span>${y.stale || y.maybe ? (RENEW.has(y.id) ? ` <span class="tag t2" data-renew-id="${esc(y.id)}">${esc(RENEW.get(y.id))}</span>` : ` <span class="tag t2">${y.maybe ? "疑似试卷，题目与答案分开" : "旧版读取结果，可更新"}</span> ${btn(y.maybe ? "收录为试卷" : "更新", "renew", y.id, "lk", `aria-label="${y.maybe ? "收成卷子：" : "更新"}${esc(y.n)}"`)}`) : ""}${y.lent ? ` <span class="tag">借用自${esc(y.lent)}</span>` : ""}`; return `<span class="dc ${on ? "" : "no"}">${on && !isP(t) ? (isM() ? (c ? MN.startAt(y.id) : "") : chPick(y.id)) : ""}${many ? `<label class="ck"><input type="checkbox" data-off="${esc(y.id)}" ${on ? "checked" : ""} aria-label="这一篇用${esc(y.n)}">${lab}</label>` : lab}${y.lent ? `<span class="ops">${btn("归还", "unlend", y.id, "lk", `aria-label="把${esc(y.n)}还回去"`)}</span>` : ops(isP(t) ? "paper" : "src", y.id, y.n)}</span>`; };
     return `<li class="li ${c ? "on" : ""}"><b>${name}</b><div class="src">${d.length ? `${d.map(file).join("")}<span class="mut">${many ? "仅使用已勾选的资料，" : ""}最多 ${m} 张</span> ${us.length ? `<span class="tag t2">${us.map(esc).join("、")}已使用过部分内容，优先选取未使用的内容</span>` : ""}` : `<span class="mut">${wish(t) ? `计划 ${wish(t)} 张，暂无资料` : "暂无资料"}</span>`}${w.map((q) => `<br><span class="tag t2">待核对</span> ${esc(q.name)} <a class="lk" href="/content/${esc(q.id)}" target="_blank">查看</a> ${btn("确认可用", "okdoc", q.id, "lk")}${ops("src", q.id, q.name)}`).join("")}</div>${d.length ? `<div class="num">${btn("−", "num", t + ",-1", "", `aria-label="${name}少一张" ${c ? "" : "disabled"}`)}<output>${c}</output>${btn("+", "num", t + ",1", "", `aria-label="${name}多一张" ${c >= m || total() >= MAX ? "disabled" : ""}`)}</div>` : upb(t, "传" + name, "gh")}</li>`;
   };
   const cn = catNm(x.cat);
-  return `<div class="two"><div>
+  const all = isM() ? `<div class="allp"><b>次图总张数</b><span class="row" role="group" aria-label="次图总张数">${[6, 9, 12, 15].map((v) => btn(`${v} 张`, "allp", v, "gh sm", `aria-pressed="${total() === v}"`)).join("")}</span><span class="mut">现在共 ${total()} 张，不含首图。也可以在每份资料右侧单独调整。</span></div>` : "";
+  return `${all}<div class="two"><div>
   <div class="bh"><h3>类目通用资料</h3><span class="mut">${cn ? `“${esc(cn)}”类目下的考试自动载入` : "所有考试自动载入"}</span>${upb("c:", "上传类目通用资料", "lk")}</div><ul>${ts.filter((t) => t[0] === "c").map(li).join("")}</ul>
   <div class="bh"><h3>考试专属资料</h3><span class="mut">仅用于 ${esc(x.n)}</span>${upb("o:", "上传专属资料", "lk")}${btn("借用其他考试的资料", "lend", "", "lk")}</div><ul>${ts.filter((t) => t[0] !== "c").map(li).join("")}</ul></div>
   <div>${upb("", "<b>拖拽文件到此处，或点击上传</b><span class='mut'>支持 PDF、Word，可一次选择多份。自动识别并归类，试卷的题目与答案分开时请一并上传</span>", "drop")}
@@ -328,7 +342,7 @@ const v4 = () => {
 };
 
 /* ---------- 7 修改定稿 ---------- */
-const v5 = () => (lst().length ? '<div id="bd"></div>' : '<p class="mut">还没有次图。先到“选内容”里定几张。</p>');
+const v5 = () => (N().man && !S.cv ? MN.html() : lst().length ? '<div id="bd"></div>' : '<p class="mut">还没有次图。先到“选内容”里定几张。</p>');
 const swapTo = () => {
   const n = N(), l = lst(), k = l[n.at]; if (!k) return null; const t = typeOf(k), seed = note().id + "s" + (S.sw || 0);
   if (!isY(k)) return Dt.take(t, X(), 1, seed, l.filter((q) => typeOf(q) === t), new Set([...n.vers.flat(), ...(S.skip || [])]), n.offs, n.chs)[0] || Dt.take(t, X(), 1, seed, l, new Set(), n.offs, n.chs)[0] || null;
@@ -392,18 +406,18 @@ const wnLater = () => { clearTimeout(wnT); wnT = setTimeout(() => (window.reques
 const vro = () => { const n = N(), l = lst(); return `<div class="hd"><h2>现在做到这里</h2><p>点图可以放大。</p></div>${n.cov || l.length ? `<div class="whole">${n.cov ? `<button data-a="zoom" data-v="c">${covPic(n.cov)}</button>` : ""}${l.map((k, i) => `<button data-a="zoom" data-v="${n.v},${i}">${page(k)}</button>`).join("")}</div>` : '<p class="mut">还没开始做图。</p>'}`; };
 
 /* ---------- 画 ---------- */
-const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "类目、考试、资料", v ? (v.own ? "自有图片" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && v.vid ? Cover.name(v.vid) : "字号、颜色可调", c ? `次图 ${c} 张` : "", c && n.vers ? [hasK() && SN[n.sty], hasK() && topName(n), hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点、试卷各一种", n.vers ? `方案 ${n.v + 1}` : "三套方案", n.vers ? `共 ${lst().length + 1} 张` : "在图片上直接修改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 字` : "自动生成初稿", o ? B.lane() : "提交后等待审核"]; };
+const sums = () => { const n = N(), x = X(), c = x ? total() : 0, v = n.cov, o = note(); return [x ? x.ex : "类目、考试、资料", v ? (v.own ? "自有图片" : Cover.TYPES[v.type][0]) : "七类首图", v && !v.own && v.vid ? Cover.name(v.vid) : "字号、颜色可调", c ? `次图 ${c} 张` : "", c && n.vers ? [hasK() && SN[n.sty], hasK() && topName(n), hasP() && SN[n.pap]].filter(Boolean).map((s) => s.split(" ")[0]).join(" + ") : "知识点、试卷各一种", n.vers ? `方案 ${n.v + 1}` : "三套方案", n.vers ? `共 ${lst().length + 1} 张` : isM(n) ? "核对文字，同步出图" : "在图片上直接修改", o?.title && n.far > 7 ? `标题 ${[...o.title].length} 字` : "自动生成初稿", o ? B.lane() : "提交后等待审核"]; };
 const foot = () => {
   const n = N(), s = S.step; if (!can()) return "";
-  if (s === 1) { const x = X(), c = x ? total() : 0, miss = x ? typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))) : []; return `${btn(x && n.vers ? "进入图片编辑" : "一键出图", "one", "", "btn big")}<p>${x ? `<b>${esc(x.n)}</b>：将生成首图 1 张、次图 ${c} 张。${miss.length ? `${miss.join("、")}暂无资料，未计入。` : ""}${c ? "" : "请至少配置一份资料。"}` : S.q.trim() ? "将按所选类目的通用资料生成首图和次图，出图后可继续调整。" : "请选择类目并填写考试名称。"}</p>`; }
+  if (s === 1) { const x = X(), c = x ? total() : 0, miss = x ? typesOf().filter((t) => wish(t) && !docs(t).length).map((t) => esc(tn(t))) : []; return `${btn(x && n.vers ? (isM(n) ? "进入编辑" : "进入图片编辑") : "一键出图", "one", "", "btn big")}<p>${x ? `<b>${esc(x.n)}</b>：将生成首图 1 张、次图 ${c} 张。${miss.length ? `${miss.join("、")}暂无资料，未计入。` : ""}${c ? "" : "请至少配置一份资料。"}` : S.q.trim() ? "将按所选类目的通用资料生成首图和次图，出图后可继续调整。" : "请选择类目并填写考试名称。"}</p>`; }
   const pr = s === 7 ? problems().filter((p) => p[1] === 7) : [], wn = s === 7 ? wnList() : [], one = isC() && ["yt", "zt"].some((t) => cnt(t) === 1), done = n.far >= 7 && total();
-  const tip = { 2: n.cov.own ? "使用上传的图片作为首图。" : `当前选择：“${Cover.name(n.cov.vid)}”。`, 3: "首图可随时返回修改。", 5: one ? "试卷仅 1 张时无法附带答案，如需答案请增加到 2 张。" : "知识点和试卷各选一种样式，之后仍可更换。", 6: `当前选择：方案 ${n.v + 1}。`, 7: pr.length ? `${pr[0][0]}${pr.length > 1 ? `，共 ${pr.length} 处` : ""}。` : wn.length ? `${esc(wn[0][0])}${wn.length > 1 ? `，共 ${wn.length} 处需确认` : "，请确认"}。不处理也可下载。` : `首图 1 张，次图 ${lst().length} 张，尺寸均为 1242 × 1656。` }[s];
-  const back = done ? btn("返回图片编辑", "step", 7, s === 2 ? "gh" : "btn") : btn("一键出图", "one", "", s === 2 ? "gh" : "btn");
-  return s === 7 ? `${btn("资料配置", "step", 1)}<p>${tip}</p>${btn("完成，进入标题与正文", "step", 8, "btn")}` : `${btn("资料配置", "step", 1)}<p>${tip}</p>${s === 2 ? btn("使用此版本，进入修改", "step", 3, "btn") : ""}${back}`;
+  const tip = { 2: n.cov.own ? "使用上传的图片作为首图。" : `当前选择：“${Cover.name(n.cov.vid)}”。`, 3: "首图可随时返回修改。", 5: one ? "试卷仅 1 张时无法附带答案，如需答案请增加到 2 张。" : "知识点和试卷各选一种样式，之后仍可更换。", 6: `当前选择：方案 ${n.v + 1}。`, 7: isM(n) && lst().length > MAX ? `现在共 ${lst().length} 张，一篇最多放 ${MAX} 张次图，请先调整张数。` : isM(n) && MN.flags().length ? `文字有 ${MN.flags().length} 处需要确认。不处理也可以继续。` : pr.length ? `${pr[0][0]}${pr.length > 1 ? `，共 ${pr.length} 处` : ""}。` : wn.length ? `${esc(wn[0][0])}${wn.length > 1 ? `，共 ${wn.length} 处需确认` : "，请确认"}。不处理也可下载。` : `首图 1 张，次图 ${lst().length} 张，尺寸均为 1242 × 1656。` }[s];
+  const back = done ? btn(isM(n) ? "返回编辑" : "返回图片编辑", "step", 7, s === 2 ? "gh" : "btn") : btn("一键出图", "one", "", s === 2 ? "gh" : "btn");
+  return s === 7 ? `${isM(n) && S.cv ? btn("返回文字编辑", "txt", "", "btn") : btn("资料配置", "step", 1)}<p>${tip}</p>${btn("完成，进入标题与正文", "step", 8, "btn", isM(n) && lst().length > MAX ? "disabled" : "")}` : `${btn("资料配置", "step", 1)}<p>${tip}</p>${s === 2 ? btn("使用此版本，进入修改", "step", 3, "btn") : ""}${back}`;
 };
 const nav = () => {
-  const su = sums(), n = N(), ok = (i) => (i === 1 ? true : !note() ? false : !can() ? i > 8 : i > 7 ? i <= n.far + 1 && n.far >= 7 : !!total()), one = (i) => `<button data-a="step" data-v="${i}" ${S.step === i ? 'aria-current="step"' : ""} ${ok(i) ? "" : "disabled"}><b>${NAMES[i - 1]}</b><small>${esc(su[i - 1])}</small></button>`;
-  $("#steps").innerHTML = GROUP.map(([g, l]) => `<div class="${g === "可选调整" ? "opt" : ""}"><h2>${g}</h2><div class="g">${l.map(one).join("")}</div></div>`).join("");
+  const su = sums(), n = N(), ok = (i) => (i === 1 ? true : !note() ? false : !can() ? i > 8 : i > 7 ? i <= n.far + 1 && n.far >= 7 && !(isM(n) && lst().length > MAX) : !!total()), nameOf = (i) => (i === 7 && isM(n) ? "文字与图片" : NAMES[i - 1]), one = (i) => `<button data-a="step" data-v="${i}" ${S.step === i ? 'aria-current="step"' : ""} ${ok(i) ? "" : "disabled"}><b>${nameOf(i)}</b><small>${esc(su[i - 1])}</small></button>`;
+  $("#steps").innerHTML = (isM(n) ? GROUPM : GROUP).map(([g, l]) => `<div class="${g === "可选调整" ? "opt" : ""}"><h2>${g}</h2><div class="g">${l.map(one).join("")}</div></div>`).join("");
   const c = $("#steps [aria-current]"), h = $("#steps"); if (c && h.scrollWidth > h.clientWidth) h.scrollLeft = c.offsetLeft - 40;
 };
 const draw = () => {
@@ -413,20 +427,21 @@ const draw = () => {
   nav(); document.body.classList.toggle("mini", S.step > 7); B.size?.();
   if (S.step > 7) { document.body.classList.remove("bdon"); $("#main").innerHTML = ""; $("#foot").innerHTML = ""; save(); return; }
   const sc = $(".strip"), sl = sc && [sc.scrollLeft, sc.scrollTop], on = can() ? edOn() : false;
+  if (S.step === 7 && isM() && can() && !S.cv) MN.leave();
   $("#main").innerHTML = can() ? [v1, vc1, vc2, v1, v3, v4, v5][S.step - 1]() : vro(); $("#foot").innerHTML = foot();
   if (sl && $(".strip")) [$(".strip").scrollLeft, $(".strip").scrollTop] = sl;
-  Cover.fit(); document.body.classList.toggle("bdon", on); if (on) board(); if (S.step === 7) notes();
-  if (S.step === 7 && can()) { wnShow(); wnLater(); }
+  Cover.fit(); const mn = S.step === 7 && can() && !!N().man && !S.cv; document.body.classList.toggle("bdon", on || mn); if (on) board(); if (mn) MN.mount(); if (S.step === 7) notes();
+  if (S.step === 7 && can() && !mn) { wnShow(); wnLater(); }
   save();
 };
 /** 换步骤：地址栏由外面管，外面换好了会叫 Flow.show */
 const go = (s) => { const n = N(); n.far = Math.max(n.far, s); saveNow(); B.go(s); };
-const show = (s) => { s = Math.max(1, Math.min(9, s)); const n = N(); if (!note()) s = 1; else if (can()) { /* 第 4 步并进了第 1 步；有资料就能去出图和各项调整，标题正文要先出过图 */ if (s === 4) s = 1; if (s > 7 && n.far < 7) s = 7; else if (s === 9 && n.far < 8) s = 8; if (s > 1 && !total()) s = 1; } if (S.step !== s) { S.step = s; if (note() && can()) n.far = Math.max(n.far, s); Bd.clear(); past = []; fut = []; Sp.step(s, () => !Dt.busy() && !$(".pg.ld"), () => lst().length); } draw(); scrollTo(0, 0); return s; };
+const show = (s) => { s = Math.max(1, Math.min(9, s)); const n = N(); if (!note()) s = 1; else if (can()) { /* 第 4 步并进了第 1 步；有资料就能去出图和各项调整，标题正文要先出过图 */ if (s === 4) s = 1; if (s > 7 && n.far < 7) s = 7; else if (s === 9 && n.far < 8) s = 8; if (s > 1 && !total() && !N().man?.secs.length) s = 1; if (s === 6 && isM()) s = 7; } if (S.step !== s) { S.step = s; S.cv = 0; if (note() && can()) n.far = Math.max(n.far, s); Bd.clear(); past = []; fut = []; Sp.step(s, () => !Dt.busy() && !$(".pg.ld"), () => lst().length); } draw(); scrollTo(0, 0); return s; };
 
 /* ---------- 改图：首图、次图共用一块画布，画布本身在 board.js ---------- */
-const edOn = () => S.step === 3 || (S.step === 7 && lst().length > 0), onCov = () => S.step === 3, imgK = () => lst()[N().at];
+const edOn = () => S.step === 3 || (S.step === 7 && lst().length > 0 && !(isM() && !S.cv)), onCov = () => S.step === 3, imgK = () => lst()[N().at];
 const natOf = (v) => new Promise((ok) => { const m = new Image(); m.onload = () => { Tu.nat(v); setTimeout(() => ok([m.naturalWidth, m.naturalHeight]), 0); }; m.onerror = () => ok([4, 3]); m.src = Tu.url(v); });
-const go2 = (a, b) => { if (!a.length) return; const now = JSON.stringify(N()); let s; do s = a.pop(); while (s === now && a.length); if (s === now) return; b.push(now); const far = N().far; n0 = JSON.parse(s); n0.far = far; draw(); };
+const go2 = (a, b) => { if (!a.length) return; const now = JSON.stringify(N()); let s; do s = a.pop(); while (s === now && a.length); if (s === now) return; b.push(now); const far = N().far; n0 = JSON.parse(s); n0.far = far; if (MN.on()) return void MN.refresh(); MN.stale(); draw(); };
 const strip = () => {
   const n = N(); if (onCov()) { const c = n.cov; return `<h3>${c.own ? "你传的图" : "换一版"}</h3><div class="strip" aria-label="几个版本">${c.own ? "" : [...new Set([c.vid, ...Cover.vers(c)])].map((v) => `<button data-a="cver" data-v="${v}" ${v === c.vid ? 'aria-current="true"' : ""}>${covPic(c, v)}<small>${Cover.name(v)}</small></button>`).join("")}</div>`; }
   return `<h3>本篇图片</h3><div class="strip" aria-label="这篇的图"><button data-a="step" data-v="3" aria-label="去改首图">${covPic(n.cov)}<small>首图</small></button>${lst().map((q, i) => `<button draggable="true" data-i="${i}" data-a="at" data-v="${i}" ${i === n.at ? 'aria-current="true"' : ""}>${page(q)}<small>${i + 1}. ${esc(nm(q))}</small></button>`).join("")}</div>`;
@@ -452,7 +467,8 @@ const setTune = (o, say) => { const n = N(); keep(); n.tune = { ...(n.tune || {}
 const extra = () => {
   const n = N(); if (onCov()) return `<div class="row">${n.cov.own ? btn("返回选择版式", "ownx", "", "gh sm") : btn("修改文案与类型", "step", 2, "gh sm")}</div><p class="mut">${n.cov.own ? "原图中的文字无法修改，可在图片上添加文字。" : "可在左侧切换版本，各版本的修改分别保留，文字随之同步。"}</p>`;
   const l = lst(), k = imgK(), lost = pgScene(k)?.lost, a = isY(k) && n.pap[0] === "a";
-  return `${a ? `<label class="ck"><input type="checkbox" data-seen="${esc(pkey(k))}" ${n.seen[pkey(k)] ? "checked" : ""}>已核对本页批注</label><p class="mut" id="ns">${nsTx()}</p>${NS?.run ? "" : `<div class="row">${btn("重新生成本页批注", "renote", "", "gh sm")}</div>`}` : ""}<div class="row">${btn("更换内容", "swap", "", "gh sm", isY(k) && Dt.parts(k)[2][0] === "A" ? "disabled" : "")}${btn("前移", "mv", -1, "gh sm", n.at ? "" : "disabled")}${btn("后移", "mv", 1, "gh sm", n.at < l.length - 1 ? "" : "disabled")}${btn("删除本页", "del", "", "gh sm", l.length > 1 ? "" : "disabled")}</div><div class="row">${btn("更换样式", "step", 5, "gh sm")}${btn("调整资料", "step", 4, "gh sm")}${btn("下载本页", "down", "", "gh sm")}</div>${layBar(k)}${tuneBar(k)}${lost ? `<p class="mut">更换排版后有 ${lost} 处文字修改未能定位，换回原排版即可恢复。</p>` : ""}<p id="wn" role="status"></p>`;
+  if (Dt.isD(k)) return `<div class="row">${btn("返回文字编辑", "txt", "", "btn sm")}${btn("更换外观", "step", 5, "gh sm")}${btn("下载本页", "down", "", "gh sm")}</div><p class="mut">改错字、增减内容请返回文字编辑，图会跟着更新。在这里适合调整位置、颜色，或者添加图案。</p>${pgScene(k)?.mv ? `<p class="mut"><b>左侧文字在这张图修改之后又有变动，图上已换成新文字，请检查位置。</b></p>` : ""}${tuneBar(k)}${lost ? `<p class="mut">有 ${lost} 处在图上改过的文字，新内容里已经没有。</p>` : ""}<p id="wn" role="status"></p>`;
+  return `${isM(n) ? `<div class="row">${btn("返回文字编辑", "txt", "", "btn sm")}</div>` : ""}${a ? `<label class="ck"><input type="checkbox" data-seen="${esc(pkey(k))}" ${n.seen[pkey(k)] ? "checked" : ""}>已核对本页批注</label><p class="mut" id="ns">${nsTx()}</p>${NS?.run ? "" : `<div class="row">${btn("重新生成本页批注", "renote", "", "gh sm")}</div>`}` : ""}<div class="row">${btn("更换内容", "swap", "", "gh sm", isY(k) && Dt.parts(k)[2][0] === "A" ? "disabled" : "")}${btn("前移", "mv", -1, "gh sm", n.at ? "" : "disabled")}${btn("后移", "mv", 1, "gh sm", n.at < l.length - 1 ? "" : "disabled")}${btn("删除本页", "del", "", "gh sm", l.length > 1 ? "" : "disabled")}</div><div class="row">${btn("更换样式", "step", 5, "gh sm")}${btn("调整资料", "step", 4, "gh sm")}${btn("下载本页", "down", "", "gh sm")}</div>${layBar(k)}${tuneBar(k)}${lost ? `<p class="mut">更换排版后有 ${lost} 处文字修改未能定位，换回原排版即可恢复。</p>` : ""}<p id="wn" role="status"></p>`;
 };
 /** 首图里跟着文案走的字，改了要写回文案，换一版还在 */
 const textBack = (e, q, o, t) => {
@@ -481,7 +497,7 @@ const dlg = (h) => { const d = $("#dlg"); d.innerHTML = h; if (!d.open) d.showMo
 /** 图上写的考试名跟着换：没动过的重新写，动过的只换名字 */
 const reEx = (was, x, other) => {
   const n = N(), sw = (o) => (was && was !== x.ex ? JSON.parse(JSON.stringify(o).split(JSON.stringify(was).slice(1, -1)).join(JSON.stringify(x.ex).slice(1, -1))) : o); if (n.cov && (was !== x.ex || other)) { Cover.reExam(n.cov, x.ex, x.a); n.cov.fh = ""; if (!n.cov.own && useCov(n.cov.vid)) n.cov.vid = ""; }
-  if (other) { n.vers = null; n.at = 0; n.ed = {}; n.seen = {}; n.phx = undefined; n.sc = sw(Object.fromEntries(Object.entries(n.sc).filter(([k]) => k.startsWith("cv:")))); n.far = Math.min(n.far, 4); } else n.sc = sw(n.sc); n.ex = x.ex;
+  if (other) { n.vers = null; delete n.man; MN.reset(); n.at = 0; n.ed = {}; n.seen = {}; n.phx = undefined; n.sc = sw(Object.fromEntries(Object.entries(n.sc).filter(([k]) => k.startsWith("cv:")))); n.far = Math.min(n.far, 4); } else n.sc = sw(n.sc); n.ex = x.ex;
 };
 let picking = 0;
 const chooseExam = async (id) => {
@@ -496,6 +512,7 @@ const oneClick = () => {
   const n = N(); if (!X()) return; if (S.load) return toast("文件读取中，请稍候再出图");
   if (!total()) { toast(typesOf().some((t) => docs(t).length) ? "请至少为一类资料设置出图张数" : "暂无可用资料，请先上传资料"); return draw(); }
   /* 默认张数加起来超过小红书的上限，从多的那一类往下减 */ for (let i = 0; total() > MAX && i < 60; i++) { const t = typesOf().filter((q) => cnt(q) > 1).sort((a, b) => cnt(b) - cnt(a))[0]; if (!t) break; n.pick[t] = cnt(t) - 1; }
+  for (const t of typesOf().reverse()) if (total() > MAX && cnt(t)) n.pick[t] = 0;
   covOk(); n.far = Math.max(n.far, 7); go(7);
 };
 /* ---------- 传资料 ---------- */
@@ -586,6 +603,8 @@ const A = {
   kcat: async (v) => { const x = X(); if (!x) { S.kc = v; return draw(); } if (x.cat === v) return; try { await B.api("/api/wb/exams/" + x.id, { method: "PATCH", json: { cat_id: v } }); await B.reload(); if (N().vers) fit(); draw(); toast(`已将“${x.n}”调整到“${catNm(v)}”类目`); } catch (e) { toast(e.message); } },
   kadd: () => dlg(`<h2>新增类目</h2><form method="dialog" data-kform><input id="kname" maxlength="12" placeholder="类目名称，例如 军队文职" aria-label="类目名称" style="margin-top:12px"><p class="row" style="margin-top:16px">${btn("保存", "ksave", "", "btn")}${btn("取消", "close")}</p></form>`),
   ksave: async () => { const name = ($("#kname")?.value || "").trim(); if (!name) return toast("请填写类目名称"); try { const { id } = await B.api("/api/wb/cats", { json: { name } }); await B.reload(); $("#dlg").close(); await A.kcat(id); if (!X()) draw(); } catch (e) { toast(e.message); } },
+  /** 总张数：照现在各份的比例分 */
+  allp: (v) => { const n = N(), T = typesOf().filter((t) => docs(t).length), on = T.some((t) => cnt(t)) ? T.filter((t) => cnt(t)) : T.slice(0, 2), sum = on.reduce((s, t) => s + (cnt(t) || 1), 0) || 1; let left = +v; on.forEach((t) => { const c = Math.min(max(t), Math.max(1, Math.round(((cnt(t) || 1) / sum) * v))); n.pick[t] = Math.min(c, left); left -= n.pick[t]; }); for (let i = 0; left > 0 && i < 60; i++) { const t = [...on].sort((a, b) => n.pick[a] - n.pick[b]).find((q) => !isP(q) && n.pick[q] < max(q)) || on.find((q) => n.pick[q] < max(q)); if (!t) break; n.pick[t]++; left--; } draw(); if (left > 0) toast(`资料内容只够 ${v - left} 张`); },
   num: (v) => { const [t, d] = v.split(","); N().pick[t] = Math.min(max(t), Math.max(0, cnt(t) + +d)); draw(); $(`[data-a=num][data-v="${v}"]`)?.focus(); },
   /** 以前传的资料换成新读法：用存着的内容重读，不用再找文件。一份一份来 */
   renew: (id) => {
@@ -628,10 +647,11 @@ const A = {
   swap: () => { const k = swapTo(); if (!k) return toast("没有别的内容可以换了，再传一份资料"); keep(); const n = N(); (S.skip ||= []).push(lst()[n.at]); S.sw = (S.sw || 0) + 1; n.vers[n.v][n.at] = k; draw(); toast("只换了这一张，别的没动"); },
   mv: (v) => move(N().at, N().at + +v),
   del: () => { const n = N(), l = lst(), k = l[n.at], t = typeOf(k); if (l.length < 2) return; keep(); if (isY(k) && isC(n) && Dt.parts(k)[2][0] === "A") toast("答案页要跟着题目走，删掉了一张题"); else toast("删掉了，点“撤销”能找回来"); l.splice(n.at, 1); n.pick[t] = Math.max(0, cnt(t) - 1); n.at = Math.min(n.at, l.length - 1); draw(); },
+  txt: () => { S.cv = 0; draw(); },
   notes: () => notes({}), renote: () => { const k = imgK(); delete N().seen[pkey(k)]; notes({ k }); draw(); },
   down: async () => { try { toast("正在导出这张"); const i = N().at; await B.download(i); await wnRun(); const w = wnOf(i); if (w.length) toast(`下载好了。这张${w.join("；")}，看一眼`); else $("#toast").hidden = true; } catch (e) { toast(e.message); } },
 };
-const move = (a, b) => { const n = N(), l = lst(); if (b < 0 || b >= l.length || a === b) return; keep(); l.splice(b, 0, ...l.splice(a, 1)); n.at = b; draw(); };
+const move = (a, b) => { const n = N(), l = lst(); if (Dt.isD(l[a] || "D") || Dt.isD(l[b] || "D")) return toast("图的先后跟着文字走，请在左侧目录里调整"); if (b < 0 || b >= l.length || a === b) return; keep(); l.splice(b, 0, ...l.splice(a, 1)); n.at = b; draw(); };
 
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b && !b.disabled) A[b.dataset.a]?.(b.dataset.v); else if (e.target === $("#dlg")) $("#dlg").close(); });
 document.addEventListener("input", (e) => {
@@ -678,7 +698,7 @@ window.Flow = {
   settled: async () => { while (upq.size) await Promise.all([...upq.values()]); saveNow(); },
   /** 第几张的成品，-1 是首图：给出网页，和用到的自己传的字体 */
   html: async (i) => {
-    const n = N(); let s; if (i < 0) { covOk(); s = await until(() => covScene(n.cov), "首图没有画出来，刷新一下再试"); }
+    if (i >= 0 && N().man) await MN.done(); const n = N(); let s; if (i < 0) { covOk(); s = await until(() => covScene(n.cov), "首图没有画出来，刷新一下再试"); }
     else { const l = lst(), k = l[i]; s = await until(() => { const e = Dt.err(k, l, n, X()); if (e) throw Error(`第 ${i + 1} 张：${e}`); return pgScene(k, n, l, 2); }, `第 ${i + 1} 张没有排出来，刷新一下再试`); }
     const h = Sc.page(s, { px: 1080 }).replace(/url\((&quot;|&#34;|["']?)@(\w+)\1\)/g, (m, q, id) => `url(${q}${Tu.pool[id] || ""}${q})`); return h;
   },
@@ -686,15 +706,18 @@ window.Flow = {
   extra: async () => ({ css: [...document.styleSheets].filter((s) => /app\.css/.test(s.href || "")).flatMap((s) => [...s.cssRules]).filter((r) => r.type === 1).map((r) => r.cssText).join(""), mine: await Zt.raw() }),
   /** 小图要不要换：首图和第一张次图变了没有 */
   sig: () => { const n = N(), l = lst(), k = l[0]; return n.cov ? JSON.stringify([ckey(n.cov), hashOf(n.cov, ckey(n.cov)), n.sc["cv:" + ckey(n.cov)] || 0, k && Dt.id(k, l, n, X()), k && (n.sc[pkey(k)] || 0)]) : ""; },
-  busy: () => Dt.busy() + busy.size,
+  busy: () => Dt.busy() + busy.size + (N().man && !MN.ready() ? 1 : 0),
 };
+/* 文字稿那一套（man.js）要用的工具 */
+const MN = Manu({ MAX, B, N, X, S, $, $$, esc, btn, toast, keep, save, draw, typesOf, docs, cnt, isP, tn, lst, page, covPic, scene: (k) => pgScene(k, N(), lst(), 0), titleOf: (r, t) => Dt.titleOf(r, X(), t), undo: () => go2(past, fut), redo: () => go2(fut, past), past: () => past, fut: () => fut, foot: () => { $("#foot").innerHTML = foot(); nav(); }, restore: (s) => { n0 = JSON.parse(s); }, redraw: () => { if (S.step > 4 && S.step < 8 && note()) draw(); else save(); } });
 /* 开始 */
 const start = () => {
   const o = note(); photos();
-  if (o) { Cover.setInfo(o.facts); if (o.spec) n0 = { ...fresh(), ...clone(o.spec) }; else if (o.last) Object.assign(n0, clone(o.last)); n0.offs ||= {}; n0.chs ||= {}; PICS = { ...(n0.pics || {}) }; Tu.pool = Object.fromEntries(Object.entries(PICS).map(([k, p]) => [k, B.url(p)])); delete n0.pics; if (n0.cov && Object.keys(n0.cov.d || {}).length < 7) n0.cov = null;
+  if (o) { Cover.setInfo(o.facts); if (o.spec) n0 = { ...fresh(), ...clone(o.spec) }; else if (o.last) Object.assign(n0, clone(o.last)); n0.offs ||= {}; n0.chs ||= {}; n0.st ||= {}; PICS = { ...(n0.pics || {}) }; Tu.pool = Object.fromEntries(Object.entries(PICS).map(([k, p]) => [k, B.url(p)])); delete n0.pics; if (n0.cov && Object.keys(n0.cov.d || {}).length < 7) n0.cov = null;
     const x = X(); if (n0.ex && n0.ex !== x.ex) reEx(n0.ex, x, !n0.vers); n0.ex = x.ex; if (n0.far < 2 && can()) n0.far = 2;
     /* 已经排过图的：当时没定过张数的内容按图里现有的算。后来才有的资料不会自己跑进排好的图里 */
-    if (n0.vers) { const l = n0.vers[n0.v] || []; for (const t of typesOf(x)) if (n0.pick[t] === undefined) n0.pick[t] = l.filter((k) => typeOf(k) === t).length; } }
+    if (n0.man && can()) MN.sync();
+    if (n0.vers && !n0.man) { const l = n0.vers[n0.v] || []; for (const t of typesOf(x)) if (n0.pick[t] === undefined) n0.pick[t] = l.filter((k) => typeOf(k) === t).length; } }
   document.fonts?.ready.then(() => Cover.fit()); Zt.mine().then(() => { if (Object.values(Zt.M).some((m) => m[1] === "我传的") && S.step < 8) draw(); }); B.ready(window.Flow);
 };
 /* 挑章节的那一栏展开着的，重画以后还展开 */
